@@ -692,13 +692,17 @@ test('Catalogue name and frontier filters navigate all 26110 systems without a g
 });
 
 for (const width of [390, 1440])
-  test(`Precise territories show 15 distinct players, names and borders at ${width}px`, async ({
+  test(`Spherical influence shows 15 distinct players, names and borders at ${width}px`, async ({
     page,
     baseURL,
   }) => {
     await page.setViewportSize({ width, height: 1000 });
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error' && /shader|WebGLProgram|VALIDATE_STATUS/i.test(message.text()))
+        errors.push(message.text());
+    });
     const f = await fixture(page, baseURL!, { noWebgl: width === 390 });
     const w = f.worlds.get(1)!;
     for (let i = 0; i < 15; i++) {
@@ -734,11 +738,20 @@ for (const width of [390, 1440])
       await page.getByRole('button', { name: '2D-схема', exact: true }).click();
     }
     const svg = page.getByRole('img', { name: 'Резервная схема галактики' });
-    await expect(svg.locator('g[data-owner-color]')).toHaveCount(15);
+    await expect(svg.locator('g[data-owner-color][data-influence-shape="circles"]')).toHaveCount(15);
     const colors = await svg
       .locator('g[data-owner-color]>path:first-child')
       .evaluateAll((paths) => paths.map((p) => p.getAttribute('fill')));
     expect(new Set(colors).size).toBe(15);
+    expect(
+      await svg
+        .locator('g[data-owner-color]>path:first-child')
+        .evaluateAll((paths) =>
+          paths.every(
+            (p) => /a42,42/.test(p.getAttribute('d') ?? '') && !/[lLhHvV]/.test(p.getAttribute('d') ?? ''),
+          ),
+        ),
+    ).toBe(true);
     expect(
       await svg
         .locator('g[data-owner-color]>path:last-child')
@@ -749,3 +762,43 @@ for (const width of [390, 1440])
     expect(errors).toEqual([]);
     expect(f.writes).toBe(0);
   });
+
+test('Sphere around a colony remains usable while orbiting and zooming into its volume', async ({
+  page,
+  baseURL,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error' && /shader|WebGLProgram|VALIDATE_STATUS/i.test(message.text()))
+      errors.push(message.text());
+  });
+  const f = await fixture(page, baseURL!);
+  await page.getByRole('button', { name: 'Основать форпост', exact: true }).click();
+  await expect.poll(() => f.worlds.get(1)!.rows[0].owner).toBe(f.user);
+  await page.getByRole('button', { name: 'К моим владениям', exact: true }).click();
+  await page.clock.runFor(1000);
+  await page.screenshot({ path: '.cache/influence-sphere-focus.png', fullPage: true });
+  const before = structuredClone(f.worlds.get(1)!.account);
+  const canvas = page.locator('canvas');
+  await expect(canvas).toBeVisible();
+  const bounds = (await canvas.boundingBox())!;
+  await page.mouse.move(bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width * 0.65, bounds.y + bounds.height * 0.6, { steps: 8 });
+  await page.mouse.up();
+  for (let i = 0; i < 10; i++)
+    await page.getByRole('button', { name: 'Приблизить карту', exact: true }).click();
+  await expect(canvas).toBeVisible();
+  await page.getByRole('button', { name: '2D-схема', exact: true }).click();
+  const zone = page
+    .getByRole('img', { name: 'Резервная схема галактики' })
+    .locator('g[data-influence-shape="circles"]>path:first-child');
+  await expect(zone).toHaveCount(1);
+  await expect(zone).toHaveAttribute(
+    'd',
+    `M${(GALAXY[0].x + 42).toFixed(4)},${GALAXY[0].y.toFixed(4)}a42,42 0 1 0 -84,0a42,42 0 1 0 84,0Z`,
+  );
+  expect(f.worlds.get(1)!.account).toEqual(before);
+  expect(errors).toEqual([]);
+});
