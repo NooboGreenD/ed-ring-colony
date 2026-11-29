@@ -210,7 +210,10 @@ export const GALAXY: Sector[] = coords.slice(0, GALAXY_SIZE).map(([q, r], id) =>
     radial,
     x: id === CORE_ID ? 0 : Math.cos(angle) * radius * 14,
     y: id === CORE_ID ? 0 : Math.sin(angle) * radius * 14,
-    height: Math.sin(id * 12.9898) * (0.25 + radial * 0.45),
+    // Give the dense disk visible depth at local zoom, while keeping its thin
+    // spiral silhouette. Shared by stars, routes, labels and influence spheres;
+    // x/y positions and authoritative adjacency remain unchanged.
+    height: Math.sin(id * 12.9898) * (0.25 + radial * 0.45) * 3.5,
   };
 });
 export const STARTER_IDS = GALAXY.filter((s) => s.gateway).map((s) => s.id);

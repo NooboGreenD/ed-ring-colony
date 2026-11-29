@@ -25,6 +25,8 @@ import {
   SPECIAL_POINTS,
   type PublicSector,
 } from '@/lib/colonialGalaxy';
+import SpecialPlaceIcon from './SpecialPlaceIcon';
+import { SPECIAL_SYSTEMS, SPECIAL_MARKERS, visibleSpecialMarkers } from '@/lib/colonialGalaxySpecialMarkers';
 import { FACTION_COLORS, NEUTRAL_COLOR } from './galaxyPalette';
 export type MapCommand = {
   kind: 'in' | 'out' | 'reset' | 'focus' | 'left' | 'right' | 'up' | 'down';
@@ -374,6 +376,87 @@ function Camera({ command, selected }: { command: MapCommand; selected: number }
     />
   );
 }
+function SpecialPlaces({
+  selected,
+  names,
+  onSelect,
+}: {
+  selected: number;
+  names: Record<number, string>;
+  onSelect: (id: number) => void;
+}) {
+  const { camera, size } = useThree();
+  const [visible, setVisible] = useState<number[]>([]);
+  const last = useRef('');
+  const point = useMemo(() => new Vector3(), []);
+  useFrame(() => {
+    const projected = SPECIAL_SYSTEMS.flatMap((s) => {
+      point.set(...POSITIONS[s.id]).project(camera);
+      if (point.z < -1 || point.z > 1) return [];
+      return [{ id: s.id, x: ((point.x + 1) * size.width) / 2, y: ((1 - point.y) * size.height) / 2 - 26 }];
+    });
+    const ids = visibleSpecialMarkers(projected, size.width, size.height, selected).map((p) => p.id);
+    const key = ids.join(',');
+    if (key !== last.current) {
+      last.current = key;
+      setVisible(ids);
+    }
+  });
+  return (
+    <>
+      {visible.map((id) => {
+        const type = GALAXY[id].special!;
+        const title = `${SPECIAL_POINTS[type].name} · ${systemName(id, names)}`;
+        return (
+          <Html
+            key={id}
+            position={POSITIONS[id]}
+            center
+            zIndexRange={[4, 3]}
+            style={{ pointerEvents: 'none' }}
+          >
+            <div style={{ position: 'relative', transform: 'translateY(-26px)' }}>
+              <button
+                type="button"
+                data-special-marker={type}
+                data-system-id={id}
+                title={title}
+                aria-label={title}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onSelect(id);
+                }}
+                style={{
+                  pointerEvents: 'auto',
+                  padding: 0,
+                  border: 0,
+                  background: 'transparent',
+                  cursor: 'pointer',
+                  borderRadius: '50%',
+                }}
+              >
+                <SpecialPlaceIcon type={type} />
+              </button>
+              <span
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  top: 24,
+                  left: 11,
+                  width: 1,
+                  height: 14,
+                  background: SPECIAL_MARKERS[type].color,
+                  opacity: 0.75,
+                }}
+              />
+            </div>
+          </Html>
+        );
+      })}
+    </>
+  );
+}
 function Labels({
   selected,
   hover,
@@ -504,6 +587,7 @@ export default function GalaxyScene({
               </span>
             </Html>
           )}
+          <SpecialPlaces selected={selected} names={names} onSelect={onSelect} />
           <Labels selected={selected} hover={hover} enabled={labels} names={names} />
           <Camera command={command} selected={selected} />
         </Suspense>

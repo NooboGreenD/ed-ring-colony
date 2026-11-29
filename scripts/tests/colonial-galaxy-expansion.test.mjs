@@ -33,6 +33,21 @@ test('26110 spiral systems preserve historical ID coordinates and resources', ()
   assert.equal(GALAXY[630].name, 'Рубеж 631');
   assert.ok(GALAXY[2610].gateway);
 });
+test('denser galaxy has a thicker but still thin 3D disk with aligned system positions', () => {
+  let above = 0, below = 0, maxHeight = 0;
+  for (const s of GALAXY) {
+    const previousHeight = Math.sin(s.id * 12.9898) * (0.25 + s.radial * 0.45);
+    assert.equal(s.height, previousHeight * 3.5);
+    assert.deepEqual(systemPosition(s.id), [s.x / 14, s.height, s.y / 14]);
+    maxHeight = Math.max(maxHeight, Math.abs(s.height));
+    if (s.height > 1) above++;
+    if (s.height < -1) below++;
+  }
+  assert.ok(above > GALAXY_SIZE * 0.2 && below > GALAXY_SIZE * 0.2,
+    'stars occupy both sides of the disk instead of a nearly flat sheet');
+  assert.ok(maxHeight > 2.4 && maxHeight <= 2.45,
+    'increase depth without turning the spiral disk into a ball');
+});
 test('linear-size route graph is connected, symmetric in reachability and has no duplicate or nonadjacent links', () => {
   assert.ok(GALAXY_ROUTES.length < 3 * GALAXY_SIZE);
   const graph = Array.from({ length: GALAXY_SIZE }, () => []);

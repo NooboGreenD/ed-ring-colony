@@ -1,6 +1,6 @@
 'use client';
 import dynamic from 'next/dynamic';
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState, useRef } from 'react';
 import {
   GALAXY,
   GALAXY_SIZE,
@@ -16,6 +16,8 @@ import { buildInfluence } from '@/lib/colonialGalaxyInfluence';
 import type { MapCommand } from './GalaxyScene';
 import { FACTION_COLORS, NEUTRAL_COLOR, PLAYER_COLORS } from './galaxyPalette';
 import styles from './Galaxy.module.css';
+import SpecialPlaceIcon from './SpecialPlaceIcon';
+import { SPECIAL_SYSTEMS, SPECIAL_MARKERS, visibleSpecialMarkers } from '@/lib/colonialGalaxySpecialMarkers';
 export { FACTION_COLORS } from './galaxyPalette';
 const Scene = dynamic(() => import('./GalaxyScene'), {
   ssr: false,
@@ -119,6 +121,41 @@ function GalaxyMap({
     setZoom(16);
   };
   const fallback = flat || webgl === false;
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [flatSize, setFlatSize] = useState(500);
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const measure = () => {
+      const rect = svg.getBoundingClientRect();
+      const size = Math.min(rect.width, rect.height);
+      if (size > 0) setFlatSize(size);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, [fallback]);
+  const markerScale = 5200 / zoom / flatSize;
+  const specialMarkers = useMemo(
+    () =>
+      visibleSpecialMarkers(
+        SPECIAL_SYSTEMS.map((s) => ({
+          id: s.id,
+          x: (s.x - pan.x) / markerScale + flatSize / 2,
+          y: (s.y - pan.y) / markerScale + flatSize / 2 - 26,
+        })),
+        flatSize,
+        flatSize,
+        selected,
+      ),
+    [markerScale, pan, flatSize, selected],
+  );
+
   return (
     <div className={styles.mapFrame} role="group" aria-label="Стратегическая карта галактики">
       <div className={styles.mapHeader}>
@@ -159,6 +196,7 @@ function GalaxyMap({
           />
         ) : (
           <svg
+            ref={svgRef}
             role="img"
             aria-label="Резервная схема галактики"
             viewBox={`${-2600 / zoom + pan.x} ${-2600 / zoom + pan.y} ${5200 / zoom} ${5200 / zoom}`}
@@ -331,6 +369,60 @@ function GalaxyMap({
                 </g>
               );
             })}
+            {specialMarkers.map(({ id }) => {
+              const s = GALAXY[id],
+                type = s.special!,
+                marker = SPECIAL_MARKERS[type];
+              const title = `${SPECIAL_POINTS[type].name} · ${systemName(id, names)}`;
+              return (
+                <g
+                  key={`special-${id}`}
+                  data-special-marker={type}
+                  data-system-id={id}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={title}
+                  style={{ cursor: 'pointer' }}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    choose(id);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      choose(id);
+                    }
+                  }}
+                >
+                  <title>{title}</title>
+                  <path
+                    d={`M${s.x},${s.y - 14 * markerScale}V${s.y}`}
+                    stroke={marker.color}
+                    strokeWidth="1"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                  <svg
+                    x={s.x - 12 * markerScale}
+                    y={s.y - 38 * markerScale}
+                    width={24 * markerScale}
+                    height={24 * markerScale}
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="12" r="11" fill="#141719" stroke={marker.color} strokeWidth="1.4" />
+                    <path
+                      d={marker.path}
+                      transform="translate(3 3) scale(.75)"
+                      fill="none"
+                      stroke={marker.color}
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </g>
+              );
+            })}
           </svg>
         )}
         <div className={styles.mapCaption}>
@@ -340,6 +432,24 @@ function GalaxyMap({
               ? 'Плоская схема · выберите систему через поиск или на карте.'
               : 'Вращение: перетаскивание · перенос: правая кнопка / два пальца · масштаб: колесо / щипок'}
         </div>
+      </div>
+      <div
+        aria-label="Условные обозначения особых мест"
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: '8px 16px',
+          padding: '8px 14px',
+          fontSize: 11,
+          color: '#bac0c5',
+        }}
+      >
+        {(Object.keys(SPECIAL_MARKERS) as (keyof typeof SPECIAL_POINTS)[]).map((type) => (
+          <span key={type} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <SpecialPlaceIcon type={type} size={20} />
+            {SPECIAL_POINTS[type].name}
+          </span>
+        ))}
       </div>
       <div className={styles.mapControls}>
         <div className={styles.cameraTools}>
@@ -389,8 +499,8 @@ function GalaxyMap({
           ))}
         </div>
         <p className={styles.mapLegend}>
-          ⌂ Зелёные маяки — старт новых пилотов · ◆ Сиреневые точки — бонус владельцу · захваты только по
-          линиям маршрутов
+          ⌂ Зелёные маяки — старт новых пилотов · значки над звёздами — особые места с бонусом владельцу ·
+          захваты только по линиям маршрутов
         </p>
         <button type="button" disabled={!owned.length} onClick={() => choose(owned[0])}>
           К моим владениям
