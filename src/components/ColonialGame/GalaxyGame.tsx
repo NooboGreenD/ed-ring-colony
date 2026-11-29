@@ -3,6 +3,9 @@ import BuildingIcon from './BuildingIcon';
 import AdministratorPanel from './AdministratorPanel';
 import { DysonPanel, FleetPanel } from './EmpireDevelopment';
 import ResearchTree from './ResearchTree';
+import EmpireSkillTree from './EmpireSkillTree';
+import { empireSkillPoints } from '@/lib/colonialEmpireSkills';
+import treeStyles from './DevelopmentTree.module.css';
 import { fleetCount, freshFleet } from '@/lib/colonialFleet';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -108,6 +111,7 @@ export default function GalaxyGame() {
     { id: number; players: number; occupied: number; cycle: number; joined: boolean }[]
   >([]);
   const [view, setView] = useState<View>('galaxy');
+  const [developmentMode, setDevelopmentMode] = useState<'research' | 'skills'>('research');
   const [selected, setSelected] = useState(0);
   const [site, setSite] = useState(0);
   const [strength, setStrength] = useState(2);
@@ -674,7 +678,7 @@ export default function GalaxyGame() {
                   <small>РАЗВИТИЕ ЦИВИЛИЗАЦИИ</small>
                   <h1>Технологии и специализация</h1>
                   <p>
-                    Исследования открывают экономические преимущества и усиливают флот. Уровень командира:{' '}
+                    Исследования открывают экономические преимущества и усиливают флот. Уровень координатора:{' '}
                     {empireLevel(profile)} · {profile.xp} XP.
                   </p>
                   {profile.tech.expansion > 0 && (
@@ -699,12 +703,36 @@ export default function GalaxyGame() {
                     busy={busy || clockPending}
                     send={(c) => void send(c)}
                   />
-                  <ResearchTree
-                    profile={profile}
-                    ownedCount={owned.length}
-                    busy={busy || clockPending}
-                    onResearch={(tech) => void send({ op: 'research', tech })}
-                  />
+                  <div className={treeStyles.skillTabs} role="group" aria-label="Вид развития">
+                    <button
+                      type="button"
+                      aria-pressed={developmentMode === 'research'}
+                      onClick={() => setDevelopmentMode('research')}
+                    >
+                      Исследования<small>15 направлений · ресурсы и технологии</small>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={developmentMode === 'skills'}
+                      onClick={() => setDevelopmentMode('skills')}
+                    >
+                      Навыки координатора<small>Доступно очков: {empireSkillPoints(profile)}</small>
+                    </button>
+                  </div>
+                  {developmentMode === 'research' ? (
+                    <ResearchTree
+                      profile={profile}
+                      ownedCount={owned.length}
+                      busy={busy || clockPending}
+                      onResearch={(tech) => void send({ op: 'research', tech })}
+                    />
+                  ) : (
+                    <EmpireSkillTree
+                      profile={profile}
+                      busy={busy || clockPending}
+                      onLearn={(skill) => void send({ op: 'skill', skill })}
+                    />
+                  )}
                 </section>
               )}
               {view === 'achievements' && profile && (

@@ -1,3 +1,4 @@
+import { researchDependencies } from './colonialResearchRules.ts';
 import { TECH, technologyCost, type Empire, type Technology } from './colonialGalaxy.ts';
 import { dysonReady } from './colonialMegastructures.ts';
 
@@ -14,31 +15,31 @@ export const RESEARCH_PATHS: Record<
   },
   logistics: {
     branch: 'civil',
-    angle: -135,
+    angle: -148,
     label: ['Логистика'],
     purpose: 'Превратите сеть форпостов в устойчивую систему снабжения.',
   },
   administration: {
     branch: 'civil',
-    angle: -100,
+    angle: -126,
     label: ['Компьютерное', 'администрирование'],
     purpose: 'Передайте развитие инфраструктуры компьютерному администратору.',
   },
   expansion: {
     branch: 'civil',
-    angle: -65,
+    angle: -104,
     label: ['Автономная', 'экспансия'],
     purpose: 'Откройте неограниченное расширение после первых восьми владений.',
   },
   fleet: {
     branch: 'navy',
-    angle: -20,
+    angle: 6,
     label: ['Экспедиционный', 'флот'],
     purpose: 'Увеличьте доступную силу для операций на звёздной карте.',
   },
   shipyard: {
     branch: 'navy',
-    angle: 15,
+    angle: 28,
     label: ['Корабельная', 'архитектура'],
     purpose: 'Пройдите путь от фрегатов до мегакораблей.',
   },
@@ -50,20 +51,63 @@ export const RESEARCH_PATHS: Record<
   },
   armor: {
     branch: 'navy',
-    angle: 85,
+    angle: 94,
     label: ['Композитная', 'броня'],
     purpose: 'Усильте стойкость флота в настоящих боях с потерями.',
   },
   dyson: {
     branch: 'stellar',
-    angle: 140,
+    angle: 148,
     label: ['Звёздная', 'инженерия'],
     purpose: 'Подготовьте промышленность и начните строительство Сферы Дайсона.',
   },
+  extraction: {
+    branch: 'industry',
+    angle: -82,
+    label: ['Глубинная', 'добыча'],
+    purpose: 'Усильте сырьевую базу перед переходом к автоматизации.',
+  },
+  automation: {
+    branch: 'industry',
+    angle: -60,
+    label: ['Промышленная', 'роботизация'],
+    purpose: 'Получайте больше готовых материалов из работающей промышленности.',
+  },
+  computation: {
+    branch: 'industry',
+    angle: -38,
+    label: ['Распределённые', 'вычисления'],
+    purpose: 'Превратите лаборатории в основу следующего технологического скачка.',
+  },
+  navigation: {
+    branch: 'navy',
+    angle: -16,
+    label: ['Гиперпространственная', 'навигация'],
+    purpose: 'Проводите больше операций, сокращая время возвращения флота.',
+  },
+  doctrine: {
+    branch: 'navy',
+    angle: 72,
+    label: ['Протоколы', 'живучести'],
+    purpose: 'Сохраняйте корабли даже в тяжёлых сражениях; победа по-прежнему требует превосходства.',
+  },
+  recovery: {
+    branch: 'navy',
+    angle: 116,
+    label: ['Ремонтные', 'нанокомплексы'],
+    purpose: 'Свяжите вычисления и защитные технологии для быстрого восстановления колонии.',
+  },
 };
-export const RESEARCH_ORDER = Object.keys(RESEARCH_PATHS) as Technology[];
+export const RESEARCH_ORDER = (Object.keys(RESEARCH_PATHS) as Technology[]).sort(
+  (a, b) => RESEARCH_PATHS[a].angle - RESEARCH_PATHS[b].angle,
+);
 export function researchRequirements(p: Empire, ownedCount: number, tech: Technology) {
-  const requirements: { label: string; met: boolean }[] = [];
+  const requirements: { label: string; met: boolean; tech?: Technology; rank?: number }[] =
+    researchDependencies(tech, Math.min(TECH[tech].max, (p.tech[tech] ?? 0) + 1)).map((d) => ({
+      ...d,
+      label: `${TECH[d.tech].name} · ранг ${d.rank}`,
+      met: (p.tech[d.tech] ?? 0) >= d.rank,
+    }));
   if (tech === 'expansion')
     requirements.push({
       label: 'Освоить 8 систем хотя бы один раз',
@@ -74,8 +118,8 @@ export function researchRequirements(p: Empire, ownedCount: number, tech: Techno
       label: 'Шахта, металлургия, верфь, гидропоника и лаборатория уровня V',
       met: dysonReady(p.colony),
     });
-  const maxed = p.tech[tech] >= TECH[tech].max;
-  const cost = technologyCost(tech, p.tech[tech]);
+  const maxed = (p.tech[tech] ?? 0) >= TECH[tech].max;
+  const cost = technologyCost(tech, p.tech[tech] ?? 0);
   const missing = Object.entries(cost).filter(
     ([resource, amount]) => p.colony.stock[resource as 'data' | 'credits'] < amount,
   );
@@ -89,6 +133,19 @@ export function researchRequirements(p: Empire, ownedCount: number, tech: Techno
 }
 export function researchEffect(tech: Technology, rank: number) {
   switch (tech) {
+    case 'extraction':
+      return `+${rank} руды с каждого работающего уровня добычи`;
+    case 'automation':
+      return `+${rank} сплавов / компонентов с работающего уровня завода / верфи`;
+    case 'computation':
+      return `+${rank} исследований с каждого работающего уровня лаборатории`;
+    case 'navigation':
+      return `−${10 * rank} секунд возвращения флота`;
+    case 'doctrine':
+      return `+${10 * rank}% стойкости при расчёте потерь`;
+    case 'recovery':
+      return `+${2 * rank} п.п. авторемонта с работающего уровня дока`;
+
     case 'economy':
       return `+${rank * 5} кредитов за смену`;
     case 'logistics':

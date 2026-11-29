@@ -21,6 +21,7 @@ export type DevelopmentItem = {
   rank: number;
   max: number;
   available: boolean;
+  prerequisites?: { id: string; rank: number }[];
 };
 export default function DevelopmentTree({
   items,
@@ -33,7 +34,7 @@ export default function DevelopmentTree({
   title: string;
   coreLabel?: string;
   subtitle: string;
-  children: (item: DevelopmentItem, previewRank: number) => ReactNode;
+  children: (item: DevelopmentItem, previewRank: number, select: (id: string) => void) => ReactNode;
 }) {
   const [selected, setSelected] = useState(items[0].id),
     [preview, setPreview] = useState(0),
@@ -145,24 +146,42 @@ export default function DevelopmentTree({
                     last = Math.max(...angles),
                     middle = (first + last) / 2;
                   const root = developmentPoint(middle, 72),
-                    junction = developmentPoint(middle, 94);
-                  const start = developmentPoint(first, 94),
-                    end = developmentPoint(last, 94);
+                    junction = developmentPoint(middle, 124);
+                  const start = developmentPoint(first, 124),
+                    end = developmentPoint(last, 124);
                   return (
                     <path
                       key={branch}
-                      d={`M${root.x},${root.y} L${junction.x},${junction.y}${angles.length > 1 ? ` M${start.x},${start.y} A94,94 0 0 1 ${end.x},${end.y}` : ''}`}
+                      d={`M${root.x},${root.y} L${junction.x},${junction.y}${angles.length > 1 ? ` M${start.x},${start.y} A124,124 0 0 1 ${end.x},${end.y}` : ''}`}
                       className={styles.rootLink}
                       style={{ '--branch': DEVELOPMENT_BRANCHES[branch].color } as CSSProperties}
+                    />
+                  );
+                })}
+                {item.prerequisites?.map((dep) => {
+                  const parent = items.find((i) => i.id === dep.id);
+                  if (!parent) return null;
+                  const from = developmentRanks(parent.angle, parent.max, parent.rank)[dep.rank - 1];
+                  if (!from) return null;
+                  const to = developmentPoint(item.angle, 150),
+                    met = parent.rank >= dep.rank;
+                  return (
+                    <path
+                      key={dep.id}
+                      d={`M${from.x},${from.y} Q560,560 ${to.x},${to.y}`}
+                      className={styles.dependency}
+                      data-met={met}
+                      data-tree-dependency={`${dep.id}-${item.id}`}
+                      aria-hidden="true"
                     />
                   );
                 })}
                 {items.map((i) => {
                   const color = DEVELOPMENT_BRANCHES[i.branch].color,
                     ranks = developmentRanks(i.angle, i.max, i.rank),
-                    head = developmentPoint(i.angle, 120),
-                    start = developmentPoint(i.angle, 94),
-                    label = developmentPoint(i.angle, 465),
+                    head = developmentPoint(i.angle, 150),
+                    start = developmentPoint(i.angle, 124),
+                    label = developmentPoint(i.angle, 490),
                     active = i.id === item.id;
                   const points = [head, ...ranks];
                   return (
@@ -199,7 +218,7 @@ export default function DevelopmentTree({
                         }}
                       >
                         <title>{i.name}: выбрать направление</title>
-                        <circle cx={head.x} cy={head.y} r="30" className={styles.iconDisc} />
+                        <circle cx={head.x} cy={head.y} r="26" className={styles.iconDisc} />
                         <foreignObject x={head.x - 22} y={head.y - 22} width="44" height="44">
                           <DevelopmentIcon kind={i.icon} size={44} decorative />
                         </foreignObject>
@@ -251,7 +270,15 @@ export default function DevelopmentTree({
                       ))}
                       <text
                         x={label.x}
-                        y={label.y - (i.label.length > 1 ? 7 : 0)}
+                        y={
+                          label.y -
+                          (i.label.length > 1 ? 7 : 0) +
+                          (Math.abs(Math.cos((i.angle * Math.PI) / 180)) > 0.8
+                            ? Math.sin((i.angle * Math.PI) / 180) >= 0
+                              ? 35
+                              : -35
+                            : 0)
+                        }
                         className={styles.pathLabel}
                         textAnchor={label.x > 980 ? 'end' : label.x < 140 ? 'start' : 'middle'}
                       >
@@ -296,7 +323,7 @@ export default function DevelopmentTree({
           </div>
         </div>
         <div ref={inspector} className={styles.inspector} aria-live="polite">
-          {children(item, preview)}
+          {children(item, preview, choose)}
         </div>
       </div>
       <nav className={styles.index} aria-label="Выбор направления развития">

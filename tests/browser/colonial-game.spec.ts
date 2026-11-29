@@ -244,7 +244,10 @@ async function fixture(
     r.fulfill({ json: { names: options.names ?? {} } }),
   );
   await page.goto('/ColonialGame');
-  await expect(page.getByRole('group', { name: 'Стратегическая карта галактики' })).toBeVisible();
+  // First hydration includes the dense galaxy and cold WebGL setup in dev/CI.
+  await expect(page.getByRole('group', { name: 'Стратегическая карта галактики' })).toBeVisible({
+    timeout: 15_000,
+  });
   return {
     worlds,
     get defender() {
@@ -1025,14 +1028,14 @@ for (const width of [390, 1440]) {
     const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
     await page.getByRole('button', { name: 'Технологии', exact: true }).click();
     const tree = page.getByRole('region', { name: 'Дерево технологий', exact: true });
-    await expect(tree.locator('[data-tree-rank]')).toHaveCount(56);
-    await expect(tree.locator('[data-development-select]')).toHaveCount(9);
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(76);
+    await expect(tree.locator('[data-development-select]')).toHaveCount(15);
     expect(await tree.locator('[data-tree-rank][data-state="learned"]').count()).toBe(12);
     expect(
       await tree
         .locator('[data-development-icon]')
         .evaluateAll((els) => new Set(els.map((el) => el.getAttribute('data-development-icon'))).size),
-    ).toBe(9);
+    ).toBe(15);
     await expect(tree.getByRole('button', { name: 'Исследовать', exact: true })).toBeDisabled();
     await expect(tree).toContainText('Недостаточно ресурсов');
     const expansion = tree.locator('[data-tree-rank="expansion-1"]');
@@ -1064,6 +1067,75 @@ for (const width of [390, 1440]) {
     expect(f.worlds.get(1)!.account!.profile.colony.stock.data).toBe(900);
     expect(f.worlds.get(1)!.account!.profile.colony.stock.credits).toBe(4600);
     expect(f.commands[0]).toMatchObject({ op: 'research', tech: 'economy' });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`Advanced research dependencies and galaxy coordinator skills work at ${width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const p = freshEmpire(800);
+    p.tech.economy = 1;
+    p.colony.sites[0] = 'solar';
+    p.colony.levels[0] = 5;
+    p.colony.sites[1] = 'mine';
+    p.colony.levels[1] = 2;
+    p.colony.sites[2] = 'refinery';
+    p.colony.stock = { credits: 5000, ore: 1000, alloy: 1000, parts: 1000, supplies: 1000, data: 1000 };
+    const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
+    await page.getByRole('button', { name: 'Технологии', exact: true }).click();
+    let tree = page.getByRole('region', { name: 'Дерево технологий', exact: true });
+    await tree.locator('[data-development-select="extraction"]').click();
+    await expect(tree.getByRole('button', { name: 'Исследовать', exact: true })).toBeDisabled();
+    await expect(tree.getByLabel('Условия исследования')).toContainText('Экономика · ранг 2');
+    await expect(tree.locator('[data-tree-dependency="economy-extraction"]')).toHaveCount(1);
+    await tree.getByRole('button', { name: 'Открыть направление ↗', exact: true }).click();
+    await expect(tree.getByRole('heading', { name: 'Экономика', exact: true })).toBeVisible();
+    expect(f.writes).toBe(0);
+    f.worlds.get(1)!.account!.profile.tech.economy = 2;
+    await page.getByRole('button', { name: 'Обновить галактику', exact: true }).click();
+    await tree.locator('[data-development-select="extraction"]').click();
+    await tree.getByRole('button', { name: 'Исследовать', exact: true }).click();
+    await expect.poll(() => f.worlds.get(1)!.account!.profile.tech.extraction).toBe(1);
+    await expect(tree.getByLabel('Условия исследования')).toContainText('Экономика · ранг 3');
+    await expect(tree.getByRole('button', { name: 'Исследовать', exact: true })).toBeDisabled();
+    await tree.screenshot({ path: `.cache/advanced-research-${width}.png` });
+    await page
+      .getByRole('group', { name: 'Вид развития' })
+      .getByRole('button', { name: /^Навыки координатора/ })
+      .click();
+    tree = page.getByRole('region', { name: 'Навыки координатора', exact: true });
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(18);
+    await tree.locator('[data-development-select="scientist"]').click();
+    await expect(tree.getByRole('button', { name: 'Изучить навык · 1 очко', exact: true })).toBeDisabled();
+    await expect(tree.getByLabel('Условия навыка')).toContainText('Интендант · ранг 1');
+    for (const skill of ['quartermaster', 'metallurgist', 'navigator', 'tactician']) {
+      await tree.locator(`[data-development-select="${skill}"]`).click();
+      await tree.getByRole('button', { name: 'Изучить навык · 1 очко', exact: true }).click();
+      await expect.poll(() => f.worlds.get(1)!.account!.profile.skills?.[skill as 'quartermaster']).toBe(1);
+    }
+    await expect(tree).toContainText('Очков навыков: 0');
+    await expect(tree.getByRole('button', { name: 'Изучить навык · 1 очко', exact: true })).toBeDisabled();
+    await tree.screenshot({ path: `.cache/galaxy-skills-${width}.png` });
+    await page.getByRole('button', { name: 'Колония', exact: true }).click();
+    await expect(page.getByLabel('Эффекты развития')).toContainText('Руда +2');
+    await expect(page.getByLabel('Эффекты развития')).toContainText('Сплавы +1');
+    await expect(page.getByLabel('Эффекты развития')).toContainText('Снабжение +2');
+    expect(f.writes).toBe(5);
+    expect(f.worlds.get(1)!.account!.profile.colony.stock.credits).toBe(4840);
+    expect(f.worlds.get(1)!.account!.profile.colony.stock.data).toBe(960);
+    expect(
+      f.commands
+        .filter((c) => c.op === 'skill')
+        .every((c) => Object.keys(c).sort().join(',') === 'op,skill,version,worldId,worldVersion'),
+    ).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     expect(errors).toEqual([]);
   });

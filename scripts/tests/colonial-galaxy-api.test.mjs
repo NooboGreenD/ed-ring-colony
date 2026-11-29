@@ -677,3 +677,63 @@ test('public colors are unique per member, stable for guest/owner views and matc
   assert.ok(!JSON.stringify(guest.world).includes(bob));
   assert.match(guest.world.sectors[0].name, /^Закрытый пилот \d+$/);
 });
+
+test('coordinator skills are authenticated CAS purchases: concurrent/replayed orders never spend a point twice or leak skills', async () => {
+  await reset();
+  await seed(alice, freshEmpire(400));
+  const initial = (await read()).body;
+  const results = await Promise.all([
+    post(initial.account, initial.world, { op: 'skill', skill: 'quartermaster' }),
+    post(initial.account, initial.world, { op: 'skill', skill: 'quartermaster' }),
+  ]);
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  const saved = (await read()).body;
+  assert.equal(saved.account.profile.skills.quartermaster, 1);
+  assert.equal(saved.account.profile.xp, 400);
+  assert.equal(saved.account.version, initial.account.version + 1);
+  assert.equal(
+    (await post(initial.account, initial.world, { op: 'skill', skill: 'quartermaster' })).status,
+    409,
+  );
+  const learned = await post(saved.account, saved.world, { op: 'skill', skill: 'scientist' });
+  assert.equal(learned.status, 200, JSON.stringify(learned.body));
+  const after = (await read()).body;
+  assert.equal((await post(after.account, after.world, { op: 'skill', skill: 'quartermaster' })).status, 400);
+  assert.deepEqual((await read()).body.account, after.account);
+  globalThis.cgUser = null;
+  const guest = await read();
+  assert.equal(guest.body.account, null);
+  assert.ok(!JSON.stringify(guest.body).includes('quartermaster'));
+});
+
+test('advanced research rejects unmet rank dependencies without debit and permits the exact next rank once unlocked', async () => {
+  await reset();
+  const p = freshEmpire();
+  p.colony.stock.data = 500;
+  p.colony.stock.credits = 500;
+  await seed(alice, p);
+  const initial = (await read()).body;
+  const denied = await post(initial.account, initial.world, { op: 'research', tech: 'extraction' });
+  assert.equal(denied.status, 400);
+  assert.match(denied.body.error, /Экономика.*2/);
+  assert.deepEqual((await read()).body.account, initial.account);
+  for (let i = 0; i < 2; i++) {
+    const current = (await read()).body;
+    assert.equal(
+      (await post(current.account, current.world, { op: 'research', tech: 'economy' })).status,
+      200,
+    );
+  }
+  const unlocked = (await read()).body;
+  const result = await post(unlocked.account, unlocked.world, { op: 'research', tech: 'extraction' });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  assert.equal(result.body.account.profile.tech.extraction, 1);
+  assert.equal(
+    result.body.account.profile.colony.stock.data,
+    unlocked.account.profile.colony.stock.data - 40,
+  );
+  assert.equal(
+    result.body.account.profile.colony.stock.credits,
+    unlocked.account.profile.colony.stock.credits - 160,
+  );
+});

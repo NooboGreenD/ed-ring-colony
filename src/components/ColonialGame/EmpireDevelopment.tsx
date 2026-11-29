@@ -1,7 +1,8 @@
 'use client';
+import { skillRank } from '@/lib/colonialEmpireSkills';
 import { useState } from 'react';
 import { BUILDINGS, RESOURCE_NAMES, type Resource } from '@/lib/colonialGame';
-import { TECH, type Empire, type EmpireCommand } from '@/lib/colonialGalaxy';
+import { TECH, expeditionDuration, type Empire, type EmpireCommand } from '@/lib/colonialGalaxy';
 import {
   DYSON_REQUIRED,
   DYSON_STAGES,
@@ -203,6 +204,11 @@ export function FleetPanel({
         Ударная мощь {power.attack} · защита {power.defense}. Готовые корабли участвуют всем составом в
         нападении или поддерживают оборону атакованного форпоста. Потери необратимы. Щит и связанные маршруты
         действуют и в бою флотов.
+      </p>
+      <p aria-label="Навигация и живучесть">
+        Возвращение после приказа: {expeditionDuration(profile) / 1000} сек. Дополнительная стойкость при
+        потерях: +{(profile.tech.doctrine ?? 0) * 10 + skillRank(profile, 'tactician') * 3}%. Не изменяет
+        условие победы.
       </p>
       <div className={styles.projectGrid}>
         {(['shipyard', 'weapons', 'armor'] as const).map((k) => (

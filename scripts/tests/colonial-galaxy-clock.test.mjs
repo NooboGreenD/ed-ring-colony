@@ -457,3 +457,35 @@ test('satellite fractional payout is persisted atomically with offline income an
   await clock.settleEmpireClock(svc, alice, at);
   assert.deepEqual(await read(), saved);
 });
+
+test('advanced production and coordinator skills settle offline atomically once across concurrent clock workers', async () => {
+  await reset();
+  const p = freshEmpire(1000);
+  p.tech.extraction = 2;
+  p.skills = { quartermaster: 1 };
+  p.colony.sites[0] = 'solar';
+  p.colony.sites[1] = 'mine';
+  p.colony.levels[1] = 2;
+  p.colony.stock.supplies = 100;
+  await seed(alice, p);
+  const at = now(),
+    due = at - 3 * SHIFT_MS - 1000;
+  await tickAt(alice, due);
+  const snap = await clock.galaxySnapshot(svc),
+    account = await read();
+  const expected = advanceDueEmpire(account.profile, due, at, { user: alice, sectors: snap.sectors });
+  const outcomes = await Promise.all([
+    clock.settleEmpireClock(svc, alice, at),
+    clock.settleEmpireClock(svc, alice, at),
+  ]);
+  assert.equal(
+    outcomes.reduce((n, r) => n + r.shifts, 0),
+    expected.shifts,
+  );
+  const saved = await read();
+  assert.deepEqual(saved.profile, expected.profile);
+  assert.equal(saved.version, 2);
+  assert.deepEqual(saved.profile.skills, p.skills);
+  await clock.settleEmpireClock(svc, alice, at);
+  assert.deepEqual(await read(), saved);
+});

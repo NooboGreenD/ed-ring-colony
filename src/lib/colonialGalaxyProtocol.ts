@@ -1,3 +1,4 @@
+import { EMPIRE_SKILLS, type EmpireSkill } from './colonialEmpireSkills.ts';
 import { SHIPS, SPECIALTIES, type Ship, type Specialty } from './colonialFleet.ts';
 import { RESOURCE_NAMES, type Resource } from './colonialGame.ts';
 import { parseAccountCommand } from './colonialGameProtocol.ts';
@@ -91,6 +92,13 @@ export function parseGalaxyCommand(raw: unknown): {
     Object.hasOwn(TECH, raw.tech)
   )
     command = { op: 'research', tech: raw.tech as Technology };
+  else if (
+    raw.op === 'skill' &&
+    exact(raw, [...head, 'skill']) &&
+    typeof raw.skill === 'string' &&
+    Object.hasOwn(EMPIRE_SKILLS, raw.skill)
+  )
+    command = { op: 'skill', skill: raw.skill as EmpireSkill };
   else if (raw.op === 'visibility' && exact(raw, [...head, 'visible']) && typeof raw.visible === 'boolean')
     command = { op: 'visibility', visible: raw.visible };
   else if (raw.op === 'expansion' && exact(raw, [...head, 'paused']) && typeof raw.paused === 'boolean')

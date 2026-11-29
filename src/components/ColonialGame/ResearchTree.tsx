@@ -1,4 +1,5 @@
 'use client';
+import { researchDependencies } from '@/lib/colonialResearchRules';
 import type { CSSProperties } from 'react';
 import { TECH, type Empire, type Technology } from '@/lib/colonialGalaxy';
 import {
@@ -30,7 +31,11 @@ export default function ResearchTree({
     icon: id,
     branch: RESEARCH_PATHS[id].branch,
     angle: RESEARCH_PATHS[id].angle,
-    rank: profile.tech[id],
+    rank: profile.tech[id] ?? 0,
+    prerequisites: researchDependencies(id, Math.min(TECH[id].max, (profile.tech[id] ?? 0) + 1)).map((d) => ({
+      id: d.tech,
+      rank: d.rank,
+    })),
     max: TECH[id].max,
     available: researchRequirements(profile, ownedCount, id).available,
   }));
@@ -38,11 +43,11 @@ export default function ResearchTree({
     <DevelopmentTree
       items={items}
       title="Дерево технологий"
-      subtitle="От первой колонии к звёздной цивилизации. Каждый луч — последовательные ранги одной технологии. Направления независимы: выбирайте специализацию под свою стратегию."
+      subtitle="От первой колонии к звёздной цивилизации. Базовые направления ведут к продвинутым исследованиям. Новые ранги требуют развития смежных технологий; выберите узел, чтобы увидеть связи и условия."
     >
-      {(item, previewRank) => {
+      {(item, previewRank, select) => {
         const tech = item.id as Technology,
-          rank = profile.tech[tech],
+          rank = profile.tech[tech] ?? 0,
           state = researchRequirements(profile, ownedCount, tech),
           next = rank + 1,
           branch = DEVELOPMENT_BRANCHES[item.branch];
@@ -93,7 +98,18 @@ export default function ResearchTree({
                 {state.requirements.map((r) => (
                   <li key={r.label} data-met={r.met}>
                     <span aria-hidden="true">{r.met ? '✓' : '◇'}</span>
-                    {r.label}
+                    <span>
+                      {r.label}
+                      {r.tech && (
+                        <button
+                          type="button"
+                          className={styles.requirementLink}
+                          onClick={() => select(r.tech!)}
+                        >
+                          Открыть направление ↗
+                        </button>
+                      )}
+                    </span>
                   </li>
                 ))}
               </ul>
