@@ -1,6 +1,6 @@
-import { newGame, play, status, type Action, type GameState } from './colonialGame.ts';
+import { newGame, play, status, MAX_CYCLES, type Action, type GameState } from './colonialGame.ts';
 
-export const GAME_RULES = 1;
+export const GAME_RULES = 2;
 export const PERKS = {
   logistics: { name: 'Торговая сеть', description: '+15 кредитов на старте за ранг', max: 3 },
   reserves: { name: 'Резерв снабжения', description: '+8 снабжения на старте за ранг', max: 3 },
@@ -17,7 +17,7 @@ export const ACHIEVEMENTS = {
   mechanic: { name: 'Ремонтная бригада', description: 'Провести ремонт колонии.', icon: 'ϟ' },
   first_win: { name: 'Кольцо на связи', description: 'Впервые завершить миссию победой.', icon: '⌁' },
   pristine: { name: 'Бережный координатор', description: 'Победить с целостностью не ниже 95%.', icon: '◇' },
-  swift: { name: 'Раньше срока', description: 'Победить не позднее 9-го цикла.', icon: '»' },
+  swift: { name: 'Раньше срока', description: 'Пройти приёмку не позднее 24-й смены (v2).', icon: '»' },
   independent: { name: 'Своя промышленность', description: 'Победить без единого конвоя.', icon: '☼' },
   ranked: { name: 'Общий старт', description: 'Победить в рейтинговой экспедиции.', icon: '★' },
   veteran: { name: 'Архитектор кольца', description: 'Одержать 5 побед в аккаунтных миссиях.', icon: '◈' },
@@ -29,7 +29,7 @@ export type AccountRun = {
   rules: number;
   mode: GameMode;
   state: GameState;
-  metrics: { builds: number; convoys: number; repairs: number };
+  metrics: { builds: number; convoys: number; repairs: number; deliveries?: number };
 };
 export type RunResult = {
   runId: string;
@@ -52,6 +52,7 @@ export type GameProfile = {
   badges: Achievement[];
   run: AccountRun | null;
   lastResult: RunResult | null;
+  legacy?: { rules: number; bestScore: number; retiredRunId: string | null };
 };
 export type GameAccount = { version: number; profile: GameProfile };
 export type LeaderboardRow = {
@@ -90,9 +91,9 @@ export function scoreRun(s: GameState): number {
   if (status(s) !== 'won') return 0;
   return (
     1000 +
-    (13 - Math.min(12, s.cycle)) * 100 +
+    (MAX_CYCLES + 1 - Math.min(MAX_CYCLES, s.cycle)) * 40 +
     s.integrity * 2 +
-    Math.min(500, s.stock.credits + s.stock.alloy * 2 + s.stock.supplies * 3)
+    Math.min(500, s.stock.credits + s.stock.alloy * 2 + s.stock.supplies * 3 + s.stock.parts * 5)
   );
 }
 export function prepareCommand(
@@ -100,6 +101,7 @@ export function prepareCommand(
   command: AccountCommand,
   start: { id: string; seed: number },
 ): GameProfile {
+  p = upgradeProfile(p);
   const n = structuredClone(p);
   if (command.op === 'start') {
     if (command.mode !== 'campaign' && command.mode !== 'ranked') throw new Error('Неизвестный режим.');
@@ -131,30 +133,39 @@ export function prepareCommand(
     const run = n.run;
     if (!run || run.id !== command.runId) throw new Error('Эта экспедиция уже не активна. Обновите профиль.');
     if (run.rules !== GAME_RULES) throw new Error('Правила изменились. Начните новую экспедицию.');
+    const arrived =
+      command.action.type === 'advance'
+        ? run.state.freight.filter((f) => f.eta === 1 && f.cargo !== 'credits').length
+        : 0;
     const result = play(run.state, command.action);
     if (result.error) throw new Error(result.error);
     run.state = result.state;
+    run.metrics.deliveries = (run.metrics.deliveries ?? 0) + arrived;
     if (command.action.type === 'build') run.metrics.builds++;
-    if (command.action.type === 'convoy') run.metrics.convoys++;
+    if (
+      command.action.type === 'convoy' ||
+      (command.action.type === 'trade' && command.action.direction === 'buy')
+    )
+      run.metrics.convoys++;
     if (command.action.type === 'repair') run.metrics.repairs++;
     const before = new Set(n.badges);
     const award = (key: Achievement, condition: boolean) => {
       if (condition && !n.badges.includes(key)) n.badges.push(key);
     };
-    award('builder', run.metrics.builds > 0);
-    award('convoy', run.metrics.convoys > 0);
+    award('builder', run.state.sites.some(Boolean));
+    award('convoy', (run.metrics.deliveries ?? 0) > 0);
     award('mechanic', run.metrics.repairs > 0);
     if (status(run.state) !== 'playing') {
       const won = status(run.state) === 'won';
       const score = scoreRun(run.state);
-      const xp = won ? 200 + Math.max(0, 13 - run.state.cycle) * 5 : 0;
+      const xp = won ? 200 + Math.max(0, MAX_CYCLES + 1 - run.state.cycle) * 5 : 0;
       n.completed++;
       n.wins += Number(won);
       n.xp += xp;
       if (won && run.mode === 'ranked') n.bestScore = Math.max(n.bestScore, score);
       award('first_win', won);
       award('pristine', won && run.state.integrity >= 95);
-      award('swift', won && run.state.cycle <= 9);
+      award('swift', won && run.state.cycle <= 24);
       award('independent', won && !run.metrics.convoys);
       award('ranked', won && run.mode === 'ranked');
       award('veteran', won && n.wins >= 5);
@@ -164,10 +175,27 @@ export function prepareCommand(
         won,
         score,
         xp,
-        cycle: Math.min(12, run.state.cycle),
+        cycle: Math.min(MAX_CYCLES, run.state.cycle),
         unlocked: n.badges.filter((key) => !before.has(key)),
       };
     }
   }
   return n;
+}
+
+/** Lazy server-side transition: preserve earned career, never reinterpret a v1
+ * mission under new rules or compare its ranked score with season v2. The
+ * converted document is persisted by the next normal CAS, not a side-effect GET. */
+export function upgradeProfile(profile: GameProfile): GameProfile {
+  if (profile.schema !== 1) throw new Error('incompatible profile schema');
+  if (profile.rules === GAME_RULES) return profile;
+  if (profile.rules !== 1) throw new Error('incompatible game rules');
+  return {
+    ...structuredClone(profile),
+    rules: GAME_RULES,
+    bestScore: 0,
+    run: null,
+    lastResult: null,
+    legacy: { rules: 1, bestScore: profile.bestScore, retiredRunId: profile.run?.id ?? null },
+  };
 }

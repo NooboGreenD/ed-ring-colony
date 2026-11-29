@@ -1,0 +1,987 @@
+'use client';
+import dynamic from 'next/dynamic';
+import Link from 'next/link';
+import { useEffect, useRef, useState } from 'react';
+import { authFetch, supabase } from '@/lib/supabaseClient';
+import {
+  BUILDINGS,
+  RESOURCE_NAMES,
+  SITES,
+  actionError,
+  marketPrice,
+  production,
+  powerBalance,
+  type Action,
+  type Building,
+  type Resource,
+} from '@/lib/colonialGame';
+import {
+  GALAXY,
+  TECH,
+  BADGES,
+  GALAXY_SAVE_KEY,
+  SHIFT_MS,
+  applyEmpire,
+  freshEmpire,
+  restoreEmpire,
+  empireLevel,
+  sectorError,
+  sectorCost,
+  baseInfluence,
+  type Empire,
+  type EmpireAccount,
+  type EmpireCommand,
+  type GalaxyWorld,
+  type SectorState,
+  type Technology,
+} from '@/lib/colonialGalaxy';
+import GalaxyMap, { FACTION_COLORS } from './GalaxyMap';
+import styles from './Galaxy.module.css';
+const ColonyScene = dynamic(() => import('./ColonyScene'), {
+  ssr: false,
+  loading: () => <p>Загрузка 3D-орбиты…</p>,
+});
+type View = 'galaxy' | 'colony' | 'research' | 'achievements' | 'ranking' | 'guide';
+const tabs: [View, string, string][] = [
+  ['galaxy', 'Галактика', '✧'],
+  ['colony', 'Колония', '◉'],
+  ['research', 'Технологии', '⌬'],
+  ['achievements', 'Достижения', '◇'],
+  ['ranking', 'Влияние', '♜'],
+  ['guide', 'Справочник', '?'],
+];
+const neutralWorld = (): GalaxyWorld => ({
+  revision: 1,
+  sectors: GALAXY.map((s) => ({
+    id: s.id,
+    relation: 'neutral',
+    name: 'Свободная система',
+    color: 6,
+    garrison: 0,
+    shieldUntil: 0,
+    version: 1,
+  })),
+  leaderboard: [],
+  events: [],
+  serverTime: Date.now(),
+});
+const cost = (s: Partial<Record<Resource, number>>) =>
+  Object.entries(s)
+    .map(([k, v]) => `${v} ${RESOURCE_NAMES[k as Resource].toLowerCase()}`)
+    .join(' · ');
+export default function GalaxyGame() {
+  const [user, setUser] = useState<string | null | undefined>(undefined);
+  const [account, setAccount] = useState<EmpireAccount | null>(null);
+  const [world, setWorld] = useState<GalaxyWorld>(neutralWorld);
+  const [training, setTraining] = useState<Empire>(freshEmpire);
+  const [localWorld, setLocalWorld] = useState<GalaxyWorld>(neutralWorld);
+  const [localReady, setLocalReady] = useState(false);
+  const [view, setView] = useState<View>('galaxy');
+  const [selected, setSelected] = useState(0);
+  const [site, setSite] = useState(0);
+  const [strength, setStrength] = useState(2);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [now, setNow] = useState(Date.now());
+  const [offset, setOffset] = useState(0);
+  const [three, setThree] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (!expanded) return;
+    const old = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const close = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExpanded(false);
+    };
+    window.addEventListener('keydown', close);
+    return () => {
+      document.body.style.overflow = old;
+      window.removeEventListener('keydown', close);
+    };
+  }, [expanded]);
+  const [pendingVisibility, setPendingVisibility] = useState<boolean | null>(null);
+  const identity = useRef<string | null | undefined>(undefined),
+    epoch = useRef(0),
+    ticket = useRef(0),
+    locked = useRef(false);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(GALAXY_SAVE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const p = restoreEmpire(parsed.profile);
+        if (p) setTraining(p);
+        else setNotice('Старый симулятор очищен: новая галактическая эра.');
+        if (
+          p &&
+          Array.isArray(parsed.sectors) &&
+          parsed.sectors.length === 61 &&
+          parsed.sectors.every(
+            (
+              s: { id: number; relation: string; garrison: number; version: number; shieldUntil: number },
+              i: number,
+            ) =>
+              s.id === i &&
+              ['own', 'neutral'].includes(s.relation) &&
+              Number.isInteger(s.garrison) &&
+              s.garrison >= 0 &&
+              s.garrison <= 5 &&
+              Number.isSafeInteger(s.version) &&
+              s.version > 0 &&
+              Number.isSafeInteger(s.shieldUntil) &&
+              s.shieldUntil >= 0,
+          )
+        )
+          setLocalWorld((w) => ({
+            ...w,
+            sectors: parsed.sectors.map((s: GalaxyWorld['sectors'][number]) => ({
+              ...s,
+              name: s.relation === 'own' ? 'Ваше владение' : 'Свободная система',
+              color: s.relation === 'own' ? 0 : 6,
+            })),
+          }));
+      }
+    } catch {
+      setNotice('Локальное хранилище недоступно или повреждено.');
+    }
+    setLocalReady(true);
+  }, []);
+  useEffect(() => {
+    if (!localReady || user) return;
+    try {
+      localStorage.setItem(
+        GALAXY_SAVE_KEY,
+        JSON.stringify({
+          profile: training,
+          sectors: localWorld.sectors,
+        }),
+      );
+    } catch {
+      setNotice('Симулятор работает без сохранения: хранилище недоступно.');
+    }
+  }, [training, localWorld, localReady, user]);
+  useEffect(() => {
+    let alive = true,
+      events = 0;
+    const accept = (id: string | null) => {
+      if (!alive || identity.current === id) return;
+      const previous = identity.current;
+      identity.current = id;
+      epoch.current++;
+      ticket.current++;
+      locked.current = false;
+      setUser(id);
+      setAccount(null);
+      setPendingVisibility(null);
+      setWorld(neutralWorld());
+      setBusy(false);
+      setError('');
+      if (previous !== undefined) setNotice('');
+    };
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_e, s) => {
+      events++;
+      accept(s?.user.id ?? null);
+    });
+    void supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!events) accept(data.session?.user.id ?? null);
+      })
+      .catch(() => {
+        if (!events) accept(null);
+      });
+    return () => {
+      alive = false;
+      epoch.current++;
+      ticket.current++;
+      subscription.unsubscribe();
+    };
+  }, []);
+  async function refresh() {
+    if (!identity.current || locked.current) return;
+    const gen = epoch.current,
+      read = ++ticket.current;
+    setBusy(true);
+    setError('');
+    try {
+      const r = await authFetch('/api/colonial-galaxy', { cache: 'no-store' });
+      const d = await r.json();
+      if (gen !== epoch.current || read !== ticket.current) return;
+      if (!r.ok) throw Error(d.error || 'Нет связи с галактикой.');
+      setAccount(d.account);
+      setWorld(d.world);
+      setOffset(d.world.serverTime - Date.now());
+    } catch (e) {
+      if (gen === epoch.current && read === ticket.current)
+        setError(e instanceof Error ? e.message : 'Ошибка связи.');
+    } finally {
+      if (gen === epoch.current && read === ticket.current) setBusy(false);
+    }
+  }
+  useEffect(() => {
+    if (user) void refresh();
+  }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
+  const online = !!user;
+  const profile = online ? account?.profile : training;
+  const map = online ? world : localWorld;
+  const game = profile?.colony;
+  const serverNow = now + offset;
+  const owner = online ? user! : 'training';
+  const sectors: SectorState[] = map.sectors.map((s) => ({
+    id: s.id,
+    owner: s.relation === 'own' ? owner : s.relation === 'rival' ? `rival-${s.id}` : null,
+    garrison: s.garrison,
+    development: s.development ?? 1,
+    shieldUntil: s.shieldUntil,
+    version: s.version,
+  }));
+  async function send(command: EmpireCommand) {
+    if (!profile || busy || locked.current || identity.current === undefined || !localReady) return;
+    if (!online) {
+      try {
+        const result = applyEmpire(profile, command, {
+          user: owner,
+          sectors,
+          now: Math.max(now, profile.expeditionReadyAt),
+          training: true,
+        });
+        setTraining(result.profile);
+        if (result.sector) {
+          const updated = result.sector;
+          setLocalWorld((w) => ({
+            ...w,
+            sectors: w.sectors.map((s) =>
+              s.id === updated.id
+                ? {
+                    ...s,
+                    relation: 'own',
+                    name: 'Ваше владение',
+                    color: 0,
+                    garrison: updated.garrison,
+                    development: updated.development,
+                    shieldUntil: updated.shieldUntil,
+                    version: updated.version,
+                  }
+                : s,
+            ),
+          }));
+        }
+        setNotice(result.message);
+        setError('');
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Ошибка приказа.');
+      }
+      return;
+    }
+    if (!account) return;
+    locked.current = true;
+    ticket.current++;
+    const gen = epoch.current;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    let reload = false;
+    try {
+      const r = await authFetch('/api/colonial-galaxy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: account.version, worldVersion: world.revision, ...command }),
+      });
+      const d = await r.json();
+      if (epoch.current !== gen) return;
+      if (!r.ok) {
+        if (r.status === 409) {
+          reload = true;
+          setNotice('Мир изменился. Приказ не повторялся: проверьте обновлённую карту.');
+        } else throw Error(d.error || 'Приказ отклонён.');
+      } else {
+        setAccount(d.account);
+        setNotice(d.message);
+        reload = !!d.worldChanged || command.op === 'visibility';
+      }
+    } catch (e) {
+      if (epoch.current === gen)
+        setError(
+          `${e instanceof Error ? e.message : 'Нет связи.'} Обновите профиль перед повтором: приказ мог сохраниться.`,
+        );
+    } finally {
+      if (epoch.current === gen) {
+        locked.current = false;
+        setBusy(false);
+        setPendingVisibility(null);
+        if (reload) void refresh();
+      }
+    }
+  }
+  const changeView = (v: View) => {
+    setView(v);
+    if (online && (v === 'galaxy' || v === 'ranking')) void refresh();
+  };
+  const owned = map.sectors.filter((s) => s.relation === 'own');
+  const target = map.sectors.find((s) => s.id === selected)!;
+  const meta = GALAXY[selected];
+  const delta = game ? production(game) : null;
+  const wait =
+    profile && online ? Math.max(0, Math.ceil((profile.lastAdvanceAt + SHIFT_MS - serverNow) / 1000)) : 0;
+  const expedition =
+    profile && online ? Math.max(0, Math.ceil((profile.expeditionReadyAt - serverNow) / 1000)) : 0;
+  const order = (
+    label: string,
+    action: Exclude<Action, { type: 'commission' } | { type: 'convoy'; cargo: 'alloy' | 'supplies' }>,
+    primary = false,
+  ) => {
+    const reason = game ? actionError(game, action) : 'Войдите или откройте симулятор.';
+    return (
+      <button
+        type="button"
+        className={primary ? styles.primary : undefined}
+        title={reason ?? label}
+        disabled={
+          busy || user === undefined || !localReady || !!reason || (action.type === 'advance' && wait > 0)
+        }
+        onClick={() => void send({ op: 'action', action })}
+      >
+        {label}
+      </button>
+    );
+  };
+  const territory = (mode: 'claim' | 'attack' | 'fortify' | 'develop') => {
+    if (!profile) return null;
+    const cmd: Extract<EmpireCommand, { op: 'sector' }> = {
+      op: 'sector',
+      sector: selected,
+      mode,
+      strength: mode === 'attack' ? Math.min(strength, profile.tech.fleet + 1) : 1,
+    };
+    const reason = sectorError(
+      profile,
+      cmd,
+      sectors,
+      owner,
+      online ? serverNow : Math.max(now, profile.expeditionReadyAt),
+    );
+    return (
+      <div className={styles.operation}>
+        <p>{cost(sectorCost(cmd, target))}</p>
+        <button
+          type="button"
+          className={styles.primary}
+          disabled={busy || user === undefined || !localReady || !!reason}
+          onClick={() => {
+            if (
+              mode !== 'attack' ||
+              window.confirm(
+                `Атаковать ${meta.name}? Ресурсы будут потрачены и при поражении. Сила ${cmd.strength}, защита ${target.garrison}.`,
+              )
+            )
+              void send(cmd);
+          }}
+        >
+          {mode === 'claim'
+            ? 'Основать форпост'
+            : mode === 'develop'
+              ? 'Развить инфраструктуру'
+              : mode === 'fortify'
+                ? 'Укрепить гарнизон'
+                : 'Отправить флот'}
+        </button>
+        {reason && <small>{reason}</small>}
+      </div>
+    );
+  };
+  return (
+    <main className={`${styles.shell} ${expanded ? styles.expanded : ''}`}>
+      <header className={styles.topbar}>
+        <div className={styles.brand}>
+          <span>⌬</span>
+          <div>
+            РУБЕЖ КОЛЬЦА<small>ГАЛАКТИЧЕСКАЯ ЭРА · V3</small>
+          </div>
+        </div>
+        <div className={styles.resourceHud}>
+          {(Object.keys(RESOURCE_NAMES) as Resource[]).map((k, i) => (
+            <div
+              key={k}
+              title={`${RESOURCE_NAMES[k]} · базовое изменение ${delta?.[k] ?? 0} за смену; бонусы владений приходят отдельно`}
+            >
+              <i style={{ color: ['#efc570', '#b7c0c8', '#cf9d6b', '#a6a0ee', '#93d8aa', '#6dc9ed'][i] }}>
+                {['◈', '⬡', '▰', '▣', '✥', '⌬'][i]}
+              </i>
+              <span>
+                <small>{RESOURCE_NAMES[k]}</small>
+                <b>{game?.stock[k] ?? '—'}</b>
+              </span>
+            </div>
+          ))}
+        </div>
+        <button
+          type="button"
+          aria-label={expanded ? 'Свернуть штаб' : 'Развернуть штаб'}
+          onClick={() => setExpanded((v) => !v)}
+        >
+          {expanded ? 'Свернуть' : 'На весь экран'}
+        </button>
+        <button
+          type="button"
+          className={styles.refresh}
+          disabled={busy || !online}
+          onClick={() => void refresh()}
+          aria-label="Обновить галактику"
+        >
+          ↻
+        </button>
+      </header>
+      <div className={styles.statusLine}>
+        <span className={online ? styles.connected : styles.training}>
+          {user === undefined
+            ? 'ПРОВЕРКА СЕССИИ'
+            : online
+              ? 'ОБЩИЙ МИР · КОМАНДИР В СЕТИ'
+              : 'ЛОКАЛЬНЫЙ СИМУЛЯТОР · БЕЗ ОБЩЕГО РЕЙТИНГА'}
+        </span>
+        <span>Нет конца сессии · нет лимита смен</span>
+        {!online && <Link href="/login">Войти в общий мир ↗</Link>}
+      </div>
+      <div className={styles.workspace}>
+        <nav className={styles.rail} aria-label="Разделы стратегии">
+          {tabs.map(([v, label, icon]) => (
+            <button
+              type="button"
+              key={v}
+              aria-label={label}
+              aria-pressed={view === v}
+              onClick={() => changeView(v)}
+              title={label}
+            >
+              <span>{icon}</span>
+              <small>{label}</small>
+            </button>
+          ))}
+        </nav>
+        <div className={styles.center}>
+          {error && (
+            <div className={styles.error} role="alert">
+              {error}
+              <button type="button" disabled={busy || !online} onClick={() => void refresh()}>
+                Обновить
+              </button>
+            </div>
+          )}
+          {notice && (
+            <div role="status" className={styles.notice}>
+              {notice}
+            </div>
+          )}
+          {online && !account ? (
+            <div className={styles.empty}>
+              <h1>Галактический штаб</h1>
+              <p>
+                {busy
+                  ? 'Загружаем вашу колонию и общую карту…'
+                  : 'Аккаунтный режим требует миграции галактики v3 и подключения к серверу. Локальные данные не подменяют аккаунт.'}
+              </p>
+              <button type="button" disabled={busy} onClick={() => void refresh()}>
+                Повторить подключение
+              </button>
+            </div>
+          ) : (
+            <>
+              {view === 'galaxy' && (
+                <GalaxyMap sectors={map.sectors} selected={selected} onSelect={setSelected} />
+              )}
+              {view === 'colony' && game && (
+                <section className={styles.colony}>
+                  <div className={styles.sectionHeading}>
+                    <div>
+                      <small>БЕЗОПАСНАЯ ДОМАШНЯЯ СИСТЕМА</small>
+                      <h1>Колония «Пионер»</h1>
+                    </div>
+                    <button type="button" onClick={() => setThree((v) => !v)} aria-pressed={three}>
+                      {three ? 'Скрыть 3D' : 'Открыть 3D-орбиту'}
+                    </button>
+                  </div>
+                  {three && <ColonyScene game={game} selected={site} onSelect={setSite} />}
+                  <div className={styles.colonyGrid}>
+                    {SITES.map((s, i) => (
+                      <button type="button" key={i} aria-pressed={site === i} onClick={() => setSite(i)}>
+                        <span>{game.sites[i] ? '⬡' : '＋'}</span>
+                        <strong>{s.name}</strong>
+                        <small>
+                          {game.sites[i]
+                            ? `${BUILDINGS[game.sites[i]!].short} · ур. ${game.levels[i]}${game.enabled[i] ? '' : ' · консервация'}`
+                            : game.construction.some((q) => q.site === i)
+                              ? `Стройка · ${game.construction.find((q) => q.site === i)!.eta} смен.`
+                              : 'Свободная площадка'}
+                        </small>
+                      </button>
+                    ))}
+                  </div>
+                  <div className={styles.market}>
+                    <h2>Торговая биржа</h2>
+                    <p>
+                      Партии по 10 единиц. Четыре рейса; доставка за 2 смены, с работающим терминалом — за 1.
+                    </p>
+                    <div>
+                      {(['ore', 'alloy', 'parts', 'supplies'] as const).map((c) => (
+                        <article key={c}>
+                          <strong>{RESOURCE_NAMES[c]}</strong>
+                          {order(`Купить · ${marketPrice(game, c, 'buy') * 10} кр.`, {
+                            type: 'trade',
+                            cargo: c,
+                            direction: 'buy',
+                          })}
+                          {order(`Продать · ${marketPrice(game, c, 'sell') * 10} кр.`, {
+                            type: 'trade',
+                            cargo: c,
+                            direction: 'sell',
+                          })}
+                        </article>
+                      ))}
+                    </div>
+                    {game.freight.map((f, i) => (
+                      <p key={i}>
+                        ↗ {RESOURCE_NAMES[f.cargo]}: {f.quantity} · прибытие через {f.eta} смен.
+                      </p>
+                    ))}
+                  </div>
+                </section>
+              )}
+              {view === 'research' && profile && (
+                <section className={styles.page}>
+                  <small>РАЗВИТИЕ ЦИВИЛИЗАЦИИ</small>
+                  <h1>Технологии и специализация</h1>
+                  <p>
+                    Исследования открывают экономические преимущества и усиливают флот. Уровень командира:{' '}
+                    {empireLevel(profile)} · {profile.xp} XP.
+                  </p>
+                  <div className={styles.techTree}>
+                    {(Object.keys(TECH) as Technology[]).map((k) => (
+                      <article key={k}>
+                        <span className={styles.techIcon}>
+                          {k === 'economy' ? '◈' : k === 'fleet' ? '⋀' : '⇄'}
+                        </span>
+                        <h2>{TECH[k].name}</h2>
+                        <p>{TECH[k].description}</p>
+                        <div className={styles.ranks}>
+                          {Array.from({ length: TECH[k].max }, (_, i) => (
+                            <i key={i} className={i < profile.tech[k] ? styles.filled : undefined} />
+                          ))}
+                        </div>
+                        <p>
+                          Уровень {profile.tech[k]} / {TECH[k].max}
+                        </p>
+                        <small>
+                          {cost({ data: 20 * (profile.tech[k] + 1), credits: 80 * (profile.tech[k] + 1) })}
+                        </small>
+                        <button
+                          type="button"
+                          disabled={
+                            busy ||
+                            profile.tech[k] >= TECH[k].max ||
+                            profile.colony.stock.data < 20 * (profile.tech[k] + 1) ||
+                            profile.colony.stock.credits < 80 * (profile.tech[k] + 1)
+                          }
+                          onClick={() => void send({ op: 'research', tech: k })}
+                        >
+                          Исследовать
+                        </button>
+                      </article>
+                    ))}
+                  </div>
+                </section>
+              )}
+              {view === 'achievements' && profile && (
+                <section className={styles.page}>
+                  <small>ХРОНИКА КОМАНДИРА</small>
+                  <h1>
+                    Достижения · {profile.badges.length} / {Object.keys(BADGES).length}
+                  </h1>
+                  <div className={styles.badges}>
+                    {Object.entries(BADGES).map(([k, v]) => (
+                      <article
+                        key={k}
+                        className={
+                          profile.badges.includes(k as keyof typeof BADGES) ? styles.unlocked : undefined
+                        }
+                      >
+                        <span>◇</span>
+                        <h2>{v.name}</h2>
+                        <p>{v.text}</p>
+                        <small>
+                          {profile.badges.includes(k as keyof typeof BADGES)
+                            ? 'ПОЛУЧЕНО · +75 XP'
+                            : 'ЕЩЁ НЕ ОТКРЫТО'}
+                        </small>
+                      </article>
+                    ))}
+                  </div>
+                  {profile.legacyBadges.length > 0 && (
+                    <p>
+                      Сохранено исторических ачивок прежних правил: {profile.legacyBadges.length}. Они не
+                      влияют на влияние в новой галактике.
+                    </p>
+                  )}
+                </section>
+              )}
+              {view === 'ranking' && profile && (
+                <section className={styles.page}>
+                  <small>СОРЕВНОВАНИЕ КОМАНДИРОВ</small>
+                  <h1>Баланс влияния</h1>
+                  <p>
+                    Текущее влияние: инфраструктура + технологии + 100 за систему + 20 за уровень гарнизона +
+                    50 за каждый дополнительный уровень инфраструктуры. При потере системы влияние снижается.
+                    XP не заменяет владение территориями.
+                  </p>
+                  {online ? (
+                    <>
+                      <label className={styles.checkbox}>
+                        <input
+                          type="checkbox"
+                          checked={pendingVisibility ?? profile.visible}
+                          disabled={busy}
+                          onChange={(e) => {
+                            const visible = e.target.checked;
+                            setPendingVisibility(visible);
+                            void send({ op: 'visibility', visible });
+                          }}
+                        />
+                        Публиковать мой CMDR-позывной и участие в таблице влияния
+                      </label>
+                      <div className={styles.ranking}>
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>#</th>
+                              <th>Командир</th>
+                              <th>Системы</th>
+                              <th>Влияние</th>
+                              <th>Уровень</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {map.leaderboard.map((r) => (
+                              <tr key={r.rank} className={r.isYou ? styles.you : undefined}>
+                                <td>{r.rank}</td>
+                                <td>
+                                  {r.name}
+                                  {r.isYou ? ' · вы' : ''}
+                                </td>
+                                <td>{r.territories}</td>
+                                <td>{r.score}</td>
+                                <td>{r.level}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      {!map.leaderboard.length && (
+                        <p>
+                          Пока нет опубликованных участников. Боты и выдуманные игроки в рейтинг не
+                          добавляются.
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <p>
+                      Симулятор не участвует в соревновании. Войдите в аккаунт проекта для общей карты и
+                      рейтинга.
+                    </p>
+                  )}
+                </section>
+              )}
+              {view === 'guide' && (
+                <section className={styles.page}>
+                  <small>СПРАВОЧНИК ГАЛАКТИЧЕСКОГО ШТАБА</small>
+                  <h1>Бесконечная стратегия</h1>
+                  <h2>Экономика без финальной миссии</h2>
+                  <p>
+                    Сначала стройте энергетику, шахту, металлургию и гидропонику. Руда превращается в сплавы,
+                    сплавы — в компоненты, компоненты — в исследования. Объекты вводятся через 1–3 смены.
+                    Уровни 1–3 масштабируют выпуск, сырьё, обслуживание и энергию. При дефиците энергии
+                    производство останавливается. Можно законсервировать или снести объект.
+                  </p>
+                  <p>
+                    Нет дедлайна, автоматической победы или сброса колонии после смены 36. Экономическая смена
+                    — по вашей команде, в общей игре не чаще раза в 15 секунд. Вне вкладки экономика не тикает
+                    и ничего не отнимает. Запас несобранных смен не накапливается. При нулевой целостности
+                    прогресс не стирается: используйте ремонт или спасательный рейс.
+                  </p>
+                  <h2>Территории и захват</h2>
+                  <p>
+                    Общий мир: 61 система, максимум 8 владений на игрока. Начинайте с внешнего края карты;
+                    далее доступны соседние системы или любой внешний вход. Форпост приносит свой ресурс (1–3
+                    за смену), логистика добавляет снабжение. Потеря территории прекращает её будущий доход,
+                    домашняя колония не затрагивается.
+                  </p>
+                  <p>
+                    Флот отправляется раз в минуту. Новый или захваченный форпост защищён 10 минут. Для победы
+                    сила атаки должна быть строго выше гарнизона. При поражении ресурсы расходуются; защита
+                    снижается на половину силы атаки с округлением вниз, но не ниже 1. Максимальный гарнизон —
+                    5, сила флота — 6 с технологиями. Укрепление не продлевает щит.
+                  </p>
+                  <h2>Общий мир и приватность</h2>
+                  <p>
+                    Карта обновляется вручную, при открытии карты/рейтинга и после территориального приказа.
+                    При конфликте приказ не повторяется. Участие в рейтинге добровольное; при выключенной
+                    публикации ваш владелец на чужой карте подписан «Закрытый позывной». Положение и сила
+                    форпостов видны участникам мира. Это асинхронная борьба за форпосты, не симулятор боя
+                    флотов и не полный аналог Stellaris.
+                  </p>
+                  <h2>Прокачка</h2>
+                  <p>
+                    Каждая смена: +2 XP; новая технология: +40 XP; новое достижение: +75 XP однократно. 200 XP
+                    на уровень без предела карьеры. Очки влияния зависят от реальных объектов и технологий, а
+                    не от количества кликов. Все числа — только для мини-игры; ресурсы проекта и Helper не
+                    используются.
+                  </p>
+                </section>
+              )}
+            </>
+          )}
+        </div>
+        <aside className={styles.inspector}>
+          {view === 'colony' && game ? (
+            <>
+              <div className={styles.inspectorHeading}>
+                <small>УПРАВЛЕНИЕ ПЛОЩАДКОЙ</small>
+                <h2>{SITES[site].name}</h2>
+              </div>
+              {game.construction.some((q) => q.site === site) ? (
+                <p>Строительство: {game.construction.find((q) => q.site === site)!.eta} смен до ввода.</p>
+              ) : game.sites[site] ? (
+                <>
+                  <h3>{BUILDINGS[game.sites[site]!].name}</h3>
+                  <p>{BUILDINGS[game.sites[site]!].description}</p>
+                  <small>
+                    Улучшение:{' '}
+                    {cost(
+                      Object.fromEntries(
+                        Object.entries(BUILDINGS[game.sites[site]!].cost).map(([k, v]) => [
+                          k,
+                          v * game.levels[site],
+                        ]),
+                      ),
+                    )}
+                  </small>
+                  {order('Улучшить объект', { type: 'upgrade', site })}
+                  {order(game.enabled[site] ? 'Законсервировать' : 'Запустить объект', {
+                    type: 'toggle',
+                    site,
+                  })}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      if (window.confirm('Демонтировать объект? Вернётся половина базовых сплавов.'))
+                        void send({ op: 'action', action: { type: 'demolish', site } });
+                    }}
+                  >
+                    Демонтировать
+                  </button>
+                </>
+              ) : (
+                <div className={styles.buildList}>
+                  {(Object.keys(BUILDINGS) as Building[])
+                    .filter((b) => (b === 'relay') === (SITES[site].role === 'relay'))
+                    .map((b) => (
+                      <article key={b}>
+                        <h3>{BUILDINGS[b].name}</h3>
+                        <p>{BUILDINGS[b].description}</p>
+                        <small>
+                          {cost(BUILDINGS[b].cost)} · {BUILDINGS[b].turns} смен.
+                        </small>
+                        {order(`Строить: ${BUILDINGS[b].short}`, { type: 'build', site, building: b })}
+                      </article>
+                    ))}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <div className={styles.inspectorHeading}>
+                <small>ВЫБРАННАЯ СИСТЕМА · {String(selected + 1).padStart(2, '0')}</small>
+                <h2>{meta.name}</h2>
+              </div>
+              <div
+                className={styles.planet}
+                style={{ '--planet-color': FACTION_COLORS[target.color] } as React.CSSProperties}
+              >
+                <span />
+              </div>
+              <div className={styles.systemName}>
+                <i style={{ background: FACTION_COLORS[target.color] }} />
+                {target.name}
+              </div>
+              <dl>
+                <div>
+                  <dt>Специализация</dt>
+                  <dd>{RESOURCE_NAMES[meta.resource]}</dd>
+                </div>
+                <div>
+                  <dt>Доход за смену</dt>
+                  <dd>+{meta.richness * (target.relation === 'neutral' ? 1 : (target.development ?? 1))}</dd>
+                </div>
+                <div>
+                  <dt>Инфраструктура</dt>
+                  <dd>{target.relation === 'neutral' ? 'Не основана' : `${target.development ?? 1} / 3`}</dd>
+                </div>
+                <div>
+                  <dt>Гарнизон</dt>
+                  <dd>{target.garrison} / 5</dd>
+                </div>
+                <div>
+                  <dt>Вход в сектор</dt>
+                  <dd>{meta.gateway ? 'Внешний маршрут' : 'Через соседей'}</dd>
+                </div>
+                <div>
+                  <dt>Защитный щит</dt>
+                  <dd>
+                    {target.shieldUntil > serverNow
+                      ? `${Math.ceil((target.shieldUntil - serverNow) / 60000)} мин.`
+                      : 'Нет'}
+                  </dd>
+                </div>
+              </dl>
+              {target.relation === 'neutral' ? (
+                territory('claim')
+              ) : target.relation === 'own' ? (
+                <>
+                  {territory('fortify')}
+                  {territory('develop')}
+                </>
+              ) : (
+                <>
+                  <label className={styles.strength}>
+                    Сила атаки
+                    <select
+                      value={Math.min(strength, (profile?.tech.fleet ?? 0) + 1)}
+                      onChange={(e) => setStrength(Number(e.target.value))}
+                    >
+                      {Array.from({ length: 1 + (profile?.tech.fleet ?? 0) }, (_, i) => (
+                        <option key={i} value={i + 1}>
+                          {i + 1}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p
+                    className={
+                      Math.min(strength, (profile?.tech.fleet ?? 0) + 1) > target.garrison
+                        ? styles.connected
+                        : styles.warning
+                    }
+                  >
+                    {Math.min(strength, (profile?.tech.fleet ?? 0) + 1) > target.garrison
+                      ? 'Прогноз: захват форпоста'
+                      : 'Прогноз: атака будет отражена'}
+                  </p>
+                  {territory('attack')}
+                </>
+              )}
+              <div className={styles.factionSummary}>
+                <h3>Баланс сил</h3>
+                <p>
+                  Ваши системы <strong>{owned.length} / 8</strong>
+                </p>
+                <div className={styles.influenceBar}>
+                  {map.sectors
+                    .filter((s) => s.relation !== 'neutral')
+                    .map((s) => (
+                      <i key={s.id} style={{ background: FACTION_COLORS[s.color] }} />
+                    ))}
+                </div>
+                <p>
+                  Свободно систем{' '}
+                  <strong>{map.sectors.filter((s) => s.relation === 'neutral').length}</strong>
+                </p>
+                <p>
+                  Готовность флота <strong>{expedition ? `${expedition} с` : 'Готов'}</strong>
+                </p>
+              </div>
+            </>
+          )}
+        </aside>
+      </div>
+      <footer className={styles.bottomHud}>
+        <button type="button" className={styles.homeCard} onClick={() => setView('colony')}>
+          <span className={styles.miniPlanet} />
+          <span>
+            <b>Колония «Пионер»</b>
+            <small>Домашняя система · не захватывается</small>
+          </span>
+        </button>
+        <div className={styles.empireStats}>
+          <span>
+            ВЛИЯНИЕ{' '}
+            <b>
+              {profile
+                ? baseInfluence(profile) +
+                  owned.length * 100 +
+                  owned.reduce((a, b) => a + b.garrison * 20 + ((b.development ?? 1) - 1) * 50, 0)
+                : '—'}
+            </b>
+          </span>
+          <span>
+            УРОВЕНЬ <b>{profile ? empireLevel(profile) : '—'}</b>
+          </span>
+          <span>
+            ЭНЕРГИЯ <b>{game ? powerBalance(game) : '—'}</b>
+          </span>
+          <span>
+            ЦЕЛОСТНОСТЬ <b>{game?.integrity ?? '—'}%</b>
+          </span>
+        </div>
+        <div className={styles.nextTurn}>
+          <small>
+            СМЕНА {game?.cycle ?? '—'} · ∞ · ПРИКАЗЫ {game?.actions ?? '—'}/4
+          </small>
+          {game &&
+            order(wait ? `Следующая смена · ${wait} с` : 'Завершить смену →', { type: 'advance' }, true)}
+          {profile &&
+            profile.colony.integrity < 100 &&
+            order('Ремонт · 20 кр. / 6 сплавов', { type: 'repair' })}
+          {profile && profile.colony.integrity < 40 && (
+            <button
+              type="button"
+              disabled={busy || profile.colony.cycle < profile.reliefAt}
+              onClick={() => void send({ op: 'relief' })}
+            >
+              Спасательный рейс
+            </button>
+          )}
+        </div>
+      </footer>
+      <details className={styles.chronicle}>
+        <summary>Бортовой журнал · последние события</summary>
+        {game?.journal.slice(0, 12).map((e, i) => (
+          <p key={i}>
+            <span>Смена {e.cycle}</span>
+            {e.text}
+          </p>
+        ))}
+        {online &&
+          map.events.map((e, i) => (
+            <p key={`world${i}`}>
+              <span>{new Date(e.at).toLocaleTimeString('ru-RU')}</span>
+              {GALAXY[e.sector]?.name}:{' '}
+              {e.kind === 'develop'
+                ? 'развитие инфраструктуры'
+                : e.kind === 'claim'
+                  ? 'основание форпоста'
+                  : e.kind === 'fortify'
+                    ? 'усиление гарнизона'
+                    : 'боевой контакт'}
+              .
+            </p>
+          ))}
+      </details>
+    </main>
+  );
+}

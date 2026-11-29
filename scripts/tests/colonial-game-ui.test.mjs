@@ -8,6 +8,7 @@ async function harness(raw, storageBlocked = false, online) {
   const module = await bundleFile({
     entry: 'src/components/ColonialGame/ColonialGame.tsx',
     external: ['react', 'react-dom', 'react-dom/client'],
+    stubs: { 'next/dynamic': `export default ()=>()=>null;` },
   });
   const dom = new JSDOM('<div id="root"></div>', {
     url: 'https://example.test/ColonialGame',
@@ -60,93 +61,46 @@ async function harness(raw, storageBlocked = false, online) {
   };
 }
 
-test('game UI can build, select a relay sector, dispatch cargo and persist every command', async () => {
+test('strategy UI queues construction, advances time and restores the new economy save', async () => {
   const h = await harness();
   try {
-    const buildButtons = () =>
-      [...h.dom.window.document.querySelectorAll('button')].filter((b) =>
-        b.textContent.startsWith('Построить'),
-      );
-    assert.equal(buildButtons().length, 3);
-    await h.click(buildButtons()[0]);
+    await h.click(h.find('Заложить: Энергия'));
+    assert.equal(h.state().construction[0].building, 'solar');
+    assert.equal(h.state().sites[0], null);
+    assert.equal(h.state().stock.credits, 225);
+    await h.click(h.find('Завершить смену'));
     assert.equal(h.state().sites[0], 'solar');
-    assert.equal(h.state().stock.credits, 95);
-    await h.click(h.find('Маяк I:'));
-    assert.equal(buildButtons().length, 1);
-    await h.click(buildButtons()[0]);
-    assert.equal(h.state().sites[1], 'relay');
-    assert.equal(h.state().actions, 0);
-    assert.equal(h.find('+20 снабжение')?.disabled ?? h.find('+20 снабжения')?.disabled, true);
-    await h.click(h.find('Завершить цикл'));
     assert.equal(h.state().cycle, 2);
-    assert.equal(h.state().actions, 2);
-    await h.click(h.find('+20 снабжение') ?? h.find('+20 снабжения'));
-    assert.equal(h.state().actions, 1);
+    await h.click(h.find('Феррум:'));
+    await h.click(h.find('Заложить: Руда'));
+    assert.equal(h.state().construction[0].eta, 2);
+    assert.equal(h.find('Провести приёмку').disabled, true);
     assert.ok(h.dom.window.document.body.textContent.includes('Прогресс сохранён на этом устройстве'));
   } finally {
     await h.close();
   }
 });
-
-test('game UI resumes a saved mission, announces victory and freezes gameplay', async () => {
-  const state = newGame();
-  Object.assign(state, {
-    cycle: 10,
-    sites: ['solar', 'relay', 'mine', 'relay', 'solar', null],
-    stock: { credits: 100, alloy: 100, supplies: 40 },
-  });
-  const h = await harness(JSON.stringify(state));
+test('UI rejects corrupted save and remains playable when storage is blocked', async () => {
+  const bad = await harness('{broken');
   try {
-    assert.equal(h.state().cycle, 10, 'mount must not overwrite restored save with defaults');
-    await h.click(h.find('Маяк III:'));
-    const build = [...h.dom.window.document.querySelectorAll('button')].find((b) =>
-      b.textContent.startsWith('Построить'),
-    );
-    await h.click(build);
-    assert.ok(h.dom.window.document.body.textContent.includes('Кольцо на связи.'));
-    assert.equal(h.find('Завершить цикл').disabled, true);
-    await h.click(h.find('Новая экспедиция'));
-    assert.equal(h.state().cycle, 1);
-    assert.ok(h.state().sites.every((s) => s === null));
+    assert.ok(bad.dom.window.document.body.textContent.includes('несовместимо'));
+    assert.equal(bad.state().schema, 2);
   } finally {
-    await h.close();
+    await bad.close();
+  }
+  const blocked = await harness(undefined, true);
+  try {
+    await blocked.click(blocked.find('Заложить: Энергия'));
+    assert.ok(blocked.dom.window.document.body.textContent.includes('Не удалось сохранить'));
+  } finally {
+    await blocked.close();
   }
 });
-
-test('corrupt save is recoverable and restart requires confirmation', async () => {
-  const h = await harness('{');
-  try {
-    assert.ok(h.dom.window.document.body.textContent.includes('Сохранение повреждено'));
-    assert.equal(h.state().schema, 1);
-    const before = h.dom.window.localStorage.getItem(GAME_SAVE_KEY);
-    h.dom.window.confirm = () => false;
-    await h.click(h.find('Начать заново'));
-    assert.equal(h.dom.window.localStorage.getItem(GAME_SAVE_KEY), before);
-  } finally {
-    await h.close();
-  }
-});
-
-test('game UI remains playable when browser storage is blocked', async () => {
-  const h = await harness(undefined, true);
-  try {
-    assert.ok(h.dom.window.document.body.textContent.includes('Не удалось сохранить прогресс'));
-    const build = [...h.dom.window.document.querySelectorAll('button')].find((b) =>
-      b.textContent.startsWith('Построить'),
-    );
-    await h.click(build);
-    assert.ok(h.dom.window.document.body.textContent.includes('ОБЪЕКТ ВВЕДЁН В СТРОЙ'));
-  } finally {
-    await h.close();
-  }
-});
-
-test('online core ignores tampered training storage and emits intent without local rewards or writes', async () => {
-  const local = newGame();
-  local.stock.credits = 9999;
-  const raw = JSON.stringify(local);
+test('online core ignores forged training storage and only emits intent', async () => {
+  const s = newGame();
+  s.stock.credits = 9999;
   const calls = [];
-  const h = await harness(raw, false, {
+  const h = await harness(JSON.stringify(s), false, {
     state: newGame(),
     mode: 'ranked',
     busy: false,
@@ -154,14 +108,10 @@ test('online core ignores tampered training storage and emits intent without loc
     onRestart() {},
   });
   try {
-    const build = [...h.dom.window.document.querySelectorAll('button')].find((b) =>
-      b.textContent.startsWith('Построить'),
-    );
-    await h.click(build);
+    await h.click(h.find('Заложить: Энергия'));
     assert.deepEqual(calls, [{ type: 'build', site: 0, building: 'solar' }]);
-    assert.equal(h.dom.window.localStorage.getItem(GAME_SAVE_KEY), raw);
+    assert.equal(h.state().stock.credits, 9999);
     assert.ok(!h.dom.window.document.body.textContent.includes('9999'));
-    assert.ok(h.dom.window.document.body.textContent.includes('Прогресс сохранён в аккаунте проекта'));
   } finally {
     await h.close();
   }

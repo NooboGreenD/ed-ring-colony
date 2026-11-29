@@ -1,4 +1,4 @@
-import { BUILDINGS, type Action } from './colonialGame.ts';
+import { BUILDINGS, SITES, type Building, type Action } from './colonialGame.ts';
 import { PERKS, type AccountCommand, type GameMode, type Perk } from './colonialGameProgression.ts';
 
 const record = (v: unknown): v is Record<string, unknown> =>
@@ -43,8 +43,31 @@ export function parseAccountCommand(raw: unknown): { version: number; command: A
     return invalid();
   const a = raw.action;
   let action: Action;
-  if (a.type === 'advance' && exact(a, ['type'])) action = { type: 'advance' };
-  else if (a.type === 'repair' && exact(a, ['type'])) action = { type: 'repair' };
+  if (['advance', 'commission', 'repair'].includes(a.type as string) && exact(a, ['type']))
+    action = { type: a.type } as Action;
+  else if (
+    ['upgrade', 'toggle', 'demolish'].includes(a.type as string) &&
+    exact(a, ['type', 'site']) &&
+    Number.isInteger(a.site) &&
+    (a.site as number) >= 0 &&
+    (a.site as number) < SITES.length
+  )
+    action = { type: a.type, site: a.site } as Action;
+  else if (
+    a.type === 'contract' &&
+    exact(a, ['type', 'contract']) &&
+    Number.isInteger(a.contract) &&
+    (a.contract as number) >= 0 &&
+    (a.contract as number) < 3
+  )
+    action = { type: 'contract', contract: a.contract as number };
+  else if (
+    a.type === 'trade' &&
+    exact(a, ['type', 'cargo', 'direction']) &&
+    ['ore', 'alloy', 'parts', 'supplies'].includes(a.cargo as string) &&
+    ['buy', 'sell'].includes(a.direction as string)
+  )
+    action = { type: 'trade', cargo: a.cargo, direction: a.direction } as Action;
   else if (
     a.type === 'convoy' &&
     exact(a, ['type', 'cargo']) &&
@@ -57,11 +80,11 @@ export function parseAccountCommand(raw: unknown): { version: number; command: A
     typeof a.site === 'number' &&
     Number.isInteger(a.site) &&
     a.site >= 0 &&
-    a.site < 6 &&
+    a.site < SITES.length &&
     typeof a.building === 'string' &&
     Object.hasOwn(BUILDINGS, a.building)
   )
-    action = { type: 'build', site: a.site, building: a.building as 'solar' | 'mine' | 'farm' | 'relay' };
+    action = { type: 'build', site: a.site, building: a.building as Building };
   else return invalid();
   return { version, command: { op: 'action', runId: raw.runId, action } };
 }
