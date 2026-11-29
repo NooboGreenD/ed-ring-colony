@@ -251,3 +251,28 @@ test('cron endpoint requires the shared secret and supports authenticated schedu
     delete globalThis.clockCronService;
   }
 });
+
+test('offline scheduler persists automatic repairs and duplicate runs do not consume materials twice', async () => {
+  await reset();
+  const p = freshEmpire();
+  p.colony.integrity = 20;
+  p.colony.sites[0] = 'repairDock';
+  p.colony.levels[0] = 2;
+  p.colony.sites[1] = 'solar';
+  await seed(alice, p);
+  const due = now() - 1000;
+  await tickAt(alice, due);
+  const first = await clock.runDueGalaxyShifts(svc);
+  assert.equal(first.shifts, 1);
+  const result = await read();
+  const expected = applyEmpire(
+    p,
+    { op: 'action', action: { type: 'advance' } },
+    { user: alice, sectors: [], now: due, training: true },
+  ).profile;
+  assert.deepEqual(result.profile, expected);
+  assert.equal(result.profile.colony.stock.parts, p.colony.stock.parts - 2);
+  assert.match(result.profile.colony.journal[0].text, /Авторемонт/);
+  assert.equal((await clock.runDueGalaxyShifts(svc)).shifts, 0);
+  assert.deepEqual((await read()).profile, result.profile);
+});

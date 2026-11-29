@@ -90,9 +90,9 @@ function Sector({
               roughness={0.3}
             />
           </mesh>
-          {b === 'port' || b === 'relay' ? (
+          {b === 'port' || b === 'relay' || b === 'repairDock' ? (
             <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0.65, 0]}>
-              <torusGeometry args={[b === 'port' ? 0.8 : 0.5, 0.07, 8, 24]} />
+              <torusGeometry args={[b === 'port' || b === 'repairDock' ? 0.8 : 0.5, 0.07, 8, 24]} />
               <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.4} />
             </mesh>
           ) : (

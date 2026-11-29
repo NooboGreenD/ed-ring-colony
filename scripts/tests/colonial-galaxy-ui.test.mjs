@@ -284,3 +284,33 @@ test('guest clocks have no manual shift button and catch up saved offline constr
     await h.close();
   }
 });
+
+test('repair dock is buildable, upgrades its displayed repair power and reports idle state when mothballed', async () => {
+  const profile = freshEmpire();
+  profile.colony.sites[0] = 'repairDock';
+  profile.colony.sites[1] = 'solar';
+  profile.colony.integrity = 50;
+  const h = await harness({ raw: JSON.stringify({ profile, sectors: neutral().sectors }) });
+  try {
+    await h.click(h.find('Колония'));
+    const doc = h.dom.window.document;
+    assert.match(
+      doc.querySelector('[aria-label="Экономика колонии"]').textContent,
+      /Авторемонт \/ смену\+5 п.п./,
+    );
+    await h.click(h.find('Улучшить объект'));
+    assert.equal(h.state().profile.colony.levels[0], 2);
+    assert.match(
+      doc.querySelector('[aria-label="Экономика колонии"]').textContent,
+      /Авторемонт \/ смену\+10 п.п./,
+    );
+    assert.match(doc.body.textContent, /Ремонтная мощность ур. 2: \+10 п.п./);
+    await h.click(h.find('Законсервировать'));
+    assert.match(
+      doc.querySelector('[aria-label="Экономика колонии"]').textContent,
+      /Авторемонт \/ смену\+0 п.п./,
+    );
+  } finally {
+    await h.close();
+  }
+});

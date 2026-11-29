@@ -12,7 +12,8 @@ export const RESOURCE_NAMES = {
 } as const;
 export type Resource = keyof typeof RESOURCE_NAMES;
 export type Stock = Record<Resource, number>;
-export type Building = 'solar' | 'mine' | 'refinery' | 'factory' | 'farm' | 'lab' | 'port' | 'relay';
+export type Building =
+  'solar' | 'mine' | 'refinery' | 'factory' | 'farm' | 'lab' | 'port' | 'relay' | 'repairDock';
 export const SITES = Array.from({ length: 12 }, (_, i) => ({
   name: [
     'Гелиос',
@@ -42,6 +43,7 @@ type Facility = {
   upkeep: number;
   input: Partial<Stock>;
   output: Partial<Stock>;
+  repair?: number;
 };
 export const BUILDINGS: Record<Building, Facility> = {
   solar: {
@@ -120,6 +122,19 @@ export const BUILDINGS: Record<Building, Facility> = {
     upkeep: 2,
     input: {},
     output: { credits: 12 },
+  },
+  repairDock: {
+    name: 'Ремонтный док',
+    short: 'Ремонтный док',
+    description:
+      'Восстанавливает 5 п.п. целостности за смену на уровень. На уровень: −3 энергии, обслуживание 4 кредита, расход 1 сплава и 1 компонента за смену. Требует энергии и материалов; расходы идут и при 100% целостности.',
+    cost: { credits: 80, alloy: 25, parts: 8 },
+    power: -3,
+    turns: 3,
+    upkeep: 4,
+    input: { alloy: 1, parts: 1 },
+    output: {},
+    repair: 5,
   },
   relay: {
     name: 'Ретранслятор',
@@ -243,7 +258,7 @@ export function nextEvent(s: GameState) {
   n = Math.imul(n ^ (n >>> 16), 0x45d9f3b) >>> 0;
   return events[n % events.length];
 }
-/** Ordered processing: mine → refinery → factory → farm → lab → commerce → relay.
+/** Ordered processing: mine → refinery → factory → farm → lab → commerce → relay → repair dock.
  * Short input or blackout idles a whole facility, never creates free outputs. */
 function settle(s: GameState) {
   const stock = { ...s.stock };
@@ -253,7 +268,18 @@ function settle(s: GameState) {
   stock.supplies -= expense.supplies;
   const idle: number[] = [];
   const powered = powerBalance(s) >= 0;
-  for (const kind of ['solar', 'mine', 'refinery', 'factory', 'farm', 'lab', 'port', 'relay'] as Building[]) {
+  let repair = 0;
+  for (const kind of [
+    'solar',
+    'mine',
+    'refinery',
+    'factory',
+    'farm',
+    'lab',
+    'port',
+    'relay',
+    'repairDock',
+  ] as Building[]) {
     s.sites.forEach((b, i) => {
       if (b !== kind || !s.enabled[i]) return;
       const f = BUILDINGS[b];
@@ -275,6 +301,7 @@ function settle(s: GameState) {
         stock[k] -= amount;
         expense[k] += amount;
       }
+      repair += (f.repair ?? 0) * level;
       for (const k of Object.keys(f.output) as Resource[]) {
         const amount = (f.output[k] ?? 0) * level;
         stock[k] += amount;
@@ -282,16 +309,16 @@ function settle(s: GameState) {
       }
     });
   }
-  return { stock, idle, income, expense };
+  return { stock, idle, income, expense, repair };
 }
 /** Recurring flows before events, freight, shortage clamps and empire bonuses.
  * Uses the very same ordered settlement as a real shift, including idle upkeep. */
 export function productionReport(s: GameState) {
-  const { income, expense, idle } = settle(s);
+  const { income, expense, idle, repair } = settle(s);
   const net = Object.fromEntries(
     (Object.keys(income) as Resource[]).map((k) => [k, income[k] - expense[k]]),
   ) as Stock;
-  return { income, expense, net, idle };
+  return { income, expense, net, idle, repair };
 }
 export function production(s: GameState): Stock {
   return productionReport(s).net;
@@ -492,13 +519,15 @@ export function play(s: GameState, a: Action): { state: GameState; error: string
     const deficit = Math.max(0, -n.stock.supplies) * 3 + Math.max(0, -n.stock.credits);
     n.stock.supplies = Math.max(0, n.stock.supplies);
     n.stock.credits = Math.max(0, n.stock.credits);
-    n.integrity = Math.max(0, Math.min(100, n.integrity + e.integrity - deficit));
+    const beforeRepair = n.integrity + e.integrity - deficit;
+    n.integrity = Math.max(0, Math.min(100, beforeRepair + d.repair));
+    const repaired = n.integrity - Math.max(0, Math.min(100, beforeRepair));
     // Only an actually sustainable completed shift counts, not newly built output.
     n.stability = sustainable(s) && n.integrity >= 60 && !deficit ? s.stability + 1 : 0;
     n.cycle++;
     n.actions = 4;
     log(
-      `${e.title}: ${e.description}${d.idle.length ? ` Простой объектов: ${d.idle.length}.` : ''}${deficit ? ` Дефицит: −${deficit} целостности.` : ''}`,
+      `${e.title}: ${e.description}${d.idle.length ? ` Простой объектов: ${d.idle.length}.` : ''}${deficit ? ` Дефицит: −${deficit} целостности.` : ''}${d.repair ? ` Авторемонт: +${repaired} п.п. целостности.` : ''}`,
     );
     if (!n.endless && n.integrity <= 0) {
       n.outcome = 'lost';

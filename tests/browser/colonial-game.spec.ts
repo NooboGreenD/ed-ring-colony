@@ -378,7 +378,8 @@ test('Automatic shifts: no manual button, no early completion, and saved offline
   await expect(page.getByRole('button', { name: 'Завершить смену →', exact: true })).toHaveCount(0);
   const timer = page.getByRole('timer', { name: 'До автоматической смены', exact: true });
   await expect(timer).toContainText('Автосмена через');
-  await page.clock.pauseAt(await page.evaluate(() => Date.now()));
+  // Leave a small future margin: the browser clock advances while evaluate returns.
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
   const last = (await storage(page)).profile.lastAdvanceAt;
   const remaining = last + 600000 - (await page.evaluate(() => Date.now()));
   await page.clock.fastForward(remaining - 1);
@@ -467,3 +468,48 @@ test('Automatic shifts: online view reads server updates without posting turns a
   expect(writes).toBe(0);
   await expect(page.getByRole('button', { name: 'Завершить смену →', exact: true })).toHaveCount(0);
 });
+
+for (const width of [390, 1440])
+  test(`Repair dock: construction, save restoration and automatic repairs at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    const profile = freshEmpire();
+    profile.colony.integrity = 20;
+    profile.colony.seed = 16; // first four shifts have no integrity events
+    await page.addInitScript(
+      ({ key, profile }) => {
+        if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ profile }));
+      },
+      { key: GALAXY_SAVE_KEY, profile },
+    );
+    await guest(page, false);
+    await page.getByRole('button', { name: 'Колония', exact: true }).click();
+    await page.getByRole('button', { name: 'Строить: Ремонтный док', exact: true }).click();
+    expect((await storage(page)).profile.colony.stock.credits).toBe(300);
+    await expect(
+      page.getByRole('progressbar', { name: 'Строительство: Гелиос', exact: true }).first(),
+    ).toHaveAttribute('max', '3');
+    for (let i = 0; i < 3; i++) await page.clock.fastForward(600001);
+    await expect.poll(async () => (await storage(page)).profile.colony.sites[0]).toBe('repairDock');
+    expect((await storage(page)).profile.colony.integrity).toBe(20);
+    const economy = page.getByRole('region', { name: 'Экономика колонии', exact: true });
+    await expect(economy).toContainText('Авторемонт / смену+5 п.п.');
+    await page.reload();
+    await page.getByRole('button', { name: 'Колония', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Ремонтный док', exact: true })).toBeVisible();
+    await page.clock.fastForward(600001);
+    await expect.poll(async () => (await storage(page)).profile.colony.integrity).toBe(25);
+    await page.getByRole('button', { name: 'Открыть 3D-орбиту', exact: true }).click();
+    await expect(
+      page.getByRole('region', { name: 'Трёхмерная орбитальная карта колонии', exact: true }),
+    ).toBeVisible();
+    await expect(page.locator('canvas')).toBeVisible();
+    await page.getByRole('button', { name: 'Скрыть 3D', exact: true }).click();
+    await expect(page.locator('canvas')).toHaveCount(0);
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+      .toBe(true);
+    await economy.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `.cache/repair-dock-${width}.png`, fullPage: true });
+  });
