@@ -17,6 +17,7 @@ import {
 } from '@/lib/colonialGame';
 import {
   GALAXY,
+  GALAXY_SIZE,
   TECH,
   BADGES,
   GALAXY_SAVE_KEY,
@@ -120,7 +121,7 @@ export default function GalaxyGame() {
         if (
           p &&
           Array.isArray(parsed.sectors) &&
-          parsed.sectors.length === 61 &&
+          [61, GALAXY_SIZE].includes(parsed.sectors.length) &&
           parsed.sectors.every(
             (
               s: { id: number; relation: string; garrison: number; version: number; shieldUntil: number },
@@ -139,11 +140,14 @@ export default function GalaxyGame() {
         )
           setLocalWorld((w) => ({
             ...w,
-            sectors: parsed.sectors.map((s: GalaxyWorld['sectors'][number]) => ({
-              ...s,
-              name: s.relation === 'own' ? 'Ваше владение' : 'Свободная система',
-              color: s.relation === 'own' ? 0 : 6,
-            })),
+            sectors: w.sectors.map((neutral) => {
+              const s: GalaxyWorld['sectors'][number] = parsed.sectors[neutral.id] ?? neutral;
+              return {
+                ...s,
+                name: s.relation === 'own' ? 'Ваше владение' : 'Свободная система',
+                color: s.relation === 'own' ? 0 : 6,
+              };
+            }),
           }));
       }
     } catch {
@@ -715,10 +719,10 @@ export default function GalaxyGame() {
                   </p>
                   <h2>Территории и захват</h2>
                   <p>
-                    Общий мир: 61 система, максимум 8 владений на игрока. Начинайте с внешнего края карты;
-                    далее доступны соседние системы или любой внешний вход. Форпост приносит свой ресурс (1–3
-                    за смену), логистика добавляет снабжение. Потеря территории прекращает её будущий доход,
-                    домашняя колония не затрагивается.
+                    Общий мир: {GALAXY_SIZE} система, максимум 8 владений на игрока. Начинайте с внешнего края
+                    карты; далее доступны соседние системы или любой внешний вход. Форпост приносит свой
+                    ресурс (1–3 за смену), логистика добавляет снабжение. Потеря территории прекращает её
+                    будущий доход, домашняя колония не затрагивается.
                   </p>
                   <p>
                     Флот отправляется раз в минуту. Новый или захваченный форпост защищён 10 минут. Для победы

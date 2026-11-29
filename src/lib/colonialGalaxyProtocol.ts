@@ -1,5 +1,5 @@
 import { parseAccountCommand } from './colonialGameProtocol.ts';
-import { TECH, type EmpireCommand, type Technology } from './colonialGalaxy.ts';
+import { GALAXY_SIZE, TECH, type EmpireCommand, type Technology } from './colonialGalaxy.ts';
 const record = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
 const exact = (v: Record<string, unknown>, keys: string[]) =>
@@ -50,7 +50,7 @@ export function parseGalaxyCommand(raw: unknown): {
     exact(raw, [...head, 'sector', 'mode', 'strength']) &&
     Number.isInteger(raw.sector) &&
     (raw.sector as number) >= 0 &&
-    (raw.sector as number) < 61 &&
+    (raw.sector as number) < GALAXY_SIZE &&
     ['claim', 'attack', 'fortify', 'develop'].includes(raw.mode as string) &&
     Number.isInteger(raw.strength) &&
     (raw.strength as number) >= 1 &&

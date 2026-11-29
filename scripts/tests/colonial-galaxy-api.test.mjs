@@ -26,6 +26,7 @@ await db.query('SELECT colonial_game_commit($1,0,$2)', [
   }),
 ]);
 await db.exec(readFileSync('supabase/migrations/20261203090000_colonial_galaxy.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261204090000_colonial_galaxy_expansion.sql', 'utf8'));
 const state = { db, userId: alice, log: [] };
 globalThis.cgService = pgliteClient(state);
 globalThis.cgUser = alice;
@@ -85,7 +86,7 @@ test('v3 migration clears old mission/score without deleting account XP or publi
   assert.equal(result.status, 200, JSON.stringify(result.body));
   assert.equal(result.body.account.profile.xp, 800);
   assert.equal(result.body.account.profile.colony.endless, true);
-  assert.equal(result.body.world.sectors.length, 61);
+  assert.equal(result.body.world.sectors.length, 631);
 });
 test('API requires real auth and preserves private no-store semantics; no database fallback', async () => {
   await reset();
@@ -140,7 +141,7 @@ test('concurrent same-account purchases commit only once; malformed/forged inten
     { xp: 99999 },
     { score: 9999 },
     { state: { credits: 9999 } },
-    { sector: 61 },
+    { sector: 631 },
     { strength: 7 },
   ])
     assert.equal((await api.POST(req({ version: 0, worldVersion: 1, ...claim, ...patch }))).status, 400);
@@ -284,7 +285,7 @@ test('production service role can snapshot, commit a territory operation and cal
   await db.exec('GRANT SELECT ON public_profiles TO service_role;SET ROLE service_role');
   try {
     const snap = (await db.query('SELECT colonial_galaxy_snapshot() AS s')).rows[0].s;
-    assert.equal(snap.sectors.length, 61);
+    assert.equal(snap.sectors.length, 631);
     const sector = { id: 0, owner: alice, garrison: 1, development: 1, shieldUntil: 0, version: 2 };
     const result = await db.query('SELECT colonial_galaxy_commit($1,0,1,$2,$3,$4) AS v', [
       alice,
@@ -310,4 +311,51 @@ test('deleting an account removes its private profile and returns occupied syste
   const state = (await read()).body.world.sectors[0];
   assert.equal(state.relation, 'neutral');
   assert.equal(state.garrison, 0);
+});
+
+test('expanded-world owner lookups are bounded batches and preserve publication privacy across batches', async () => {
+  await reset();
+  const ids = Array.from({ length: 90 }, (_, i) => `cccccccc-1111-4111-8111-${String(i).padStart(12, '0')}`);
+  for (const [i, id] of ids.entries()) {
+    await db.query('INSERT INTO auth.users VALUES($1)', [id]);
+    await db.query('INSERT INTO public_profiles(id,cmdr_name,email) VALUES($1,$2,$3)', [
+      id,
+      `Pilot ${i}`,
+      `private-${i}@test`,
+    ]);
+    await seed(id, freshEmpire(0, i % 2 === 0));
+    await db.query('UPDATE colonial_galaxy_sectors SET owner=$1,garrison=1 WHERE id=$2', [id, i]);
+  }
+  const batches = [];
+  const original = globalThis.cgService;
+  globalThis.cgService = {
+    ...original,
+    from(table) {
+      const query = original.from(table);
+      const originalIn = query.in;
+      query.in = function (col, values) {
+        if (table === 'colonial_game_profiles' || table === 'public_profiles') {
+          batches.push({ table, n: values.length });
+          assert.ok(values.length <= 80);
+        }
+        return originalIn.call(this, col, values);
+      };
+      return query;
+    },
+  };
+  try {
+    const result = await read();
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    assert.equal(result.body.world.sectors[88].name, 'Pilot 88');
+    assert.equal(result.body.world.sectors[89].name, 'Закрытый позывной');
+    assert.ok(batches.filter((b) => b.table === 'colonial_game_profiles').length >= 2);
+    const text = JSON.stringify(result.body);
+    assert.ok(!ids.some((id) => text.includes(id)));
+    assert.ok(!text.includes('private-'));
+  } finally {
+    globalThis.cgService = original;
+    await reset();
+    await db.query('DELETE FROM auth.users WHERE id = ANY($1)', [ids]);
+    await db.query('DELETE FROM public_profiles WHERE id = ANY($1)', [ids]);
+  }
 });

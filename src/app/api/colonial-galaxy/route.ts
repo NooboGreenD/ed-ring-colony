@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabaseServer';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { publicOrigin } from '@/lib/siteUrl';
 import {
+  GALAXY_SIZE,
   freshEmpire,
   normalizeEmpire,
   applyEmpire,
@@ -33,7 +34,7 @@ async function load(svc: Service, user: string): Promise<EmpireAccount> {
 }
 async function snapshot(svc: Service): Promise<{ revision: number; sectors: SectorState[] }> {
   const { data, error } = await svc.rpc('colonial_galaxy_snapshot');
-  if (error || !data?.revision || data.sectors?.length !== 61)
+  if (error || !data?.revision || data.sectors?.length !== GALAXY_SIZE)
     throw error ?? Error('Galaxy migration missing');
   return data;
 }
@@ -41,8 +42,10 @@ async function overview(svc: Service, user: string): Promise<GalaxyWorld> {
   const snap = await snapshot(svc);
   const owners = [...new Set(snap.sectors.flatMap((s) => (s.owner ? [s.owner] : [])))];
   const names = new Map<string, string>();
-  if (owners.length) {
-    const flags = await svc.from('colonial_game_profiles').select('user_id,visible').in('user_id', owners);
+  // Keep PostgREST URLs below proxy request-line limits as the world grows.
+  for (let start = 0; start < owners.length; start += 80) {
+    const batch = owners.slice(start, start + 80);
+    const flags = await svc.from('colonial_game_profiles').select('user_id,visible').in('user_id', batch);
     if (flags.error) throw flags.error;
     const visible = (flags.data ?? []).filter((p) => p.visible).map((p) => p.user_id);
     if (visible.length) {
