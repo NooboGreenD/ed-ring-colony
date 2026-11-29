@@ -26,6 +26,7 @@ await db.exec(readFileSync('supabase/migrations/20261205090000_colonial_galaxy_a
 await db.exec(readFileSync('supabase/migrations/20261206090000_colonial_galaxy_worlds.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261208090000_colonial_dense_galaxy.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261209090000_colonial_world_palette.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261210090000_colonial_administration.sql', 'utf8'));
 const svc = pgliteClient({ db });
 const clock = await import(await bundleFile({ entry: 'src/lib/colonialGalaxyClock.ts' }));
 const now = () => Date.now();
@@ -313,4 +314,115 @@ test('offline shipyard construction is persisted once and pauses while the yard 
   await tickAt(alice, now() - SHIFT_MS - 1000);
   await clock.runDueGalaxyShifts(svc);
   assert.equal((await read()).profile.fleet.queue[0].eta, 2);
+});
+
+function administratorProfile() {
+  const p = freshEmpire();
+  p.tech.administration = 1;
+  p.colony.sites[0] = 'dataCenter';
+  p.colony.sites[1] = 'solar';
+  p.colony.levels[1] = 2;
+  p.colony.sites[2] = 'farm';
+  p.colony.stock = { credits: 10000, ore: 1000, alloy: 1000, parts: 1000, supplies: 1000, data: 1000 };
+  return p;
+}
+test('administrator offline infrastructure and debits commit once, including two upgrades to one sector in a batch', async () => {
+  await reset();
+  const p = administratorProfile();
+  await seed(alice, p);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE world_id=1 AND id=0', [alice]);
+  const at = now(),
+    due = at - 11 * SHIFT_MS - 1000;
+  await tickAt(alice, due);
+  const old = await read(),
+    snap = await clock.galaxySnapshot(svc);
+  const expected = advanceDueEmpire(old.profile, due, at, { user: alice, sectors: snap.sectors });
+  assert.equal(expected.sectors[0].development, 3);
+  assert.equal(expected.sectors[0].version, 3);
+  const settled = await Promise.all([
+    clock.settleEmpireClock(svc, alice, at),
+    clock.settleEmpireClock(svc, alice, at),
+  ]);
+  assert.equal(
+    settled.reduce((n, r) => n + r.shifts, 0),
+    12,
+  );
+  assert.deepEqual((await read()).profile, expected.profile);
+  const after = await clock.galaxySnapshot(svc);
+  assert.equal(after.sectors[0].development, 3);
+  assert.equal(after.sectors[0].version, 3);
+  assert.equal(after.revision, 2);
+  assert.equal((await read()).version, old.version + 1);
+  assert.equal(
+    (await db.query("SELECT count(*)::int n FROM colonial_world_events WHERE kind='develop'")).rows[0].n,
+    1,
+  );
+  const saved = await read();
+  await clock.settleEmpireClock(svc, alice, at);
+  assert.deepEqual(await read(), saved);
+});
+test('administrator clock rejects rival/duplicate/stale/forged sector transitions and rolls back profile and costs atomically', async () => {
+  await reset();
+  const p = administratorProfile();
+  p.administrationProgress = 5;
+  await seed(alice, p);
+  await seed(bob);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE world_id=1 AND id=0', [alice]);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE world_id=1 AND id=4', [bob]);
+  const at = now(),
+    due = at - 1000;
+  await tickAt(alice, due);
+  const account = await read(),
+    snap = await clock.galaxySnapshot(svc);
+  const expected = advanceDueEmpire(account.profile, due, at, { user: alice, sectors: snap.sectors });
+  const row = expected.sectors[0];
+  const args = {
+    p_world_id: 1,
+    p_user: alice,
+    p_expected: account.version,
+    p_world: snap.revision,
+    p_document: expected.profile,
+    p_expected_tick: new Date(due).toISOString(),
+    p_next_tick: new Date(expected.nextShiftAt).toISOString(),
+  };
+  for (const sectors of [
+    [{ ...row, id: 4 }],
+    [row, row],
+    [{ ...row, version: 999 }],
+    [{ ...row, garrison: 5 }],
+    [{ ...row, development: 1 }],
+    [{ ...row, development: 3, version: 3 }],
+    [{ ...row, shieldUntil: 1000 }],
+  ]) {
+    const result = await svc.rpc('colonial_world_clock_commit', { ...args, p_sectors: sectors });
+    assert.ok(result.error);
+    assert.deepEqual(await read(), account);
+    assert.equal((await clock.galaxySnapshot(svc)).sectors[0].development, 1);
+  }
+  assert.equal((await db.query('SELECT count(*)::int n FROM colonial_world_events')).rows[0].n, 0);
+  const ok = await svc.rpc('colonial_world_clock_commit', { ...args, p_sectors: expected.sectors });
+  assert.equal(ok.error, null);
+  assert.equal((await clock.galaxySnapshot(svc)).sectors[4].owner, bob);
+});
+test('automatic expansion and administration share one atomic catch-up, including a new claim upgraded later in the batch', async () => {
+  await reset();
+  const p = administratorProfile();
+  p.tech.expansion = 1;
+  p.expansionProgress = 5;
+  p.administrationProgress = 5;
+  await seed(alice, p);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE world_id=1 AND id=0', [alice]);
+  const at = now(),
+    due = at - 11 * SHIFT_MS - 1000;
+  await tickAt(alice, due);
+  const snap = await clock.galaxySnapshot(svc),
+    account = await read();
+  const expected = advanceDueEmpire(account.profile, due, at, { user: alice, sectors: snap.sectors });
+  assert.ok(
+    expected.sectors.some((s) => snap.sectors[s.id].owner === null && s.development === 2 && s.version === 3),
+  );
+  await clock.settleEmpireClock(svc, alice, at);
+  assert.deepEqual((await read()).profile, expected.profile);
+  const after = await clock.galaxySnapshot(svc);
+  for (const row of expected.sectors) assert.deepEqual(after.sectors[row.id], row);
 });

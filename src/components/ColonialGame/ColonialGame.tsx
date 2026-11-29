@@ -369,6 +369,7 @@ export default function ColonialGame({ online }: { online?: OnlineGameSession } 
             ) : (
               <div className={styles.buildList}>
                 {(Object.keys(BUILDINGS) as Building[])
+                  .filter((key) => key !== 'dataCenter')
                   .filter((key) => (key === 'relay') === (SITES[selected].role === 'relay'))
                   .map((key) => (
                     <article key={key}>

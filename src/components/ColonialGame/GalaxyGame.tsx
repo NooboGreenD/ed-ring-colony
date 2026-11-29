@@ -1,5 +1,6 @@
 'use client';
 import BuildingIcon from './BuildingIcon';
+import AdministratorPanel from './AdministratorPanel';
 import { DysonPanel, FleetPanel } from './EmpireDevelopment';
 import { dysonReady } from '@/lib/colonialMegastructures';
 import { fleetCount, freshFleet } from '@/lib/colonialFleet';
@@ -27,6 +28,7 @@ import {
   BADGES,
   empireLevel,
   empireProduction,
+  technologyCost,
   sectorError,
   sectorCost,
   baseInfluence,
@@ -376,7 +378,12 @@ export default function GalaxyGame() {
     action: Exclude<Action, { type: 'commission' } | { type: 'convoy'; cargo: 'alloy' | 'supplies' }>,
     primary = false,
   ) => {
-    const reason = game ? actionError(game, action) : 'Войдите и вступите в мир.';
+    const reason =
+      action.type === 'build' && action.building === 'dataCenter' && !profile?.tech.administration
+        ? 'Сначала исследуйте компьютерное администрирование.'
+        : game
+          ? actionError(game, action)
+          : 'Войдите и вступите в мир.';
     return (
       <button
         type="button"
@@ -567,6 +574,7 @@ export default function GalaxyGame() {
             <>
               {view === 'galaxy' && (
                 <GalaxyMap
+                  worldId={worldId}
                   sectors={map.sectors}
                   selected={selected}
                   onSelect={setSelected}
@@ -687,11 +695,26 @@ export default function GalaxyGame() {
                       спорные системы исключены.
                     </label>
                   )}
+                  <AdministratorPanel
+                    profile={profile}
+                    owned={owned}
+                    names={catalogNames}
+                    busy={busy || clockPending}
+                    send={(c) => void send(c)}
+                  />
                   <div className={styles.techTree}>
                     {(Object.keys(TECH) as Technology[]).map((k) => (
                       <article key={k}>
                         <span className={styles.techIcon}>
-                          {k === 'economy' ? '◈' : k === 'fleet' ? '⋀' : '⇄'}
+                          {k === 'administration' ? (
+                            <BuildingIcon kind="dataCenter" />
+                          ) : k === 'economy' ? (
+                            '◈'
+                          ) : k === 'fleet' ? (
+                            '⋀'
+                          ) : (
+                            '⇄'
+                          )}
                         </span>
                         <h2>{TECH[k].name}</h2>
                         <p>{TECH[k].description}</p>
@@ -703,9 +726,7 @@ export default function GalaxyGame() {
                         <p>
                           Уровень {profile.tech[k]} / {TECH[k].max}
                         </p>
-                        <small>
-                          {cost({ data: 20 * (profile.tech[k] + 1), credits: 80 * (profile.tech[k] + 1) })}
-                        </small>
+                        <small>{cost(technologyCost(k, profile.tech[k]))}</small>
                         <button
                           type="button"
                           disabled={
@@ -714,8 +735,8 @@ export default function GalaxyGame() {
                             (k === 'dyson' && !dysonReady(profile.colony)) ||
                             (k === 'expansion' && !profile.expansionUnlocked && owned.length < 8) ||
                             profile.tech[k] >= TECH[k].max ||
-                            profile.colony.stock.data < 20 * (profile.tech[k] + 1) ||
-                            profile.colony.stock.credits < 80 * (profile.tech[k] + 1)
+                            profile.colony.stock.data < technologyCost(k, profile.tech[k]).data ||
+                            profile.colony.stock.credits < technologyCost(k, profile.tech[k]).credits
                           }
                           onClick={() => void send({ op: 'research', tech: k })}
                         >

@@ -80,6 +80,8 @@ function Sector({
           <mesh position={[0, 0.45, 0]}>
             {b === 'lab' || b === 'farm' ? (
               <sphereGeometry args={[0.4, 16, 12]} />
+            ) : b === 'dataCenter' ? (
+              <boxGeometry args={[0.65, 1, 0.65]} />
             ) : b === 'factory' ? (
               <boxGeometry args={[0.8, 0.5, 1.1]} />
             ) : (
