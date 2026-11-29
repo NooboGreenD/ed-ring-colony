@@ -802,3 +802,41 @@ test('Sphere around a colony remains usable while orbiting and zooming into its 
   expect(f.worlds.get(1)!.account).toEqual(before);
   expect(errors).toEqual([]);
 });
+
+for (const noWebgl of [true, false]) {
+  test(`Special place icons identify and select sites in ${noWebgl ? '2D' : '3D'}`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width: noWebgl ? 390 : 1440, height: 900 });
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await fixture(page, baseURL!, { noWebgl });
+    const legend = page.getByLabel('Условные обозначения особых мест');
+    for (const name of ['Торговый узел', 'Древний архив', 'Промышленный реликт', 'Биосферный заповедник'])
+      await expect(legend).toContainText(name);
+    const markers = page.locator('[data-special-marker]');
+    await expect.poll(() => markers.count()).toBeGreaterThan(0);
+    expect(await markers.count()).toBeLessThanOrEqual(64);
+    const site = markers.first();
+    const id = Number(await site.getAttribute('data-system-id'));
+    expect(GALAXY[id].special).not.toBeNull();
+    await expect(site).toHaveAttribute('aria-label', new RegExp(GALAXY[id].name));
+    await site.click();
+    await expect(page.getByRole('heading', { name: GALAXY[id].name, exact: true })).toBeVisible();
+    // Names can be hidden without losing special-place navigation.
+    await page.getByRole('button', { name: 'Имена', exact: true }).click();
+    await expect(page.locator(`[data-special-marker][data-system-id="${id}"]`)).toBeVisible();
+    if (noWebgl) {
+      await page.locator(`[data-special-marker][data-system-id="${id}"]`).focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('heading', { name: GALAXY[id].name, exact: true })).toBeVisible();
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    expect(errors).toEqual([]);
+    await page.screenshot({
+      path: `.cache/galaxy-special-icons-${noWebgl ? '2d' : '3d'}.png`,
+      fullPage: true,
+    });
+  });
+}
