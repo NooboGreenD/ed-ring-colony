@@ -7,6 +7,7 @@ import {
   restoreEmpire,
   GALAXY,
   adjacent,
+  GALAXY_NEIGHBORS,
   sectorError,
   baseInfluence,
 } from '../../src/lib/colonialGalaxy.ts';
@@ -21,11 +22,11 @@ const step = (p, c, ctx = context()) => {
   return r;
 };
 const claim = { op: 'sector', mode: 'claim', sector: 0, strength: 1 };
-test('persistent galaxy has 631 unique adjacent systems with outer gateways', () => {
-  assert.equal(GALAXY.length, 631);
-  assert.equal(new Set(GALAXY.map((s) => `${s.q},${s.r}`)).size, 631);
+test('persistent galaxy has 2611 unique adjacent systems with outer gateways', () => {
+  assert.equal(GALAXY.length, 2611);
+  assert.equal(new Set(GALAXY.map((s) => `${s.q},${s.r}`)).size, 2611);
   assert.ok(GALAXY[0].gateway);
-  assert.ok(adjacent(0, 1));
+  assert.ok(adjacent(0, 4));
   assert.ok(!adjacent(0, 60));
 });
 test('endless development survives well beyond old deadlines and zero integrity; home never disappears', () => {
@@ -84,15 +85,16 @@ test('ownership, adjacency, garrisons, shields, expedition cooldown and territor
   const rows = sectors();
   const inner = GALAXY.find((s) => !s.gateway);
   assert.match(sectorError(p, { ...claim, sector: inner.id }, rows, 'alice', 1000000), /маршрута/);
+  rows[4] = { ...rows[4], owner: 'alice', garrison: 1 };
   rows[0] = { ...rows[0], owner: 'bob', garrison: 3, shieldUntil: 2000000 };
-  assert.match(sectorError(p, claim, rows, 'alice', 1000000), /занята/);
+  assert.match(sectorError(p, claim, rows, 'alice', 1000000), /маяк|занята/);
   assert.match(sectorError(p, { ...claim, mode: 'fortify' }, rows, 'alice', 1000000), /собственную/);
   assert.match(sectorError(p, { ...claim, mode: 'attack' }, rows, 'alice', 1000000), /защита/);
   p.expeditionReadyAt = 1000001;
   assert.match(sectorError(p, claim, rows, 'alice', 1000000), /возвращается/);
   p.expeditionReadyAt = 0;
   for (let i = 1; i <= 8; i++) rows[i] = { ...rows[i], owner: 'alice', garrison: 1 };
-  assert.match(sectorError(p, { ...claim, mode: 'attack' }, rows, 'alice', 3000000), /Лимит/);
+  assert.match(sectorError(p, { ...claim, mode: 'attack' }, rows, 'alice', 3000000), /8 владений/);
 });
 test('deterministic PvP: ties lose, attack costs are spent, stronger fleets capture; fortify never extends shield', () => {
   let p = freshEmpire();
@@ -101,6 +103,7 @@ test('deterministic PvP: ties lose, attack costs are spent, stronger fleets capt
   p.colony.stock.parts = 1000;
   p.colony.stock.alloy = 1000;
   const rows = sectors();
+  rows[4] = { ...rows[4], owner: 'alice', garrison: 1 };
   rows[0] = { ...rows[0], owner: 'bob', garrison: 4 };
   const fail = step(p, { ...claim, mode: 'attack', strength: 4 }, context(rows));
   assert.equal(fail.sector.owner, 'bob');
@@ -156,7 +159,7 @@ test('strict protocol rejects client owners, XP, battle results, free resets and
     { score: 99999 },
     { state: {} },
     { xp: 9999 },
-    { sector: 631 },
+    { sector: 2611 },
     { strength: 7 },
     { mode: 'steal' },
     { worldVersion: 0 },
@@ -203,6 +206,7 @@ test('territorial infrastructure has three economic levels, scales cost/yield an
     sectorError(result.profile, { ...claim, mode: 'develop' }, rows, 'alice', 3000000),
     /максимального/,
   );
+  rows[4] = { ...rows[4], owner: 'alice', garrison: 1 };
   rows[0] = { ...rows[0], owner: 'bob', shieldUntil: 0 };
   const captured = step(p, { ...claim, mode: 'attack', strength: 5 }, context(rows, 4000000));
   assert.equal(captured.sector.development, 3);

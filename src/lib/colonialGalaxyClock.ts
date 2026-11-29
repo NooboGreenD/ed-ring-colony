@@ -2,7 +2,6 @@ import type { createServiceClient } from './supabaseServer';
 import {
   GALAXY_SIZE,
   advanceDueEmpire,
-  freshEmpire,
   normalizeEmpire,
   type EmpireAccount,
   type SectorState,
@@ -11,49 +10,40 @@ import {
 type Service = ReturnType<typeof createServiceClient>;
 export type ClockAccount = EmpireAccount & { nextShiftAt: number };
 
-export async function galaxySnapshot(svc: Service): Promise<{ revision: number; sectors: SectorState[] }> {
-  const { data, error } = await svc.rpc('colonial_galaxy_snapshot');
+export async function galaxySnapshot(
+  svc: Service,
+  worldId = 1,
+): Promise<{ revision: number; sectors: SectorState[] }> {
+  const { data, error } = await svc.rpc('colonial_world_snapshot', { p_world_id: worldId });
   if (error || !data?.revision || data.sectors?.length !== GALAXY_SIZE)
     throw error ?? Error('Galaxy migration missing');
   return data;
 }
 
-export async function clockAccount(svc: Service, user: string): Promise<ClockAccount> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const { data, error } = await svc
-      .from('colonial_game_profiles')
-      .select('version,document,next_shift_at')
-      .eq('user_id', user)
-      .maybeSingle();
-    if (error) throw error;
-    if (data) {
-      const nextShiftAt = Date.parse(data.next_shift_at);
-      if (!Number.isSafeInteger(nextShiftAt) || nextShiftAt <= 0) throw Error('Clock migration missing');
-      return { version: data.version, profile: normalizeEmpire(data.document), nextShiftAt };
-    }
-    // Merely opening the game enrolls the account in offline shifts. DB time,
-    // not a client-supplied timestamp, establishes its first ten-minute period.
-    const snap = await galaxySnapshot(svc);
-    const result = await svc.rpc('colonial_galaxy_commit', {
-      p_user: user,
-      p_expected: 0,
-      p_world: snap.revision,
-      p_document: freshEmpire(),
-      p_sector: null,
-      p_kind: null,
-    });
-    if (result.error) throw result.error;
-  }
-  throw Error('Clock initialization conflict');
+export async function clockAccount(svc: Service, user: string, worldId = 1): Promise<ClockAccount | null> {
+  const { data, error } = await svc
+    .from('colonial_world_profiles')
+    .select('version,document,next_shift_at')
+    .eq('world_id', worldId)
+    .eq('user_id', user)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  const nextShiftAt = Date.parse(data.next_shift_at);
+  if (!Number.isSafeInteger(nextShiftAt) || nextShiftAt <= 0) throw Error('Clock migration missing');
+  return { version: data.version, profile: normalizeEmpire(data.document), nextShiftAt };
 }
 
-export async function settleEmpireClock(svc: Service, user: string, now = Date.now()) {
+export async function settleEmpireClock(svc: Service, user: string, now = Date.now(), worldId = 1) {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const account = await clockAccount(svc, user);
+    const account = await clockAccount(svc, user, worldId);
+    if (!account) return { account: null, shifts: 0 };
     if (account.nextShiftAt > now) return { account, shifts: 0 };
-    const snap = await galaxySnapshot(svc);
+    const snap = await galaxySnapshot(svc, worldId);
     const next = advanceDueEmpire(account.profile, account.nextShiftAt, now, { user, sectors: snap.sectors });
-    const result = await svc.rpc('colonial_galaxy_clock_commit', {
+    const result = await svc.rpc('colonial_world_clock_commit', {
+      p_world_id: worldId,
+      p_sectors: next.sectors,
       p_user: user,
       p_expected: account.version,
       p_world: snap.revision,
@@ -75,11 +65,12 @@ export async function settleEmpireClock(svc: Service, user: string, now = Date.n
 
 export async function runDueGalaxyShifts(svc: Service, now = Date.now()) {
   const { data, error } = await svc
-    .from('colonial_game_profiles')
-    .select('user_id')
+    .from('colonial_world_profiles')
+    .select('user_id,world_id')
     .eq('rules_version', 3)
     .lte('next_shift_at', new Date(now).toISOString())
     .order('next_shift_at')
+    .order('world_id')
     .order('user_id')
     .limit(50);
   if (error) throw error;
@@ -88,7 +79,7 @@ export async function runDueGalaxyShifts(svc: Service, now = Date.now()) {
     failed = 0;
   for (const row of data ?? []) {
     try {
-      const result = await settleEmpireClock(svc, row.user_id, now);
+      const result = await settleEmpireClock(svc, row.user_id, now, row.world_id);
       shifts += result.shifts;
       processed++;
     } catch {

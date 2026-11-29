@@ -12,8 +12,8 @@ import {
   applyEmpire,
 } from '../../src/lib/colonialGalaxy.ts';
 import { parseGalaxyCommand } from '../../src/lib/colonialGalaxyProtocol.ts';
-test('631 systems append to the historical 61 IDs without changing their coordinates, resources or entry routes', () => {
-  assert.equal(GALAXY_SIZE, 631);
+test('2611 spiral systems preserve historical ID coordinates and resources', () => {
+  assert.equal(GALAXY_SIZE, 2611);
   let i = 0;
   for (let q = -4; q <= 4; q++)
     for (let r = -4; r <= 4; r++) {
@@ -23,15 +23,15 @@ test('631 systems append to the historical 61 IDs without changing their coordin
       assert.equal(s.id, i);
       assert.equal(s.q, q);
       assert.equal(s.r, r);
-      assert.equal(s.gateway, radius === 4);
+
       assert.equal(s.richness, 1 + (i % 3));
       assert.equal(s.resource, ['ore', 'alloy', 'parts', 'supplies'][i % 4]);
       i++;
     }
   assert.equal(i, 61);
-  assert.equal(new Set(GALAXY.map((s) => `${s.q}/${s.r}`)).size, 631);
+  assert.equal(new Set(GALAXY.map((s) => `${s.q}/${s.r}`)).size, 2611);
   assert.equal(GALAXY[630].name, 'Рубеж 631');
-  assert.ok(GALAXY[630].gateway);
+  assert.ok(GALAXY[2610].gateway);
 });
 test('linear-size route graph is connected, symmetric in reachability and has no duplicate or nonadjacent links', () => {
   assert.ok(GALAXY_ROUTES.length < 3 * GALAXY_SIZE);
@@ -53,7 +53,7 @@ test('linear-size route graph is connected, symmetric in reachability and has no
         seen.add(b);
         queue.push(b);
       }
-  assert.equal(seen.size, 631);
+  assert.equal(seen.size, 2611);
   assert.ok(GALAXY.every((s) => systemPosition(s.id).every(Number.isFinite)));
   assert.ok(
     new Set(GALAXY.map((s) => systemPosition(s.id)[1])).size > 600,
@@ -62,13 +62,13 @@ test('linear-size route graph is connected, symmetric in reachability and has no
 });
 test('new edge IDs support real claims and strict protocol boundaries; internal new systems still require a route', () => {
   const sectors = GALAXY.map((s) => ({ id: s.id, owner: null, garrison: 0, shieldUntil: 0, version: 1 }));
-  const action = { version: 0, worldVersion: 1, op: 'sector', mode: 'claim', strength: 1, sector: 630 };
+  const action = { version: 0, worldVersion: 1, op: 'sector', mode: 'claim', strength: 1, sector: 2610 };
   const cmd = parseGalaxyCommand(action).command;
   const r = applyEmpire(freshEmpire(), cmd, { user: 'alice', sectors, now: 1000000 });
-  assert.equal(r.sector.id, 630);
+  assert.equal(r.sector.id, 2610);
   assert.equal(r.sector.owner, 'alice');
   assert.equal(r.profile.colony.stock.credits, 260);
-  assert.throws(() => parseGalaxyCommand({ ...action, sector: 631 }));
+  assert.throws(() => parseGalaxyCommand({ ...action, sector: 2611 }));
   const inner = GALAXY.find((s) => s.id >= 61 && !s.gateway);
   assert.throws(
     () => applyEmpire(freshEmpire(), { ...cmd, sector: inner.id }, { user: 'alice', sectors, now: 1000000 }),

@@ -1606,3 +1606,159 @@
     overflow-wrap: anywhere;
   }
 }
+.worldToolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 12px 16px;
+  background: #232629;
+  border-bottom: 1px solid var(--border);
+}
+.worldToolbar label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.worldToolbar select {
+  max-width: 100%;
+  min-width: 0;
+  background: #1e2022;
+  color: #eee;
+  border: 1px solid var(--border);
+  padding: 8px;
+}
+.worldToolbar span {
+  color: var(--muted);
+  font-size: 10px;
+}
+@media (max-width: 600px) {
+  .worldToolbar {
+    padding: 10px;
+  }
+  .worldToolbar label {
+    width: 100%;
+  }
+  .worldToolbar select {
+    width: 100%;
+  }
+  .worldToolbar button {
+    flex: 1;
+    white-space: normal;
+  }
+}
+.projectGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 12px;
+  margin: 18px 0;
+}
+.projectGrid article {
+  padding: 18px;
+  border: 1px solid #49535c;
+  background: linear-gradient(145deg, #29343e, #20262b);
+  border-radius: 5px;
+  min-width: 0;
+}
+.projectGrid article b {
+  display: block;
+}
+.projectGrid article svg {
+  color: #e4af64;
+}
+.projectGrid button,
+.funding button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.projectGrid progress,
+.projectProgress progress {
+  width: 100%;
+  accent-color: #e4af64;
+}
+.dysonVisual {
+  background: radial-gradient(ellipse, #41311d, #151b23 70%);
+  border: 1px solid #7e613a;
+  text-align: center;
+  border-radius: 8px;
+  margin: 20px 0;
+  padding: 16px;
+}
+.dysonVisual svg {
+  max-height: 300px;
+  width: 100%;
+}
+.dysonVisual strong {
+  display: block;
+  color: #e7b268;
+  font-size: 18px;
+}
+.stageList {
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+.stageList li {
+  padding: 12px;
+  border-left: 3px solid #58636d;
+  background: #252c32;
+}
+.stageList li[data-complete='true'] {
+  border-color: #dbb06b;
+}
+.stageList span,
+.stageList small {
+  display: block;
+  color: #b6bec8;
+}
+.projectProgress {
+  display: block;
+  margin: 12px 0;
+}
+.funding {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+.funding input,
+.funding select {
+  min-width: 0;
+  max-width: 100%;
+  background: #1e242b;
+  color: #eee;
+  border: 1px solid #58636d;
+  padding: 10px;
+}
+.funding input {
+  width: 130px;
+}
+.shipVisual {
+  width: 100%;
+  height: 120px;
+}
+.commanderPortrait {
+  width: 64px;
+  height: 64px;
+  background: radial-gradient(#4a6575, #1f2a33);
+  border: 1px solid #e7b268;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 30px;
+  color: #e7b268;
+}
+.page fieldset {
+  min-width: 0;
+  border: 1px solid #58636d;
+  padding: 15px;
+}
+.page input[type='number'] {
+  max-width: 130px;
+}
+.colonyGrid svg {
+  max-width: 100%;
+}

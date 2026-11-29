@@ -1,4 +1,8 @@
 'use client';
+import BuildingIcon from './BuildingIcon';
+import { DysonPanel, FleetPanel } from './EmpireDevelopment';
+import { dysonReady } from '@/lib/colonialMegastructures';
+import { fleetCount, freshFleet } from '@/lib/colonialFleet';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
@@ -18,19 +22,13 @@ import {
   GALAXY,
   GALAXY_SIZE,
   TECH,
+  SPECIAL_POINTS,
   BADGES,
-  GALAXY_SAVE_KEY,
-  SHIFT_MS,
-  applyEmpire,
-  advanceDueEmpire,
-  freshEmpire,
-  restoreEmpire,
   empireLevel,
   empireProduction,
   sectorError,
   sectorCost,
   baseInfluence,
-  type Empire,
   type EmpireAccount,
   type EmpireCommand,
   type GalaxyWorld,
@@ -44,11 +42,13 @@ const ColonyScene = dynamic(() => import('./ColonyScene'), {
   ssr: false,
   loading: () => <p>Загрузка 3D-орбиты…</p>,
 });
-type View = 'galaxy' | 'colony' | 'research' | 'achievements' | 'ranking' | 'guide';
+type View = 'galaxy' | 'colony' | 'research' | 'achievements' | 'ranking' | 'guide' | 'dyson' | 'navy';
 const tabs: [View, string, string][] = [
   ['galaxy', 'Галактика', '✧'],
   ['colony', 'Колония', '◉'],
   ['research', 'Технологии', '⌬'],
+  ['dyson', 'Сфера Дайсона', '☼'],
+  ['navy', 'Флот', '⋀'],
   ['achievements', 'Достижения', '◇'],
   ['ranking', 'Влияние', '♜'],
   ['guide', 'Справочник', '?'],
@@ -76,9 +76,12 @@ export default function GalaxyGame() {
   const [user, setUser] = useState<string | null | undefined>(undefined);
   const [account, setAccount] = useState<EmpireAccount | null>(null);
   const [world, setWorld] = useState<GalaxyWorld>(neutralWorld);
-  const [training, setTraining] = useState<Empire>(freshEmpire);
-  const [localWorld, setLocalWorld] = useState<GalaxyWorld>(neutralWorld);
   const [localReady, setLocalReady] = useState(false);
+  const [worldId, setWorldId] = useState(1);
+  const worldRef = useRef(1);
+  const [worlds, setWorlds] = useState<
+    { id: number; players: number; occupied: number; cycle: number; joined: boolean }[]
+  >([]);
   const [view, setView] = useState<View>('galaxy');
   const [selected, setSelected] = useState(0);
   const [site, setSite] = useState(0);
@@ -103,6 +106,7 @@ export default function GalaxyGame() {
       window.removeEventListener('keydown', close);
     };
   }, [expanded]);
+  const [pendingExpansion, setPendingExpansion] = useState<boolean | null>(null);
   const [pendingVisibility, setPendingVisibility] = useState<boolean | null>(null);
   const identity = useRef<string | null | undefined>(undefined),
     epoch = useRef(0),
@@ -114,70 +118,8 @@ export default function GalaxyGame() {
     return () => clearInterval(t);
   }, []);
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(GALAXY_SAVE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        const p = restoreEmpire(parsed.profile);
-        if (p)
-          setTraining({
-            ...p,
-            lastAdvanceAt: parsed.autoShifts === true && p.lastAdvanceAt > 0 ? p.lastAdvanceAt : Date.now(),
-          });
-        else setNotice('Старый симулятор очищен: новая галактическая эра.');
-        if (
-          p &&
-          Array.isArray(parsed.sectors) &&
-          [61, GALAXY_SIZE].includes(parsed.sectors.length) &&
-          parsed.sectors.every(
-            (
-              s: { id: number; relation: string; garrison: number; version: number; shieldUntil: number },
-              i: number,
-            ) =>
-              s.id === i &&
-              ['own', 'neutral'].includes(s.relation) &&
-              Number.isInteger(s.garrison) &&
-              s.garrison >= 0 &&
-              s.garrison <= 5 &&
-              Number.isSafeInteger(s.version) &&
-              s.version > 0 &&
-              Number.isSafeInteger(s.shieldUntil) &&
-              s.shieldUntil >= 0,
-          )
-        )
-          setLocalWorld((w) => ({
-            ...w,
-            sectors: w.sectors.map((neutral) => {
-              const s: GalaxyWorld['sectors'][number] = parsed.sectors[neutral.id] ?? neutral;
-              return {
-                ...s,
-                name: s.relation === 'own' ? 'Ваше владение' : 'Свободная система',
-                color: s.relation === 'own' ? 0 : 6,
-              };
-            }),
-          }));
-      }
-    } catch {
-      setNotice('Локальное хранилище недоступно или повреждено.');
-    }
-    setTraining((p) => (p.lastAdvanceAt ? p : { ...p, lastAdvanceAt: Date.now() }));
     setLocalReady(true);
   }, []);
-  useEffect(() => {
-    if (!localReady || user) return;
-    try {
-      localStorage.setItem(
-        GALAXY_SAVE_KEY,
-        JSON.stringify({
-          autoShifts: true,
-          profile: training,
-          sectors: localWorld.sectors,
-        }),
-      );
-    } catch {
-      setNotice('Симулятор работает без сохранения: хранилище недоступно.');
-    }
-  }, [training, localWorld, localReady, user]);
   useEffect(() => {
     let alive = true,
       events = 0;
@@ -192,7 +134,9 @@ export default function GalaxyGame() {
       setUser(id);
       setAccount(null);
       setPendingVisibility(null);
+      setPendingExpansion(null);
       setWorld(neutralWorld());
+      setWorlds([]);
       setBusy(false);
       setOffset(0);
       setError('');
@@ -220,19 +164,20 @@ export default function GalaxyGame() {
     };
   }, []);
   async function refresh() {
-    if (!identity.current || locked.current || refreshing.current) return;
+    if (identity.current === undefined || locked.current || refreshing.current) return;
     refreshing.current = true;
     const gen = epoch.current,
       read = ++ticket.current;
     setBusy(true);
     setError('');
     try {
-      const r = await authFetch('/api/colonial-galaxy', { cache: 'no-store' });
+      const r = await authFetch(`/api/colonial-galaxy?world=${worldRef.current}`, { cache: 'no-store' });
       const d = await r.json();
       if (gen !== epoch.current || read !== ticket.current) return;
       if (!r.ok) throw Error(d.error || 'Нет связи с галактикой.');
       setAccount(d.account);
       setWorld(d.world);
+      setWorlds(d.worlds ?? []);
       setOffset(d.world.serverTime - Date.now());
     } catch (e) {
       if (gen === epoch.current && read === ticket.current)
@@ -243,14 +188,14 @@ export default function GalaxyGame() {
     }
   }
   useEffect(() => {
-    if (user) void refresh();
-  }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (user !== undefined) void refresh();
+  }, [user, worldId]); // eslint-disable-line react-hooks/exhaustive-deps
   const online = !!user;
-  const profile = online ? account?.profile : training;
-  const map = online ? world : localWorld;
+  const profile = account?.profile;
+  const map = world;
   const game = profile?.colony;
   const serverNow = now + offset;
-  const owner = online ? user! : 'training';
+  const owner = user ?? 'spectator';
   const sectors: SectorState[] = map.sectors.map((s) => ({
     id: s.id,
     owner: s.relation === 'own' ? owner : s.relation === 'rival' ? `rival-${s.id}` : null,
@@ -260,7 +205,7 @@ export default function GalaxyGame() {
     version: s.version,
   }));
   useEffect(() => {
-    if (!online || !localReady) return;
+    if (user === undefined || !localReady) return;
     const update = () => {
       if (document.visibilityState === 'visible') void refresh();
     };
@@ -271,60 +216,59 @@ export default function GalaxyGame() {
       document.removeEventListener('visibilitychange', update);
     };
   }, [user, localReady]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (user !== null || !localReady || !training.lastAdvanceAt) return;
-    // At most one bounded batch per heartbeat; a long offline save never loops
-    // synchronously through an unbounded backlog of effects.
-    const result = advanceDueEmpire(training, training.lastAdvanceAt + SHIFT_MS, now, {
-      user: 'training',
-      sectors,
-    });
-    if (result.shifts) {
-      setTraining(result.profile);
-      setNotice(`Автоматически завершено смен: ${result.shifts}.`);
+  function chooseWorld(id: number) {
+    worldRef.current = id;
+    epoch.current++;
+    ticket.current++;
+    locked.current = false;
+    refreshing.current = false;
+    setWorldId(id);
+    setAccount(null);
+    setWorld(neutralWorld());
+    setNotice('');
+    setError('');
+    setBusy(false);
+    setThree(false);
+    setSelected(0);
+    setOffset(0);
+    setPendingVisibility(null);
+    setPendingExpansion(null);
+  }
+  async function joinWorld(requested: number) {
+    if (!user || busy || locked.current) return;
+    locked.current = true;
+    setBusy(true);
+    const gen = epoch.current;
+    try {
+      const response = await authFetch('/api/colonial-galaxy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ op: 'join', worldId: requested }),
+      });
+      const data = await response.json();
+      if (gen !== epoch.current) return;
+      if (!response.ok) throw Error(data.error ?? 'Не удалось вступить.');
+      if (data.worldId !== worldRef.current) chooseWorld(data.worldId);
+      else {
+        locked.current = false;
+        refreshing.current = false;
+        await refresh();
+      }
+    } catch (e) {
+      if (gen === epoch.current) setError(e instanceof Error ? e.message : 'Ошибка вступления.');
+    } finally {
+      if (gen === epoch.current) {
+        locked.current = false;
+        setBusy(false);
+      }
     }
-  }, [now, user, localReady, localWorld]); // eslint-disable-line react-hooks/exhaustive-deps
+  }
   async function send(command: EmpireCommand) {
     if (!profile || busy || locked.current || identity.current === undefined || !localReady) return;
-    const dueAt = online ? account?.nextShiftAt : training.lastAdvanceAt + SHIFT_MS;
+    const dueAt = account?.nextShiftAt;
     if (dueAt && dueAt <= (online ? serverNow : now)) {
       setPendingVisibility(null);
-      return;
-    }
-    if (!online) {
-      try {
-        const result = applyEmpire(profile, command, {
-          user: owner,
-          sectors,
-          now: Math.max(now, profile.expeditionReadyAt),
-          training: true,
-        });
-        setTraining(result.profile);
-        if (result.sector) {
-          const updated = result.sector;
-          setLocalWorld((w) => ({
-            ...w,
-            sectors: w.sectors.map((s) =>
-              s.id === updated.id
-                ? {
-                    ...s,
-                    relation: 'own',
-                    name: 'Ваше владение',
-                    color: 0,
-                    garrison: updated.garrison,
-                    development: updated.development,
-                    shieldUntil: updated.shieldUntil,
-                    version: updated.version,
-                  }
-                : s,
-            ),
-          }));
-        }
-        setNotice(result.message);
-        setError('');
-      } catch (e) {
-        setError(e instanceof Error ? e.message : 'Ошибка приказа.');
-      }
+      setPendingExpansion(null);
       return;
     }
     if (!account) return;
@@ -339,7 +283,12 @@ export default function GalaxyGame() {
       const r = await authFetch('/api/colonial-galaxy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ version: account.version, worldVersion: world.revision, ...command }),
+        body: JSON.stringify({
+          worldId: worldRef.current,
+          version: account.version,
+          worldVersion: world.revision,
+          ...command,
+        }),
       });
       const d = await r.json();
       if (epoch.current !== gen) return;
@@ -363,6 +312,7 @@ export default function GalaxyGame() {
         locked.current = false;
         setBusy(false);
         setPendingVisibility(null);
+        setPendingExpansion(null);
         if (reload) void refresh();
       }
     }
@@ -375,7 +325,7 @@ export default function GalaxyGame() {
   const target = map.sectors.find((s) => s.id === selected)!;
   const meta = GALAXY[selected];
   const economy = profile ? empireProduction(profile, owned) : null;
-  const nextShiftAt = online ? account?.nextShiftAt : training.lastAdvanceAt + SHIFT_MS;
+  const nextShiftAt = account?.nextShiftAt;
   const clockPending = !!nextShiftAt && nextShiftAt <= serverNow;
   const shiftSeconds = nextShiftAt ? Math.max(0, Math.ceil((nextShiftAt - serverNow) / 1000)) : 0;
   const shiftCountdown = `${Math.floor(shiftSeconds / 60)
@@ -388,7 +338,7 @@ export default function GalaxyGame() {
     action: Exclude<Action, { type: 'commission' } | { type: 'convoy'; cargo: 'alloy' | 'supplies' }>,
     primary = false,
   ) => {
-    const reason = game ? actionError(game, action) : 'Войдите или откройте симулятор.';
+    const reason = game ? actionError(game, action) : 'Войдите и вступите в мир.';
     return (
       <button
         type="button"
@@ -480,20 +430,54 @@ export default function GalaxyGame() {
         <button
           type="button"
           className={styles.refresh}
-          disabled={busy || !online}
+          disabled={busy}
           onClick={() => void refresh()}
           aria-label="Обновить галактику"
         >
           ↻
         </button>
       </header>
+      <div className={styles.worldToolbar}>
+        <label>
+          Зеркало мира{' '}
+          <select
+            aria-label="Зеркало мира"
+            value={worldId}
+            onChange={(e) => chooseWorld(Number(e.target.value))}
+          >
+            {!worlds.length && <option value={worldId}>Мир {worldId}</option>}
+            {worlds.map((w) => (
+              <option key={w.id} value={w.id}>
+                Мир {w.id} · {w.players}/15 пилотов{w.joined ? ' · ваше участие' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <span>
+          {GALAXY_SIZE} систем · занято {map.sectors.filter((s) => s.relation !== 'neutral').length} · рекорд
+          смен: {worlds.find((w) => w.id === worldId)?.cycle ?? 0}
+        </span>
+        {user && !account && (
+          <button type="button" disabled={busy} onClick={() => void joinWorld(worldId)}>
+            Вступить в этот мир
+          </button>
+        )}
+        {user && (
+          <button type="button" disabled={busy} onClick={() => void joinWorld(0)}>
+            Найти свободный мир
+          </button>
+        )}
+        {!user && <Link href="/login">Войти для участия</Link>}
+      </div>
       <div className={styles.statusLine}>
         <span className={online ? styles.connected : styles.training}>
           {user === undefined
             ? 'ПРОВЕРКА СЕССИИ'
-            : online
+            : online && account
               ? 'ОБЩИЙ МИР · КОМАНДИР В СЕТИ'
-              : 'ЛОКАЛЬНЫЙ СИМУЛЯТОР · БЕЗ ОБЩЕГО РЕЙТИНГА'}
+              : online
+                ? 'НАБЛЮДАТЕЛЬ · ВСТУПИТЕ ДЛЯ УЧАСТИЯ'
+                : 'НАБЛЮДАТЕЛЬ · УЧАСТИЕ ТОЛЬКО ПОСЛЕ ВХОДА'}
         </span>
         <span>Автосмена каждые 10 минут · в том числе вне игры</span>
         {!online && <Link href="/login">Войти в общий мир ↗</Link>}
@@ -518,7 +502,7 @@ export default function GalaxyGame() {
           {error && (
             <div className={styles.error} role="alert">
               {error}
-              <button type="button" disabled={busy || !online} onClick={() => void refresh()}>
+              <button type="button" disabled={busy} onClick={() => void refresh()}>
                 Обновить
               </button>
             </div>
@@ -528,7 +512,7 @@ export default function GalaxyGame() {
               {notice}
             </div>
           )}
-          {online && !account ? (
+          {!worlds.length ? (
             <div className={styles.empty}>
               <h1>Галактический штаб</h1>
               <p>
@@ -544,6 +528,20 @@ export default function GalaxyGame() {
             <>
               {view === 'galaxy' && (
                 <GalaxyMap sectors={map.sectors} selected={selected} onSelect={setSelected} />
+              )}
+              {!profile && view !== 'galaxy' && (
+                <section className={styles.page}>
+                  <h1>{view === 'ranking' ? 'Прогресс мира' : 'Режим наблюдения'}</h1>
+                  <p>
+                    Можно смотреть карту и развитие всех миров. Для собственной колонии войдите в аккаунт и
+                    вступите в выбранный мир. Прогресс каждого мира независим.
+                  </p>
+                  {map.leaderboard.map((r) => (
+                    <p key={r.rank}>
+                      {r.rank}. {r.name} · влияние {r.score} · систем {r.territories}
+                    </p>
+                  ))}
+                </section>
               )}
               {view === 'colony' && game && (
                 <section className={styles.colony}>
@@ -561,7 +559,15 @@ export default function GalaxyGame() {
                   <div className={styles.colonyGrid}>
                     {SITES.map((s, i) => (
                       <button type="button" key={i} aria-pressed={site === i} onClick={() => setSite(i)}>
-                        <span>{game.sites[i] ? '⬡' : '＋'}</span>
+                        <span>
+                          {game.sites[i] || game.construction.find((q) => q.site === i)?.building ? (
+                            <BuildingIcon
+                              kind={game.sites[i] ?? game.construction.find((q) => q.site === i)!.building}
+                            />
+                          ) : (
+                            '＋'
+                          )}
+                        </span>
                         <strong>{s.name}</strong>
                         <small>
                           {game.sites[i]
@@ -608,6 +614,12 @@ export default function GalaxyGame() {
                   </div>
                 </section>
               )}
+              {view === 'dyson' && profile && (
+                <DysonPanel profile={profile} busy={busy || clockPending} send={(c) => void send(c)} />
+              )}
+              {view === 'navy' && profile && (
+                <FleetPanel profile={profile} busy={busy || clockPending} send={(c) => void send(c)} />
+              )}
               {view === 'research' && profile && (
                 <section className={styles.page}>
                   <small>РАЗВИТИЕ ЦИВИЛИЗАЦИИ</small>
@@ -616,6 +628,21 @@ export default function GalaxyGame() {
                     Исследования открывают экономические преимущества и усиливают флот. Уровень командира:{' '}
                     {empireLevel(profile)} · {profile.xp} XP.
                   </p>
+                  {profile.tech.expansion > 0 && (
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={pendingExpansion ?? !profile.expansionPaused}
+                        disabled={busy || clockPending}
+                        onChange={(e) => {
+                          setPendingExpansion(e.target.checked);
+                          void send({ op: 'expansion', paused: !e.target.checked });
+                        }}
+                      />{' '}
+                      Автоэкспансия включена · ожидание {profile.expansionProgress ?? 0} / 6 смен. Стартовые и
+                      спорные системы исключены.
+                    </label>
+                  )}
                   <div className={styles.techTree}>
                     {(Object.keys(TECH) as Technology[]).map((k) => (
                       <article key={k}>
@@ -640,6 +667,8 @@ export default function GalaxyGame() {
                           disabled={
                             busy ||
                             clockPending ||
+                            (k === 'dyson' && !dysonReady(profile.colony)) ||
+                            (k === 'expansion' && !profile.expansionUnlocked && owned.length < 8) ||
                             profile.tech[k] >= TECH[k].max ||
                             profile.colony.stock.data < 20 * (profile.tech[k] + 1) ||
                             profile.colony.stock.credits < 80 * (profile.tech[k] + 1)
@@ -760,10 +789,10 @@ export default function GalaxyGame() {
                   <p>
                     Сначала стройте энергетику, шахту, металлургию и гидропонику. Руда превращается в сплавы,
                     сплавы — в компоненты, компоненты — в исследования. Объекты вводятся через 1–3 смены.
-                    Уровни 1–3 масштабируют выпуск, сырьё, обслуживание и энергию. При дефиците энергии
+                    Уровни 1–5 масштабируют выпуск, сырьё, обслуживание и энергию. При дефиците энергии
                     производство останавливается. Можно законсервировать или снести объект. Ремонтный док
-                    восстанавливает 5 / 10 / 15 п.п. целостности за смену на уровнях 1–3, расходуя энергию,
-                    сплавы и компоненты. Расходы дока продолжаются и при 100% целостности.
+                    восстанавливает 5 / 10 / 15 / 20 / 25 п.п. целостности за смену на уровнях 1–5, расходуя
+                    энергию, сплавы и компоненты. Расходы дока продолжаются и при 100% целостности.
                   </p>
                   <p>
                     Нет дедлайна, автоматической победы или сброса колонии после смены 36. Экономическая смена
@@ -774,10 +803,11 @@ export default function GalaxyGame() {
                   </p>
                   <h2>Территории и захват</h2>
                   <p>
-                    Общий мир: {GALAXY_SIZE} система, максимум 8 владений на игрока. Начинайте с внешнего края
-                    карты; далее доступны соседние системы или любой внешний вход. Форпост приносит свой
-                    ресурс (1–3 за смену), логистика добавляет снабжение. Потеря территории прекращает её
-                    будущий доход, домашняя колония не затрагивается.
+                    Общий мир: {GALAXY_SIZE} систем, до 15 пилотов. После 8 владений доступна автономная
+                    экспансия без лимита территорий. Начинайте со стартового маяка; далее доступны только
+                    системы по маршрутам от ваших владений. Между рукавами есть редкие переходы. Форпост
+                    приносит свой ресурс (1–3 за смену), логистика добавляет снабжение. Потеря территории
+                    прекращает её будущий доход, домашняя колония не затрагивается.
                   </p>
                   <p>
                     Флот отправляется раз в минуту. Новый или захваченный форпост защищён 10 минут. Для победы
@@ -790,8 +820,9 @@ export default function GalaxyGame() {
                     Карта обновляется каждые 15 секунд в открытой игре, при возвращении во вкладку и после
                     территориального приказа. При конфликте приказ не повторяется. Участие в рейтинге
                     добровольное; при выключенной публикации ваш владелец на чужой карте подписан «Закрытый
-                    позывной». Положение и сила форпостов видны участникам мира. Это асинхронная борьба за
-                    форпосты, не симулятор боя флотов и не полный аналог Stellaris.
+                    позывной». Положение и сила форпостов видны участникам мира. Боевой флот несёт реальные
+                    потери; командиры получают опыт. Защита кораблями действует на любой атакованный форпост
+                    выбранного мира.
                   </p>
                   <h2>Прокачка</h2>
                   <p>
@@ -819,6 +850,7 @@ export default function GalaxyGame() {
                 </div>
               ) : game.sites[site] ? (
                 <>
+                  <BuildingIcon kind={game.sites[site]!} />
                   <h3>{BUILDINGS[game.sites[site]!].name}</h3>
                   <p>{BUILDINGS[game.sites[site]!].description}</p>
                   {BUILDINGS[game.sites[site]!].repair && (
@@ -861,6 +893,7 @@ export default function GalaxyGame() {
                     .filter((b) => (b === 'relay') === (SITES[site].role === 'relay'))
                     .map((b) => (
                       <article key={b}>
+                        <BuildingIcon kind={b} />
                         <h3>{BUILDINGS[b].name}</h3>
                         <p>{BUILDINGS[b].description}</p>
                         <small>
@@ -918,7 +951,18 @@ export default function GalaxyGame() {
                   </dd>
                 </div>
               </dl>
-              {target.relation === 'neutral' ? (
+              {meta.gateway && (
+                <p>Стартовый маяк: первая колония для нового пилота. Автоматический захват запрещён.</p>
+              )}
+              {meta.special && (
+                <p className={styles.notice}>
+                  ◆ {SPECIAL_POINTS[meta.special].name}: {SPECIAL_POINTS[meta.special].description}, пока
+                  система ваша.
+                </p>
+              )}
+              {!profile ? (
+                <p>Наблюдение: для приказов вступите в мир.</p>
+              ) : target.relation === 'neutral' ? (
                 territory('claim')
               ) : target.relation === 'own' ? (
                 <>
@@ -927,37 +971,72 @@ export default function GalaxyGame() {
                 </>
               ) : (
                 <>
-                  <label className={styles.strength}>
-                    Сила атаки
-                    <select
-                      value={Math.min(strength, (profile?.tech.fleet ?? 0) + 1)}
-                      onChange={(e) => setStrength(Number(e.target.value))}
+                  {(!profile?.fleet || !fleetCount(profile.fleet)) && (
+                    <>
+                      <label className={styles.strength}>
+                        Сила атаки
+                        <select
+                          aria-label="Сила атаки"
+                          value={Math.min(strength, (profile?.tech.fleet ?? 0) + 1)}
+                          onChange={(e) => setStrength(Number(e.target.value))}
+                        >
+                          {Array.from({ length: 1 + (profile?.tech.fleet ?? 0) }, (_, i) => (
+                            <option key={i} value={i + 1}>
+                              {i + 1}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <p
+                        className={
+                          Math.min(strength, (profile?.tech.fleet ?? 0) + 1) > target.garrison
+                            ? styles.connected
+                            : styles.warning
+                        }
+                      >
+                        {Math.min(strength, (profile?.tech.fleet ?? 0) + 1) > target.garrison
+                          ? 'Прогноз: захват форпоста'
+                          : 'Прогноз: атака будет отражена'}
+                      </p>
+                    </>
+                  )}
+                  {profile?.fleet && fleetCount(profile.fleet) > 0 ? (
+                    <button
+                      disabled={
+                        busy ||
+                        clockPending ||
+                        !!sectorError(
+                          profile,
+                          { op: 'sector', mode: 'attack', sector: selected, strength: 1 },
+                          sectors,
+                          owner,
+                          serverNow,
+                        )
+                      }
+                      onClick={() => {
+                        if (window.confirm('Отправить весь боевой флот? Корабли могут быть уничтожены.'))
+                          void send({ op: 'battle', sector: selected });
+                      }}
                     >
-                      {Array.from({ length: 1 + (profile?.tech.fleet ?? 0) }, (_, i) => (
-                        <option key={i} value={i + 1}>
-                          {i + 1}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <p
-                    className={
-                      Math.min(strength, (profile?.tech.fleet ?? 0) + 1) > target.garrison
-                        ? styles.connected
-                        : styles.warning
-                    }
-                  >
-                    {Math.min(strength, (profile?.tech.fleet ?? 0) + 1) > target.garrison
-                      ? 'Прогноз: захват форпоста'
-                      : 'Прогноз: атака будет отражена'}
+                      Атаковать боевым флотом
+                    </button>
+                  ) : (
+                    territory('attack')
+                  )}
+                  <p>
+                    Корабли и командиры: раздел «Флот». Экспедиции без кораблей не пробивают флот защитника.
+                    Боевой вылет стоит 80 кредитов, 10 сплавов и 8 компонентов; действуют щит, готовность
+                    флота и лимит территорий.
                   </p>
-                  {territory('attack')}
                 </>
               )}
               <div className={styles.factionSummary}>
                 <h3>Баланс сил</h3>
                 <p>
-                  Ваши системы <strong>{owned.length} / 8</strong>
+                  Ваши системы{' '}
+                  <strong>
+                    {owned.length} / {profile?.tech.expansion ? '∞' : '8'}
+                  </strong>
                 </p>
                 <div className={styles.influenceBar}>
                   {map.sectors
@@ -982,8 +1061,8 @@ export default function GalaxyGame() {
         <button type="button" className={styles.homeCard} onClick={() => setView('colony')}>
           <span className={styles.miniPlanet} />
           <span>
-            <b>Колония «Пионер»</b>
-            <small>Домашняя система · не захватывается</small>
+            <b>{profile ? 'Колония «Пионер»' : 'Обзор мира'}</b>
+            <small>{profile ? 'Домашняя система · не захватывается' : 'Карта и прогресс пилотов'}</small>
             {economy && (
               <small>
                 За смену: {signedAmount(economy.net.credits)} кр. · {signedAmount(economy.net.supplies)} снаб.
@@ -1021,11 +1100,7 @@ export default function GalaxyGame() {
               {nextShiftAt && shiftSeconds > 0
                 ? `Автосмена через ${shiftCountdown}`
                 : 'Расчёт автоматической смены…'}
-              <small>
-                {online
-                  ? 'Доходы и расходы каждые 10 минут, даже вне игры'
-                  : 'Локальный симулятор: пропущенные смены рассчитываются при открытии'}
-              </small>
+              <small>{online ? 'Доходы и расходы каждые 10 минут, даже вне игры' : 'Наблюдение'}</small>
             </p>
           )}
           {profile &&
@@ -1050,21 +1125,22 @@ export default function GalaxyGame() {
             {e.text}
           </p>
         ))}
-        {online &&
-          map.events.map((e, i) => (
-            <p key={`world${i}`}>
-              <span>{new Date(e.at).toLocaleTimeString('ru-RU')}</span>
-              {GALAXY[e.sector]?.name}:{' '}
-              {e.kind === 'develop'
+        {map.events.map((e, i) => (
+          <p key={`world${i}`}>
+            <span>{new Date(e.at).toLocaleTimeString('ru-RU')}</span>
+            {GALAXY[e.sector]?.name}:{' '}
+            {e.kind === 'auto'
+              ? 'автоматическая экспансия'
+              : e.kind === 'develop'
                 ? 'развитие инфраструктуры'
                 : e.kind === 'claim'
                   ? 'основание форпоста'
                   : e.kind === 'fortify'
                     ? 'усиление гарнизона'
                     : 'боевой контакт'}
-              .
-            </p>
-          ))}
+            .
+          </p>
+        ))}
       </details>
     </main>
   );

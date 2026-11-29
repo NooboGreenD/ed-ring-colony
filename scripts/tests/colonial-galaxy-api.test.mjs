@@ -28,6 +28,8 @@ await db.query('SELECT colonial_game_commit($1,0,$2)', [
 await db.exec(readFileSync('supabase/migrations/20261203090000_colonial_galaxy.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261204090000_colonial_galaxy_expansion.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261205090000_colonial_galaxy_auto_shifts.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261206090000_colonial_galaxy_worlds.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261207090000_colonial_fleet_battles.sql', 'utf8'));
 const state = { db, userId: alice, log: [] };
 globalThis.cgService = pgliteClient(state);
 globalThis.cgUser = alice;
@@ -60,23 +62,35 @@ const req = (payload, headers = {}) =>
         }
       : undefined,
   );
-const read = () => api.GET(req());
+// Explicit test-fixture enrollment; production GET never enrolls.
+const read = async () => {
+  if (globalThis.cgUser) {
+    const found = await db.query('SELECT 1 FROM colonial_world_profiles WHERE world_id=1 AND user_id=$1', [
+      globalThis.cgUser,
+    ]);
+    if (!found.rows.length) await seed(globalThis.cgUser);
+  }
+  return api.GET(req());
+};
 const post = (account, world, command) =>
-  api.POST(req({ version: account.version, worldVersion: world.revision, ...command }));
+  api.POST(req({ worldId: 1, version: account.version, worldVersion: world.revision, ...command }));
 const claim = { op: 'sector', mode: 'claim', sector: 0, strength: 1 };
 async function reset() {
   await db.exec(
-    `TRUNCATE colonial_game_profiles;UPDATE colonial_galaxy_sectors SET owner=NULL,garrison=0,development=1,shield_until='epoch',version=1;UPDATE colonial_galaxy_meta SET revision=1;TRUNCATE colonial_galaxy_events;`,
+    `TRUNCATE colonial_world_profiles CASCADE;INSERT INTO colonial_world_sectors(world_id,id) SELECT 1,generate_series(0,2610);UPDATE colonial_world_sectors SET owner=NULL,garrison=0,development=1,shield_until='epoch',version=1;UPDATE colonial_worlds SET revision=1;TRUNCATE colonial_world_events;`,
   );
   globalThis.cgUser = alice;
   globalThis.cgRate = true;
 }
 async function seed(user, profile = freshEmpire()) {
-  await db.query('SELECT colonial_game_commit($1,0,$2)', [user, JSON.stringify(profile)]);
+  await db.query('INSERT INTO colonial_world_profiles(world_id,user_id,version,document) VALUES(1,$1,1,$2)', [
+    user,
+    JSON.stringify(profile),
+  ]);
 }
 
 test('v3 migration clears old mission/score without deleting account XP or publication preference', async () => {
-  const row = (await db.query('SELECT document,version FROM colonial_game_profiles')).rows[0];
+  const row = (await db.query('SELECT document,version FROM colonial_world_profiles')).rows[0];
   assert.equal(row.document.rules, 3);
   assert.equal(row.document.xp, 800);
   assert.equal(row.document.bestScore, 0);
@@ -87,13 +101,13 @@ test('v3 migration clears old mission/score without deleting account XP or publi
   assert.equal(result.status, 200, JSON.stringify(result.body));
   assert.equal(result.body.account.profile.xp, 800);
   assert.equal(result.body.account.profile.colony.endless, true);
-  assert.equal(result.body.world.sectors.length, 631);
+  assert.equal(result.body.world.sectors.length, 2611);
 });
 test('API requires real auth and preserves private no-store semantics; no database fallback', async () => {
   await reset();
   globalThis.cgUser = null;
-  assert.equal((await read()).status, 401);
-  assert.equal((await api.POST(req({ version: 0, worldVersion: 1, ...claim }))).status, 401);
+  assert.equal((await read()).status, 200);
+  assert.equal((await api.POST(req({ worldId: 1, version: 0, worldVersion: 1, ...claim }))).status, 401);
   assert.match((await read()).headers['Cache-Control'], /private, no-store/);
 });
 test('neutral claims atomically persist cost, shield, ownership and world revision', async () => {
@@ -123,8 +137,8 @@ test('two different players racing for one neutral system produce one winner and
   const second = post(beforeBob.account, beforeBob.world, claim);
   const responses = await Promise.all([first, second]);
   assert.deepEqual(responses.map((r) => r.status).sort(), [200, 409]);
-  assert.equal((await db.query('SELECT count(*)::int n FROM colonial_game_profiles')).rows[0].n, 2);
-  const rows = (await db.query('SELECT owner FROM colonial_galaxy_sectors WHERE id=0')).rows;
+  assert.equal((await db.query('SELECT count(*)::int n FROM colonial_world_profiles')).rows[0].n, 2);
+  const rows = (await db.query('SELECT owner FROM colonial_world_sectors WHERE id=0')).rows;
   assert.ok([alice, bob].includes(rows[0].owner));
 });
 test('concurrent same-account purchases commit only once; malformed/forged intent fails before writes', async () => {
@@ -142,10 +156,13 @@ test('concurrent same-account purchases commit only once; malformed/forged inten
     { xp: 99999 },
     { score: 9999 },
     { state: { credits: 9999 } },
-    { sector: 631 },
+    { sector: 2611 },
     { strength: 7 },
   ])
-    assert.equal((await api.POST(req({ version: 0, worldVersion: 1, ...claim, ...patch }))).status, 400);
+    assert.equal(
+      (await api.POST(req({ worldId: 1, version: 0, worldVersion: 1, ...claim, ...patch }))).status,
+      400,
+    );
 });
 test('PvP captures foreign territory without modifying the defender home, and current ranking drops', async () => {
   await reset();
@@ -159,7 +176,8 @@ test('PvP captures foreign territory without modifying the defender home, and cu
   b.visible = true;
   await seed(alice, a);
   await seed(bob, b);
-  await db.query('UPDATE colonial_galaxy_sectors SET owner=$1,garrison=2 WHERE id=0', [bob]);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE id=4', [alice]);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=2 WHERE id=0', [bob]);
   const initial = (await read()).body;
   assert.equal(initial.world.sectors[0].relation, 'rival');
   assert.equal(initial.world.sectors[0].name, 'Bob');
@@ -171,7 +189,7 @@ test('PvP captures foreign territory without modifying the defender home, and cu
   assert.equal(current.world.sectors[0].garrison, 2);
   assert.equal(current.world.leaderboard.find((r) => r.name === 'Bob').score, 0);
   assert.ok(current.world.leaderboard.find((r) => r.isYou).score > 140);
-  const privateBob = (await db.query('SELECT document FROM colonial_game_profiles WHERE user_id=$1', [bob]))
+  const privateBob = (await db.query('SELECT document FROM colonial_world_profiles WHERE user_id=$1', [bob]))
     .rows[0].document;
   assert.deepEqual(privateBob, b);
   assert.ok(!JSON.stringify(current.world).includes(alice));
@@ -180,8 +198,9 @@ test('PvP captures foreign territory without modifying the defender home, and cu
 });
 test('shield/cooldowns and economic pacing are server-enforced even for direct HTTP callers', async () => {
   await reset();
+  await seed(bob);
   await db.query(
-    `UPDATE colonial_galaxy_sectors SET owner=$1,garrison=1,shield_until=now()+interval '1 hour' WHERE id=0`,
+    `UPDATE colonial_world_sectors SET owner=$1,garrison=1,shield_until=now()+interval '1 hour' WHERE id=0`,
     [bob],
   );
   const initial = (await read()).body;
@@ -195,7 +214,7 @@ test('shield/cooldowns and economic pacing are server-enforced even for direct H
 test('privacy opt-out hides names/ranking but retains honest anonymous territory ownership', async () => {
   await reset();
   await seed(bob);
-  await db.query('UPDATE colonial_galaxy_sectors SET owner=$1,garrison=1 WHERE id=0', [bob]);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE id=0', [bob]);
   const data = (await read()).body;
   assert.equal(data.world.sectors[0].name, 'Закрытый позывной');
   assert.equal(data.world.sectors[0].relation, 'rival');
@@ -208,26 +227,26 @@ test('RPC failures roll back profile cost AND sector ownership together', async 
   const changed = freshEmpire();
   changed.colony.stock.credits = 1;
   await assert.rejects(
-    db.query('SELECT colonial_galaxy_commit($1,1,1,$2,$3,$4)', [
+    db.query('SELECT colonial_world_commit(1,$1,1,1,$2,$3,$4)', [
       alice,
       JSON.stringify(changed),
       JSON.stringify({ id: 0, owner: alice, garrison: 1, shieldUntil: 0, version: 99 }),
       'claim',
     ]),
   );
-  assert.equal((await db.query('SELECT version,document FROM colonial_game_profiles')).rows[0].version, 1);
-  assert.equal((await db.query('SELECT owner FROM colonial_galaxy_sectors WHERE id=0')).rows[0].owner, null);
+  assert.equal((await db.query('SELECT version,document FROM colonial_world_profiles')).rows[0].version, 1);
+  assert.equal((await db.query('SELECT owner FROM colonial_world_sectors WHERE id=0')).rows[0].owner, null);
 });
 test('browser SQL roles cannot read world owner IDs, modify sectors, commit or read private rank functions', async () => {
   await reset();
   for (const role of ['anon', 'authenticated']) {
     await db.exec(`SET ROLE ${role}`);
     for (const q of [
-      'SELECT * FROM colonial_galaxy_sectors',
-      'SELECT colonial_galaxy_snapshot()',
-      `SELECT colonial_galaxy_ranking('${alice}')`,
-      `UPDATE colonial_galaxy_meta SET revision=99`,
-      `SELECT colonial_galaxy_commit('${alice}',0,1,'{}',NULL,NULL)`,
+      'SELECT * FROM colonial_world_sectors',
+      'SELECT colonial_world_snapshot(1)',
+      `SELECT colonial_world_ranking(1,'${alice}')`,
+      `UPDATE colonial_worlds SET revision=99`,
+      `SELECT colonial_world_commit(1,'${alice}',0,1,'{}',NULL,NULL)`,
     ])
       await assert.rejects(db.query(q), /permission denied/);
     await db.exec('RESET ROLE');
@@ -236,15 +255,24 @@ test('browser SQL roles cannot read world owner IDs, modify sectors, commit or r
 test('Origin/content-type/size/rate limits reject invalid requests; missing migration returns 503', async () => {
   await reset();
   assert.equal(
-    (await api.POST(req({ version: 0, worldVersion: 1, ...claim }, { origin: 'https://evil.test' }))).status,
+    (
+      await api.POST(
+        req({ worldId: 1, version: 0, worldVersion: 1, ...claim }, { origin: 'https://evil.test' }),
+      )
+    ).status,
     403,
   );
   assert.equal(
-    (await api.POST(req({ version: 0, worldVersion: 1, ...claim }, { 'content-type': 'text/plain' }))).status,
+    (
+      await api.POST(
+        req({ worldId: 1, version: 0, worldVersion: 1, ...claim }, { 'content-type': 'text/plain' }),
+      )
+    ).status,
     415,
   );
   assert.equal(
-    (await api.POST(req({ version: 0, worldVersion: 1, ...claim, padding: 'x'.repeat(9000) }))).status,
+    (await api.POST(req({ worldId: 1, version: 0, worldVersion: 1, ...claim, padding: 'x'.repeat(9000) })))
+      .status,
     400,
   );
   globalThis.cgRate = false;
@@ -268,7 +296,7 @@ test('territory infrastructure updates atomically and raises CURRENT influence w
   const p = freshEmpire();
   p.visible = true;
   await seed(alice, p);
-  await db.query('UPDATE colonial_galaxy_sectors SET owner=$1,garrison=1 WHERE id=0', [alice]);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE id=0', [alice]);
   const before = (await read()).body;
   assert.equal(before.world.leaderboard[0].score, 120);
   const result = await post(before.account, before.world, { ...claim, mode: 'develop' });
@@ -282,19 +310,20 @@ test('territory infrastructure updates atomically and raises CURRENT influence w
 });
 test('production service role can snapshot, commit a territory operation and calculate rankings', async () => {
   await reset();
+  await seed(alice);
   await db.exec('GRANT SELECT ON public_profiles TO service_role;SET ROLE service_role');
   try {
-    const snap = (await db.query('SELECT colonial_galaxy_snapshot() AS s')).rows[0].s;
-    assert.equal(snap.sectors.length, 631);
+    const snap = (await db.query('SELECT colonial_world_snapshot(1) AS s')).rows[0].s;
+    assert.equal(snap.sectors.length, 2611);
     const sector = { id: 0, owner: alice, garrison: 1, development: 1, shieldUntil: 0, version: 2 };
-    const result = await db.query('SELECT colonial_galaxy_commit($1,0,1,$2,$3,$4) AS v', [
+    const result = await db.query('SELECT colonial_world_commit(1,$1,1,1,$2,$3,$4) AS v', [
       alice,
       JSON.stringify(freshEmpire()),
       JSON.stringify(sector),
       'claim',
     ]);
-    assert.equal(result.rows[0].v, 1);
-    await db.query('SELECT * FROM colonial_galaxy_ranking($1)', [alice]);
+    assert.equal(result.rows[0].v, 2);
+    await db.query('SELECT * FROM colonial_world_ranking(1,$1)', [alice]);
   } finally {
     await db.exec('RESET ROLE');
   }
@@ -302,20 +331,21 @@ test('production service role can snapshot, commit a territory operation and cal
 test('deleting an account removes its private profile and returns occupied systems to neutral', async () => {
   await reset();
   await seed(bob);
-  await db.query('UPDATE colonial_galaxy_sectors SET owner=$1,garrison=3 WHERE id=0', [bob]);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=3 WHERE id=0', [bob]);
   await db.query('DELETE FROM auth.users WHERE id=$1', [bob]);
   assert.equal(
-    (await db.query('SELECT count(*)::int n FROM colonial_game_profiles WHERE user_id=$1', [bob])).rows[0].n,
+    (await db.query('SELECT count(*)::int n FROM colonial_world_profiles WHERE user_id=$1', [bob])).rows[0].n,
     0,
   );
+  await db.query('INSERT INTO auth.users VALUES($1)', [bob]);
   const state = (await read()).body.world.sectors[0];
   assert.equal(state.relation, 'neutral');
   assert.equal(state.garrison, 0);
 });
 
-test('expanded-world owner lookups are bounded batches and preserve publication privacy across batches', async () => {
+test('world owner lookups preserve publication privacy within the 15-player capacity', async () => {
   await reset();
-  const ids = Array.from({ length: 90 }, (_, i) => `cccccccc-1111-4111-8111-${String(i).padStart(12, '0')}`);
+  const ids = Array.from({ length: 15 }, (_, i) => `cccccccc-1111-4111-8111-${String(i).padStart(12, '0')}`);
   for (const [i, id] of ids.entries()) {
     await db.query('INSERT INTO auth.users VALUES($1)', [id]);
     await db.query('INSERT INTO public_profiles(id,cmdr_name,email) VALUES($1,$2,$3)', [
@@ -324,7 +354,7 @@ test('expanded-world owner lookups are bounded batches and preserve publication 
       `private-${i}@test`,
     ]);
     await seed(id, freshEmpire(0, i % 2 === 0));
-    await db.query('UPDATE colonial_galaxy_sectors SET owner=$1,garrison=1 WHERE id=$2', [id, i]);
+    await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE id=$2', [id, i]);
   }
   const batches = [];
   const original = globalThis.cgService;
@@ -334,7 +364,7 @@ test('expanded-world owner lookups are bounded batches and preserve publication 
       const query = original.from(table);
       const originalIn = query.in;
       query.in = function (col, values) {
-        if (table === 'colonial_game_profiles' || table === 'public_profiles') {
+        if (table === 'colonial_world_profiles' || table === 'public_profiles') {
           batches.push({ table, n: values.length });
           assert.ok(values.length <= 80);
         }
@@ -346,9 +376,9 @@ test('expanded-world owner lookups are bounded batches and preserve publication 
   try {
     const result = await read();
     assert.equal(result.status, 200, JSON.stringify(result.body));
-    assert.equal(result.body.world.sectors[88].name, 'Pilot 88');
-    assert.equal(result.body.world.sectors[89].name, 'Закрытый позывной');
-    assert.ok(batches.filter((b) => b.table === 'colonial_game_profiles').length >= 2);
+    assert.equal(result.body.world.sectors[14].name, 'Pilot 14');
+    assert.equal(result.body.world.sectors[13].name, 'Закрытый позывной');
+    assert.ok(batches.filter((b) => b.table === 'colonial_world_profiles').length >= 1);
     const text = JSON.stringify(result.body);
     assert.ok(!ids.some((id) => text.includes(id)));
     assert.ok(!text.includes('private-'));
@@ -363,7 +393,7 @@ test('expanded-world owner lookups are bounded batches and preserve publication 
 test('reading settles offline shifts before showing a profile; stale orders cannot spend from pre-shift state', async () => {
   await reset();
   const initial = (await read()).body;
-  await db.query('UPDATE colonial_game_profiles SET next_shift_at=$2 WHERE user_id=$1', [
+  await db.query('UPDATE colonial_world_profiles SET next_shift_at=$2 WHERE user_id=$1', [
     alice,
     new Date(Date.now() - 600001).toISOString(),
   ]);
@@ -420,4 +450,164 @@ test('authenticated dock build is priced and persisted by the server, without ac
     400,
   );
   assert.equal((await read()).body.account.version, restored.account.version);
+});
+
+test('public and authenticated spectator reads do not create memberships, reserve slots or settle someone else', async () => {
+  await reset();
+  await seed(bob);
+  await db.query('UPDATE colonial_world_profiles SET next_shift_at=$1', [
+    new Date(Date.now() - 600001).toISOString(),
+  ]);
+  const before = (await db.query('SELECT * FROM colonial_world_profiles')).rows;
+  for (const user of [null, alice]) {
+    globalThis.cgUser = user;
+    const result = await api.GET(req());
+    assert.equal(result.status, 200);
+    assert.equal(result.body.account, null);
+    assert.equal(result.body.worlds[0].players, 1);
+    assert.equal(result.body.worlds[0].joined, false);
+    assert.ok(!JSON.stringify(result.body).includes(bob));
+    assert.ok(!JSON.stringify(result.body).includes('stock'));
+  }
+  assert.deepEqual((await db.query('SELECT * FROM colonial_world_profiles')).rows, before);
+  assert.equal((await api.POST(req({ worldId: 1, version: 1, worldVersion: 1, ...claim }))).status, 403);
+});
+test('enrollment is explicit and strict, and neither unknown worlds nor forged membership commands can write', async () => {
+  await reset();
+  const response = await api.POST(req({ worldId: 1, op: 'join' }));
+  assert.equal(response.status, 200);
+  assert.equal(response.body.worldId, 1);
+  const initial = await api.GET(req());
+  assert.equal(initial.body.account.version, 1);
+  for (const payload of [
+    { op: 'join', worldId: 1, document: freshEmpire() },
+    { op: 'join', worldId: 1, user_id: bob },
+    { op: 'join', worldId: 99999 },
+    { ...claim, version: 1, worldVersion: 1 },
+    { ...claim, worldId: -1, version: 1, worldVersion: 1 },
+  ])
+    assert.equal((await api.POST(req(payload))).status, 400);
+  assert.equal((await api.GET(new Request('https://game.test/api/colonial-galaxy?world=99999'))).status, 404);
+  assert.equal((await api.GET(new Request('https://game.test/api/colonial-galaxy?world=1.5'))).status, 400);
+  assert.equal((await api.GET(req())).body.account.version, 1);
+});
+
+test('fleet battle atomically commits attacker and defender casualties; concurrent replay cannot award XP twice', async () => {
+  await reset();
+  const { freshFleet } = await import('../../src/lib/colonialFleet.ts');
+  const a = freshEmpire(),
+    b = freshEmpire();
+  a.fleet = freshFleet();
+  b.fleet = freshFleet();
+  a.fleet.ships.cruiser = 8;
+  b.fleet.ships.frigate = 10;
+  for (const p of [a, b]) for (const k in p.colony.stock) p.colony.stock[k] = 10000;
+  b.fleet.commanders = [{ id: 1, specialty: 'warden', xp: 0 }];
+  b.fleet.assigned = 1;
+  await seed(alice, a);
+  await seed(bob, b);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=3 WHERE id=0', [bob]);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE id=4', [alice]);
+  const before = (await read()).body;
+  const results = await Promise.all([
+    post(before.account, before.world, { op: 'battle', sector: 0 }),
+    post(before.account, before.world, { op: 'battle', sector: 0 }),
+  ]);
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  const defender = (
+    await db.query('SELECT document,version FROM colonial_world_profiles WHERE world_id=1 AND user_id=$1', [
+      bob,
+    ])
+  ).rows[0];
+  assert.equal(defender.version, 2);
+  assert.ok(defender.document.fleet.ships.frigate < 10);
+  assert.equal(defender.document.fleet.commanders[0].xp, 20);
+  const after = (await read()).body;
+  assert.equal(after.world.sectors[0].relation, 'own');
+  assert.ok(after.account.profile.fleet.ships.cruiser < 8);
+  assert.equal(after.account.profile.colony.stock.credits, 9920);
+  assert.equal(after.account.profile.fleet.reports.length, 1);
+});
+test('battle RPC rolls back both fleets when sector CAS fails and refuses stale defender versions', async () => {
+  await reset();
+  const a = freshEmpire(),
+    b = freshEmpire();
+  await seed(alice, a);
+  await seed(bob, b);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE id=0', [bob]);
+  const args = {
+    p_world_id: 1,
+    p_user: alice,
+    p_expected: 1,
+    p_world: 1,
+    p_document: { ...a, xp: 999 },
+    p_sector: { id: 0, owner: alice, development: 1, garrison: 1, version: 999, shieldUntil: 0 },
+    p_kind: 'attack',
+    p_defender: bob,
+    p_defender_expected: 1,
+    p_defender_document: { ...b, xp: 999 },
+  };
+  const result = await globalThis.cgService.rpc('colonial_world_battle_commit', args);
+  assert.ok(result.error);
+  const invalidDefender = await globalThis.cgService.rpc('colonial_world_battle_commit', {
+    ...args,
+    p_sector: { ...args.p_sector, version: 2 },
+    p_defender_document: { ...b, xp: -1 },
+  });
+  assert.ok(invalidDefender.error);
+
+  const profiles = (await db.query('SELECT document,version FROM colonial_world_profiles ORDER BY user_id'))
+    .rows;
+  assert.deepEqual(profiles, [
+    { document: a, version: 1 },
+    { document: b, version: 1 },
+  ]);
+  assert.equal(
+    (await globalThis.cgService.rpc('colonial_world_battle_commit', { ...args, p_defender_expected: 2 }))
+      .data,
+    null,
+  );
+  for (const role of ['anon', 'authenticated']) {
+    await db.exec(`SET ROLE ${role}`);
+    try {
+      await assert.rejects(
+        db.query('SELECT colonial_world_battle_commit(1,$1,1,1,$2,$3,$4,$5,1,$6)', [
+          alice,
+          JSON.stringify(a),
+          JSON.stringify(args.p_sector),
+          'attack',
+          bob,
+          JSON.stringify(b),
+        ]),
+        /permission denied/,
+      );
+    } finally {
+      await db.exec('RESET ROLE');
+    }
+  }
+});
+test('parallel Dyson funding saves one contribution and one debit, never a client-supplied stage', async () => {
+  await reset();
+  const p = freshEmpire();
+  const kinds = ['mine', 'refinery', 'factory', 'farm', 'lab'];
+  kinds.forEach((b, i) => {
+    p.colony.sites[i] = b;
+    p.colony.levels[i] = 5;
+  });
+  p.tech.dyson = 1;
+  p.colony.stock.credits = 1000;
+  await seed(alice, p);
+  const initial = (await read()).body;
+  const results = await Promise.all([
+    post(initial.account, initial.world, { op: 'dyson', resource: 'credits', amount: 100 }),
+    post(initial.account, initial.world, { op: 'dyson', resource: 'credits', amount: 100 }),
+  ]);
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  const after = (await read()).body.account;
+  assert.equal(after.profile.colony.stock.credits, 900);
+  assert.equal(after.profile.colony.dyson.invested.credits, 100);
+  assert.equal(
+    (await post(after, initial.world, { op: 'dyson', resource: 'credits', amount: 100, stage: 5 })).status,
+    400,
+  );
 });

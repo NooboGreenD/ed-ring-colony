@@ -1,3 +1,4 @@
+import { dysonPower, dysonBonus, validDyson, type Dyson } from './colonialMegastructures.ts';
 /** Rules v2: deterministic economic simulation, shared by server and training. */
 export const GAME_SAVE_KEY = 'edrc-colonial-game-v2';
 export const MAX_CYCLES = 36;
@@ -13,7 +14,15 @@ export const RESOURCE_NAMES = {
 export type Resource = keyof typeof RESOURCE_NAMES;
 export type Stock = Record<Resource, number>;
 export type Building =
-  'solar' | 'mine' | 'refinery' | 'factory' | 'farm' | 'lab' | 'port' | 'relay' | 'repairDock';
+  | 'solar'
+  | 'mine'
+  | 'refinery'
+  | 'factory'
+  | 'farm'
+  | 'lab'
+  | 'port'
+  | 'relay'
+  | 'repairDock';
 export const SITES = Array.from({ length: 12 }, (_, i) => ({
   name: [
     'Гелиос',
@@ -181,6 +190,7 @@ export type Freight = { cargo: Resource; quantity: number; eta: number };
 export type GameState = {
   schema: 2;
   endless?: true;
+  dyson?: Dyson;
   seed: number;
   scenario: Scenario;
   cycle: number;
@@ -239,7 +249,9 @@ export function newGame(seed = 731): GameState {
 export const status = (s: GameState) => s.outcome;
 export const relayCount = (s: GameState) => s.sites.filter((b, i) => b === 'relay' && s.enabled[i]).length;
 export const powerBalance = (s: GameState) =>
-  8 + s.sites.reduce((sum, b, i) => sum + (b && s.enabled[i] ? BUILDINGS[b].power * s.levels[i] : 0), 0);
+  8 +
+  dysonPower(s) +
+  s.sites.reduce((sum, b, i) => sum + (b && s.enabled[i] ? BUILDINGS[b].power * s.levels[i] : 0), 0);
 const afford = (s: GameState, cost: Partial<Stock>) =>
   (Object.keys(cost) as Resource[]).every((k) => s.stock[k] >= (cost[k] ?? 0));
 function spend(s: GameState, cost: Partial<Stock>, factor = 1) {
@@ -303,7 +315,9 @@ function settle(s: GameState) {
       }
       repair += (f.repair ?? 0) * level;
       for (const k of Object.keys(f.output) as Resource[]) {
-        const amount = (f.output[k] ?? 0) * level;
+        const amount = Math.floor(
+          (f.output[k] ?? 0) * level * (1 + (k === 'credits' ? 0 : dysonBonus(s)) / 100),
+        );
         stock[k] += amount;
         income[k] += amount;
       }
@@ -413,7 +427,7 @@ export function actionError(s: GameState, a: Action): string | null {
   } else if (a.type === 'upgrade' || a.type === 'toggle' || a.type === 'demolish') {
     if (!Number.isInteger(a.site) || !s.sites[a.site]) return 'В секторе нет объекта.';
     if (a.type === 'upgrade') {
-      if (s.levels[a.site] >= 3) return 'Максимальный уровень.';
+      if (s.levels[a.site] >= (s.endless ? 5 : 3)) return 'Максимальный уровень.';
       const f = BUILDINGS[s.sites[a.site]!];
       if (!afford(s, Object.fromEntries(Object.entries(f.cost).map(([k, v]) => [k, v * s.levels[a.site]]))))
         return 'Недостаточно ресурсов для улучшения.';
@@ -576,7 +590,8 @@ export function restoreGame(raw: string): GameState | null {
     if (
       !Array.isArray(s.levels) ||
       s.levels.length !== 12 ||
-      !s.levels.every((x) => int(x, 3) && x >= 1) ||
+      !validDyson(s.dyson) ||
+      !s.levels.every((x) => int(x, s.endless ? 5 : 3) && x >= 1) ||
       !Array.isArray(s.enabled) ||
       s.enabled.length !== 12 ||
       !s.enabled.every((x) => typeof x === 'boolean')
