@@ -87,6 +87,22 @@ export function ColonyEconomy({
           простое бонуса нет; накопленная доля сохраняется.
         </small>
       </div>
+      {(Object.values(report.development.gain).some((v) => v > 0) || report.development.repair > 0) && (
+        <div className={styles.economyHint} aria-label="Эффекты развития">
+          <strong>Технологии и навыки координатора</strong>
+          <p>
+            {(Object.keys(RESOURCE_NAMES) as Resource[])
+              .filter((k) => report.development.gain[k] > 0)
+              .map((k) => `${RESOURCE_NAMES[k]} +${report.development.gain[k]}`)
+              .join(' · ')}
+            {report.development.repair > 0 ? ` · Авторемонт +${report.development.repair} п.п.` : ''}
+          </p>
+          <small>
+            Дополнительный выпуск в конце смены, без умножения ретрансляторами или Сферой Дайсона. Бонусы
+            зданий требуют их работы; новые постройки и поставки помогают со следующей смены.
+          </small>
+        </div>
+      )}
       {power < 0 && (
         <p className={styles.economyWarning}>
           Дефицит энергии: потребляющие энергию объекты простаивают. Постройте солнечный массив или отключите

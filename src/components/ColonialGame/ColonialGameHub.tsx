@@ -6,16 +6,15 @@ import { authFetch, supabase } from '@/lib/supabaseClient';
 import { status } from '@/lib/colonialGame';
 import {
   ACHIEVEMENTS,
-  PERKS,
   levelForXp,
   skillPoints,
   type AccountCommand,
   type GameAccount,
   type GameMode,
   type LeaderboardRow,
-  type Perk,
 } from '@/lib/colonialGameProgression';
 import ColonialGame from './ColonialGame';
+import SkillTree from './SkillTree';
 import styles from './ColonialGame.module.css';
 
 type View = 'mission' | 'upgrades' | 'badges' | 'leaderboard' | 'training';
@@ -385,31 +384,12 @@ export default function ColonialGameHub() {
                       Сначала завершите миссию или прервите её на вкладке «Экспедиция».
                     </p>
                   )}
-                  <div className={styles.perkGrid}>
-                    {(Object.keys(PERKS) as Perk[]).map((key) => (
-                      <article key={key} className={styles.perkCard}>
-                        <span className={styles.eyebrow}>
-                          РАНГ {profile.upgrades[key]} / {PERKS[key].max}
-                        </span>
-                        <h3>{PERKS[key].name}</h3>
-                        <p>{PERKS[key].description}</p>
-                        <button
-                          disabled={
-                            disabled ||
-                            active ||
-                            skillPoints(profile) < 1 ||
-                            profile.upgrades[key] >= PERKS[key].max
-                          }
-                          type="button"
-                          onClick={() => void send({ op: 'upgrade', perk: key })}
-                        >
-                          {profile.upgrades[key] >= PERKS[key].max
-                            ? 'Максимальный ранг'
-                            : 'Улучшить · 1 очко'}
-                        </button>
-                      </article>
-                    ))}
-                  </div>
+                  <SkillTree
+                    profile={profile}
+                    busy={disabled}
+                    active={active}
+                    onUpgrade={(perk) => void send({ op: 'upgrade', perk })}
+                  />
                 </section>
               )}
               {view === 'badges' && (

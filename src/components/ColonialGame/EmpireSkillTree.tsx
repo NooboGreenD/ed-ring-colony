@@ -1,0 +1,142 @@
+'use client';
+import type { Empire } from '@/lib/colonialGalaxy';
+import {
+  EMPIRE_SKILLS,
+  empireSkillPoints,
+  empireSkillRequirements,
+  empireSkillEffect,
+  skillDependencies,
+  skillRank,
+  type EmpireSkill,
+} from '@/lib/colonialEmpireSkills';
+import type { DevelopmentBranch } from '@/lib/colonialDevelopmentTree';
+import DevelopmentTree from './DevelopmentTree';
+import DevelopmentIcon from './DevelopmentIcon';
+import styles from './DevelopmentTree.module.css';
+const paths: Record<EmpireSkill, { angle: number; branch: DevelopmentBranch; label: string[] }> = {
+  quartermaster: { angle: -150, branch: 'civil', label: ['Интендант'] },
+  scientist: { angle: -90, branch: 'civil', label: ['Научный', 'куратор'] },
+  metallurgist: { angle: -30, branch: 'industry', label: ['Мастер', 'металлургии'] },
+  engineer: { angle: 30, branch: 'industry', label: ['Аварийный', 'инженер'] },
+  navigator: { angle: 90, branch: 'navy', label: ['Астрокартограф'] },
+  tactician: { angle: 150, branch: 'navy', label: ['Тактик', 'спасения'] },
+};
+export default function EmpireSkillTree({
+  profile,
+  busy,
+  onLearn,
+}: {
+  profile: Empire;
+  busy: boolean;
+  onLearn: (skill: EmpireSkill) => void;
+}) {
+  const points = empireSkillPoints(profile);
+  const items = (Object.keys(paths) as EmpireSkill[]).map((id) => ({
+    id,
+    name: EMPIRE_SKILLS[id].name,
+    icon: id,
+    ...paths[id],
+    rank: skillRank(profile, id),
+    max: EMPIRE_SKILLS[id].max,
+    available: empireSkillRequirements(profile, id).available,
+    prerequisites: skillDependencies(id).map((d) => ({ id: d.skill, rank: d.rank })),
+  }));
+  return (
+    <DevelopmentTree
+      items={items}
+      title="Навыки координатора"
+      coreLabel="КООРДИНАТОР"
+      subtitle={`Очков навыков: ${points}. Каждые 200 XP дают одно очко. Навыки постоянной галактики дополняют исследования: сначала подготовьте базу, затем выбирайте специализацию.`}
+    >
+      {(item, preview, select) => {
+        const skill = item.id as EmpireSkill,
+          state = empireSkillRequirements(profile, skill);
+        return (
+          <article aria-label={`Навык координатора: ${item.name}`}>
+            <div className={styles.illustration}>
+              <DevelopmentIcon kind={skill} size={52} />
+            </div>
+            <small className={styles.branchName}>СПЕЦИАЛИЗАЦИЯ КООРДИНАТОРА</small>
+            <h3>{item.name}</h3>
+            <p>{EMPIRE_SKILLS[skill].description}</p>
+            <div className={styles.rankHeading}>
+              <span>РАНГ</span>
+              <b>
+                {state.rank} / {item.max}
+              </b>
+            </div>
+            <div className={styles.progress} aria-label={`Ранг ${state.rank} из ${item.max}`}>
+              {Array.from({ length: item.max }, (_, i) => (
+                <i key={i} data-filled={i < state.rank} />
+              ))}
+            </div>
+            <div className={styles.effect}>
+              <small>ТЕКУЩИЙ ЭФФЕКТ</small>
+              <b>{empireSkillEffect(skill, state.rank)}</b>
+            </div>
+            {!state.maxed && (
+              <div className={styles.effect}>
+                <small>СЛЕДУЮЩИЙ РАНГ · {state.rank + 1}</small>
+                <b>{empireSkillEffect(skill, state.rank + 1)}</b>
+              </div>
+            )}
+            {preview > state.rank + 1 && (
+              <div className={styles.effect}>
+                <small>ПРОСМОТР РАНГА {preview}</small>
+                <b>{empireSkillEffect(skill, preview)}</b>
+                <small>Сначала изучите предыдущие ранги.</small>
+              </div>
+            )}
+            {!state.maxed && (
+              <ul className={styles.requirements} aria-label="Условия навыка">
+                {state.requirements.map((r) => (
+                  <li key={r.label} data-met={r.met}>
+                    <span aria-hidden="true">{r.met ? '✓' : '◇'}</span>
+                    {r.label}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {skillDependencies(skill).map((d) => (
+              <button
+                key={d.skill}
+                type="button"
+                className={styles.requirementLink}
+                onClick={() => select(d.skill)}
+              >
+                Открыть: {EMPIRE_SKILLS[d.skill].name} ↗
+              </button>
+            ))}
+            <div className={styles.price}>
+              <span>
+                <small>ЦЕНА РАНГА</small>
+                <b>{state.maxed ? '—' : '1 очко'}</b>
+              </span>
+              <span>
+                <small>ДОСТУПНО</small>
+                <b>{points}</b>
+              </span>
+            </div>
+            <button
+              className={styles.action}
+              type="button"
+              disabled={busy || !state.available}
+              onClick={() => onLearn(skill)}
+            >
+              {state.maxed ? 'Максимальный ранг' : busy ? 'Синхронизация…' : 'Изучить навык · 1 очко'}
+            </button>
+            {!state.maxed && (
+              <p className={styles.blocker}>
+                {points < 1
+                  ? 'Нужно очко навыков. Получайте опыт за развитие колонии и исследования.'
+                  : state.requirements.some((r) => !r.met)
+                    ? 'Выполните указанные условия.'
+                    : 'После подтверждения сервера будет потрачено одно очко. Эффекты применяются со следующей смены или нового боевого приказа.'}
+              </p>
+            )}
+          </article>
+        );
+      }}
+    </DevelopmentTree>
+  );
+}

@@ -83,12 +83,18 @@ export function advanceFleet(f: Fleet, ready: boolean) {
     return [];
   });
 }
-function casualties(f: Fleet, damage: number, armor: number) {
+function casualties(f: Fleet, damage: number, armor: number, doctrine = 0, survival = 0) {
   const c = fleetCommander(f),
     level = c ? commanderLevel(c) : 0;
   let losses = 0;
   for (const key of Object.keys(SHIPS) as Ship[]) {
-    const hull = SHIPS[key].hull * (1 + armor * 0.08 + level * (c?.specialty === 'engineer' ? 0.06 : 0.02));
+    const hull =
+      SHIPS[key].hull *
+      (1 +
+        armor * 0.08 +
+        doctrine * 0.1 +
+        survival * 0.03 +
+        level * (c?.specialty === 'engineer' ? 0.06 : 0.02));
     const lost = Math.min(f.ships[key], Math.floor(damage / hull));
     f.ships[key] -= lost;
     damage -= lost * hull;
@@ -100,16 +106,28 @@ function casualties(f: Fleet, damage: number, armor: number) {
 export function fleetBattle(
   attacker: Fleet,
   defender: Fleet,
-  tech: { weapons: number; armor: number },
-  enemyTech: { weapons: number; armor: number },
+  tech: { weapons: number; armor: number; doctrine?: number; survival?: number },
+  enemyTech: { weapons: number; armor: number; doctrine?: number; survival?: number },
   garrison: number,
 ) {
   if (!fleetCount(attacker)) throw Error('В строю нет кораблей.');
   const a = fleetPower(attacker, tech.weapons, tech.armor),
     d = fleetPower(defender, enemyTech.weapons, enemyTech.armor);
   const defense = d.defense + garrison * 15;
-  const attackLoss = casualties(attacker, (d.attack + garrison * 15) * 0.6, tech.armor),
-    defenseLoss = casualties(defender, a.attack * 0.6, enemyTech.armor);
+  const attackLoss = casualties(
+      attacker,
+      (d.attack + garrison * 15) * 0.6,
+      tech.armor,
+      tech.doctrine,
+      tech.survival,
+    ),
+    defenseLoss = casualties(
+      defender,
+      a.attack * 0.6,
+      enemyTech.armor,
+      enemyTech.doctrine,
+      enemyTech.survival,
+    );
   const won = a.attack > defense && fleetCount(attacker) > 0;
   for (const f of [attacker, defender]) {
     const c = fleetCommander(f);

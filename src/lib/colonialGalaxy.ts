@@ -1,3 +1,11 @@
+import { ADVANCED_RESEARCH, researchDependencies, advancedResearchCost } from './colonialResearchRules.ts';
+import {
+  EMPIRE_SKILLS,
+  skillRank,
+  empireSkillPoints,
+  empireSkillRequirements,
+  type EmpireSkill,
+} from './colonialEmpireSkills.ts';
 import { dysonReady, investDyson } from './colonialMegastructures.ts';
 import {
   freshFleet,
@@ -80,6 +88,7 @@ export const TECH = {
       'Создаёт администратора. Нужен дата-центр: раз в 6 рабочих смен улучшает инфраструктуру своего форпоста до III за обычную стоимость. Начинает с наименее развитых.',
     max: 1,
   },
+  ...ADVANCED_RESEARCH,
 } as const;
 export type Technology = keyof typeof TECH;
 export const BADGES = {
@@ -105,6 +114,7 @@ export type Empire = {
   visible: boolean;
   colony: GameState;
   tech: Record<Technology, number>;
+  skills?: Partial<Record<EmpireSkill, number>>;
   badges: Badge[];
   legacyBadges: string[];
   lastAdvanceAt: number;
@@ -164,6 +174,7 @@ export type EmpireCommand =
   | { op: 'commander'; id: number; mode: 'assign' | 'train' }
   | { op: 'battle'; sector: number }
   | { op: 'research'; tech: Technology }
+  | { op: 'skill'; skill: EmpireSkill }
   | { op: 'visibility'; visible: boolean }
   | { op: 'relief' }
   | { op: 'expansion'; paused: boolean }
@@ -193,6 +204,12 @@ export function freshEmpire(xp = 0, visible = false): Empire {
     visible,
     colony,
     tech: {
+      extraction: 0,
+      automation: 0,
+      computation: 0,
+      navigation: 0,
+      doctrine: 0,
+      recovery: 0,
       administration: 0,
       economy: 0,
       fleet: 0,
@@ -237,11 +254,34 @@ export function restoreEmpire(raw: unknown): Empire | null {
       return null;
     if (p.tech) {
       const tech = { ...p.tech };
-      for (const k of ['expansion', 'dyson', 'shipyard', 'weapons', 'armor', 'administration'])
+      for (const k of [
+        'expansion',
+        'dyson',
+        'shipyard',
+        'weapons',
+        'armor',
+        'administration',
+        ...Object.keys(ADVANCED_RESEARCH),
+      ])
         if (!Object.hasOwn(tech, k)) tech[k] = 0;
       p = { ...p, tech };
     }
     if (!validFleet(p.fleet)) return null;
+    if (
+      p.skills !== undefined &&
+      (!p.skills ||
+        typeof p.skills !== 'object' ||
+        Array.isArray(p.skills) ||
+        !Object.entries(p.skills).every(
+          ([k, v]) =>
+            Object.hasOwn(EMPIRE_SKILLS, k) &&
+            Number.isInteger(v) &&
+            (v as number) >= 0 &&
+            (v as number) <= 3,
+        ) ||
+        Object.values(p.skills).reduce((n: number, v) => n + (v as number), 0) > Math.floor(p.xp / 200))
+    )
+      return null;
     if (
       p.expansionProgress !== undefined &&
       (!Number.isInteger(p.expansionProgress) || p.expansionProgress < 0 || p.expansionProgress > 6)
@@ -296,7 +336,8 @@ export function restoreEmpire(raw: unknown): Empire | null {
 export const empireLevel = (p: Empire) => 1 + Math.floor(p.xp / 200);
 export const baseInfluence = (p: Empire) =>
   p.colony.sites.reduce((n, b, i) => n + (b ? p.colony.levels[i] * 25 : 0), 0) +
-  Object.values(p.tech).reduce((a, b) => a + b, 0) * 100;
+  Object.values(p.tech).reduce((a, b) => a + b, 0) * 100 +
+  Object.values(p.skills ?? {}).reduce((a, b) => a + (b ?? 0), 0) * 50;
 export function sectorCost(
   c: Extract<EmpireCommand, { op: 'sector' }>,
   sector?: { development?: number },
@@ -397,19 +438,54 @@ export function empireShiftIncome(p: Empire, owned: Pick<SectorState, 'id' | 'de
 export function empireShiftBonus(p: Empire, owned: Pick<SectorState, 'id' | 'development'>[]): Stock {
   return empireShiftIncome(p, owned).bonus;
 }
+/** Additive end-of-shift output: never feeds recipes in the same shift or boosts outposts. */
+export function empireDevelopmentYield(p: Empire, idle = productionReport(p.colony).idle) {
+  const gain: Stock = {
+    credits: 0,
+    ore: 0,
+    alloy: 0,
+    parts: 0,
+    supplies: 2 * skillRank(p, 'quartermaster'),
+    data: 0,
+  };
+  let repair = 0;
+  p.colony.sites.forEach((building, i) => {
+    if (!building || !p.colony.enabled[i] || idle.includes(i)) return;
+    const level = p.colony.levels[i];
+    if (building === 'mine') gain.ore += level * (p.tech.extraction ?? 0);
+    if (building === 'refinery')
+      gain.alloy += level * (p.tech.automation ?? 0) + skillRank(p, 'metallurgist');
+    if (building === 'factory') gain.parts += level * (p.tech.automation ?? 0);
+    if (building === 'lab') gain.data += level * (p.tech.computation ?? 0) + skillRank(p, 'scientist');
+    if (building === 'repairDock') repair += 2 * level * (p.tech.recovery ?? 0) + skillRank(p, 'engineer');
+  });
+  return { gain, repair };
+}
+export const expeditionDuration = (p: Empire) =>
+  EXPEDITION_MS - 10000 * (p.tech.navigation ?? 0) - 3000 * skillRank(p, 'navigator');
 export function empireProduction(p: Empire, owned: Pick<SectorState, 'id' | 'development'>[]) {
   const home = productionReport(p.colony),
-    { bonus, relay, outposts } = empireShiftIncome(p, owned);
+    { bonus, relay, outposts } = empireShiftIncome(p, owned),
+    development = empireDevelopmentYield(p, home.idle);
   const income = { ...home.income },
     net = { ...home.net };
   for (const k of Object.keys(income) as Resource[]) {
-    income[k] += bonus[k];
-    net[k] += bonus[k];
+    income[k] += bonus[k] + development.gain[k];
+    net[k] += bonus[k] + development.gain[k];
   }
-  return { ...home, income, net, bonus, relay, outposts };
+  return {
+    ...home,
+    income,
+    net,
+    bonus,
+    relay,
+    outposts,
+    development,
+    repair: home.repair + development.repair,
+  };
 }
 export function technologyCost(tech: Technology, rank: number) {
-  const factor = (tech === 'administration' ? 3 : 1) * (rank + 1);
+  const factor = advancedResearchCost(tech) * (rank + 1);
   return { data: 20 * factor, credits: 80 * factor };
 }
 export function administratorStatus(p: Empire, owned: Pick<SectorState, 'id' | 'development'>[]) {
@@ -480,6 +556,9 @@ export function applyEmpire(
       const earned = empireShiftIncome(p, owned);
       for (const k of Object.keys(earned.bonus) as Resource[]) n.colony.stock[k] += earned.bonus[k];
       if (earned.relay.percent) n.relayRemainder = earned.relay.remainder;
+      const development = empireDevelopmentYield(p);
+      for (const k of Object.keys(development.gain) as Resource[]) n.colony.stock[k] += development.gain[k];
+      n.colony.integrity = Math.min(100, n.colony.integrity + development.repair);
       message = `Смена ${n.colony.cycle}. Доход форпостов: ${owned.length}.`;
     }
     award('foundation', n.colony.sites.some(Boolean));
@@ -549,7 +628,13 @@ export function applyEmpire(
     defender.fleet ??= freshFleet();
     spendFleet(n.colony.stock, sectorCost(order));
     const target = sectors.find((s) => s.id === c.sector)!;
-    const battle = fleetBattle(n.fleet, defender.fleet, n.tech, defender.tech, target.garrison);
+    const battle = fleetBattle(
+      n.fleet,
+      defender.fleet,
+      { ...n.tech, survival: skillRank(n, 'tactician') },
+      { ...defender.tech, survival: skillRank(defender, 'tactician') },
+      target.garrison,
+    );
     message = battle.report;
     changed = {
       ...target,
@@ -562,7 +647,7 @@ export function applyEmpire(
       n.captures++;
       award('conqueror', true);
     }
-    n.expeditionReadyAt = now + EXPEDITION_MS;
+    n.expeditionReadyAt = now + expeditionDuration(n);
     log(message);
     defender.colony.journal = [
       { cycle: defender.colony.cycle, text: message },
@@ -571,20 +656,32 @@ export function applyEmpire(
   } else if (c.op === 'expansion') {
     if (!n.tech.expansion) throw Error('Сначала исследуйте автономную экспансию.');
     n.expansionPaused = c.paused;
+  } else if (c.op === 'skill') {
+    if (!Object.hasOwn(EMPIRE_SKILLS, c.skill)) throw Error('Неизвестный навык.');
+    const state = empireSkillRequirements(n, c.skill);
+    if (state.maxed) throw Error('Максимальный ранг навыка.');
+    if (empireSkillPoints(n) < 1) throw Error('Недостаточно очков навыков.');
+    const unmet = state.requirements.find((r) => !r.met);
+    if (unmet) throw Error(`Требуется: ${unmet.label}.`);
+    n.skills = { ...n.skills, [c.skill]: state.rank + 1 };
+    message = `Навык «${EMPIRE_SKILLS[c.skill].name}»: ранг ${state.rank + 1}. Потрачено 1 очко.`;
+    log(message);
   } else if (c.op === 'research') {
     if (!Object.hasOwn(TECH, c.tech)) throw Error('Неизвестная технология.');
     if (c.tech === 'expansion' && !n.expansionUnlocked && sectors.filter((s) => s.owner === user).length < 8)
       throw Error('Для исследования нужно набрать 8 владений.');
     if (c.tech === 'dyson' && !dysonReady(n.colony))
       throw Error('Нужны все пять производственных зданий уровня 5.');
-    const rank = n.tech[c.tech];
+    const rank = n.tech[c.tech] ?? 0;
     if (rank >= TECH[c.tech].max) throw Error('Максимальный уровень технологии.');
+    const missing = researchDependencies(c.tech, rank + 1).find((d) => (n.tech[d.tech] ?? 0) < d.rank);
+    if (missing) throw Error(`Требуется: ${TECH[missing.tech].name} · ранг ${missing.rank}.`);
     const cost = technologyCost(c.tech, rank);
     if (n.colony.stock.data < cost.data || n.colony.stock.credits < cost.credits)
       throw Error(`Нужно ${cost.data} исследований и ${cost.credits} кредитов.`);
     n.colony.stock.data -= cost.data;
     n.colony.stock.credits -= cost.credits;
-    n.tech[c.tech]++;
+    n.tech[c.tech] = rank + 1;
     n.xp += 40;
     award('scientist', true);
     message = `Технология «${TECH[c.tech].name}»: уровень ${rank + 1}.`;
@@ -609,7 +706,7 @@ export function applyEmpire(
     const target = sectors.find((s) => s.id === c.sector)!;
     for (const [k, v] of Object.entries(sectorCost(c, target))) n.colony.stock[k as Resource] -= v!;
     changed = { ...target, development: target.development ?? 1, version: target.version + 1 };
-    n.expeditionReadyAt = now + EXPEDITION_MS;
+    n.expeditionReadyAt = now + expeditionDuration(n);
     if (c.mode === 'abandon') {
       changed = { ...changed, owner: null, development: 1, garrison: 0, shieldUntil: 0 };
       n.expansionPaused = true;
