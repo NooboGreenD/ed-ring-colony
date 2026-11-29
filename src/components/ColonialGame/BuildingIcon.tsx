@@ -11,13 +11,13 @@ const paths: Record<Building, string> = {
   dataCenter: 'M4 3h16v18H4zM4 9h16M4 15h16M7 6h1m3 0h6M7 12h1m3 0h6M7 18h1m3 0h6',
   repairDock: 'M3 5v15h18V5M7 8h10v9H7z M12 9v7m-3-3h6',
 };
-export default function BuildingIcon({ kind }: { kind: Building }) {
+export default function BuildingIcon({ kind, size = 32 }: { kind: Building; size?: number }) {
   return (
     <svg
       role="img"
       aria-label={`Значок: ${BUILDINGS[kind].name}`}
-      width="32"
-      height="32"
+      width={size}
+      height={size}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"

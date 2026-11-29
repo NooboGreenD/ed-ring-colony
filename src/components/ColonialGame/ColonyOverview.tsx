@@ -58,6 +58,35 @@ export function ColonyEconomy({
           <dd>{ownedCount}</dd>
         </div>
       </dl>
+      <div aria-label="Спутниковая сеть" className={styles.economyHint}>
+        <strong>Спутниковая сеть: +{report.relay.percent}% к доходам форпостов</strong>
+        <p>
+          Работающих уровней: {report.relay.levels} / 15. Каждый даёт +5%; максимум +75%. Не усиливает
+          домашнее производство и фиксированный доход технологии «Экономика».
+        </p>
+        <p>
+          Дополнительно в следующую смену:{' '}
+          {(Object.keys(RESOURCE_NAMES) as Resource[])
+            .filter((k) => report.relay.gain[k] > 0)
+            .map((k) => `${RESOURCE_NAMES[k]} +${report.relay.gain[k]}`)
+            .join(' · ') || (report.relay.percent ? 'дробный бонус накапливается' : 'нет активного бонуса')}
+          .
+        </p>
+        {Object.values(report.relay.remainder).some((v) => !!v) && (
+          <p>
+            Дробный резерв после следующей смены:{' '}
+            {(Object.keys(RESOURCE_NAMES) as Resource[])
+              .filter((k) => !!report.relay.remainder[k])
+              .map((k) => `${RESOURCE_NAMES[k]} ${report.relay.remainder[k]}/100`)
+              .join(' · ')}
+            .
+          </p>
+        )}
+        <small>
+          Только построенные, включённые и обеспеченные энергией/снабжением спутники. При консервации или
+          простое бонуса нет; накопленная доля сохраняется.
+        </small>
+      </div>
       {power < 0 && (
         <p className={styles.economyWarning}>
           Дефицит энергии: потребляющие энергию объекты простаивают. Постройте солнечный массив или отключите
