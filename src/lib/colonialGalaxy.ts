@@ -1,3 +1,18 @@
+import { dysonReady, investDyson } from './colonialMegastructures.ts';
+import {
+  freshFleet,
+  validFleet,
+  SHIPS,
+  spendFleet,
+  advanceFleet,
+  fleetBattle,
+  fleetCount,
+  commanderLevel,
+  shipyardOperational,
+  type Fleet,
+  type Ship,
+  type Specialty,
+} from './colonialFleet.ts';
 /** Persistent universe v3. Shared, deterministic rules; ownership is committed in SQL. */
 import {
   newGame,
@@ -11,9 +26,20 @@ import {
   type Resource,
 } from './colonialGame.ts';
 export const GALAXY_RULES = 3;
-/** Append-only expansion: existing IDs 0–60 and their entry routes never move. */
-export const GALAXY_RADIUS = 14;
-export const GALAXY_SIZE = 1 + 3 * GALAXY_RADIUS * (GALAXY_RADIUS + 1);
+import { GALAXY, GALAXY_SIZE, GALAXY_NEIGHBORS, adjacent, SPECIAL_POINTS } from './colonialGalaxyMap.ts';
+export {
+  GALAXY,
+  GALAXY_SIZE,
+  GALAXY_RADIUS,
+  GALAXY_ROUTES,
+  GALAXY_NEIGHBORS,
+  STARTER_IDS,
+  MAX_WORLD_PLAYERS,
+  adjacent,
+  systemPosition,
+  SPECIAL_POINTS,
+} from './colonialGalaxyMap.ts';
+export type { Sector } from './colonialGalaxyMap.ts';
 export const GALAXY_SAVE_KEY = 'edrc-colonial-galaxy-v3';
 export const SHIFT_MS = 10 * 60 * 1000;
 export const EXPEDITION_MS = 60000;
@@ -22,7 +48,26 @@ export const MAX_TERRITORIES = 8;
 export const TECH = {
   economy: { name: 'Экономика', description: '+5 кредитов за смену и ранг.', max: 10 },
   fleet: { name: 'Экспедиционный флот', description: '+1 к доступной силе атаки.', max: 5 },
+  expansion: {
+    name: 'Автономная экспансия',
+    description:
+      'После 8 владений: без лимита территорий. Раз в 6 смен основывает соседний свободный форпост без соперников поблизости, за обычную стоимость. Стартовые маяки исключены.',
+    max: 1,
+  },
   logistics: { name: 'Логистика', description: '+1 снабжения с каждого форпоста за смену и ранг.', max: 10 },
+  dyson: {
+    name: 'Звёздная инженерия',
+    description:
+      'Открывает Сферу Дайсона. Нужны шахта, металлургия, верфь, гидропоника и лаборатория уровня 5.',
+    max: 1,
+  },
+  shipyard: {
+    name: 'Корабельная архитектура',
+    description: 'Фрегаты I, крейсеры III, носители V, мегакорабли VIII.',
+    max: 8,
+  },
+  weapons: { name: 'Корабельное вооружение', description: '+8% ударной мощи за уровень.', max: 10 },
+  armor: { name: 'Композитная броня', description: '+8% защиты и стойкости за уровень.', max: 10 },
 } as const;
 export type Technology = keyof typeof TECH;
 export const BADGES = {
@@ -54,132 +99,12 @@ export type Empire = {
   expeditionReadyAt: number;
   reliefAt: number;
   captures: number;
+  fleet?: Fleet;
+  expansionProgress?: number;
+  expansionUnlocked?: boolean;
+  expansionPaused?: boolean;
 };
 export type EmpireAccount = { version: number; profile: Empire; nextShiftAt?: number };
-export type Sector = {
-  id: number;
-  q: number;
-  r: number;
-  name: string;
-  resource: 'ore' | 'alloy' | 'parts' | 'supplies';
-  richness: number;
-  gateway: boolean;
-  x: number;
-  y: number;
-};
-const names = [
-  'Сол',
-  'Сириус',
-  'Вега',
-  'Альтаир',
-  'Эридан',
-  'Тау Кита',
-  'Капелла',
-  'Ригель',
-  'Антарес',
-  'Арктур',
-  'Денеб',
-  'Альдебаран',
-  'Процион',
-  'Полярная',
-  'Фомальгаут',
-  'Алькор',
-  'Мицар',
-  'Спика',
-  'Регул',
-  'Беллатрикс',
-  'Альферац',
-  'Мира',
-  'Садр',
-  'Менкалинан',
-  'Меропа',
-  'Альциона',
-  'Электра',
-  'Атлас',
-  'Майя',
-  'Тайгета',
-  'Целена',
-  'Астеропа',
-  'Плеона',
-  'Заурак',
-  'Дабих',
-  'Нашира',
-  'Альгеди',
-  'Шаула',
-  'Саргас',
-  'Джаббах',
-  'Акраб',
-  'Лесат',
-  'Граффиас',
-  'Сабик',
-  'Расальхаг',
-  'Унукальхай',
-  'Альфекка',
-  'Изар',
-  'Муфрид',
-  'Сегин',
-  'Каф',
-  'Рукбах',
-  'Шедар',
-  'Ахернар',
-  'Альнаир',
-  'Авиор',
-  'Миаплацидус',
-  'Сухайль',
-  'Наос',
-  'Альсухайль',
-  'Канопус',
-];
-export const GALAXY: Sector[] = [];
-function appendSector(q: number, r: number) {
-  const radius = Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r));
-  const id = GALAXY.length;
-  GALAXY.push({
-    id,
-    q,
-    r,
-    name: names[id] ?? `Рубеж ${String(id + 1).padStart(3, '0')}`,
-    resource: (['ore', 'alloy', 'parts', 'supplies'] as const)[id % 4],
-    richness: 1 + (id % 3),
-    gateway: radius === 4 || radius === GALAXY_RADIUS,
-    x: Math.sqrt(3) * 46 * (q + r / 2),
-    y: 69 * r,
-  });
-}
-// Keep the historical enumeration verbatim; do not regenerate a larger q/r grid.
-for (let q = -4; q <= 4; q++)
-  for (let r = -4; r <= 4; r++)
-    if (Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) <= 4) appendSector(q, r);
-for (let ring = 5; ring <= GALAXY_RADIUS; ring++)
-  for (let q = -ring; q <= ring; q++)
-    for (let r = -ring; r <= ring; r++)
-      if (Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) === ring) appendSector(q, r);
-const coordinateIndex = new Map(GALAXY.map((s) => [`${s.q},${s.r}`, s.id]));
-export const GALAXY_ROUTES: [number, number][] = GALAXY.flatMap((s) =>
-  [
-    [1, 0],
-    [0, 1],
-    [-1, 1],
-  ].flatMap(([dq, dr]) => {
-    const id = coordinateIndex.get(`${s.q + dq},${s.r + dr}`);
-    return id === undefined ? [] : [[s.id, id] as [number, number]];
-  }),
-);
-/** Visual depth only; logical adjacency remains axial and server-authoritative. */
-export function systemPosition(id: number): [number, number, number] {
-  const s = GALAXY[id];
-  const d = Math.hypot(s.x, s.y) / 14;
-  const angle = Math.atan2(s.y, s.x) + d * 0.006;
-  const height = (Math.sin(id * 12.9898) * 2.3 + Math.cos(id * 3.13) * 1.2) * (1 + Math.exp(-d / 20));
-  return [Math.cos(angle) * d, height, Math.sin(angle) * d];
-}
-export const adjacent = (a: number, b: number) => {
-  const x = GALAXY[a],
-    y = GALAXY[b];
-  return (
-    !!x && !!y && Math.max(Math.abs(x.q - y.q), Math.abs(x.r - y.r), Math.abs(x.q + x.r - y.q - y.r)) === 1
-  );
-};
 export type SectorState = {
   id: number;
   owner: string | null;
@@ -219,9 +144,15 @@ export type EmpireCommand =
       op: 'action';
       action: Exclude<Action, { type: 'commission' } | { type: 'convoy'; cargo: 'alloy' | 'supplies' }>;
     }
+  | { op: 'dyson'; resource: Resource; amount: number }
+  | { op: 'ship'; ship: Ship; quantity: number }
+  | { op: 'recruit'; specialty: Specialty }
+  | { op: 'commander'; id: number; mode: 'assign' | 'train' }
+  | { op: 'battle'; sector: number }
   | { op: 'research'; tech: Technology }
   | { op: 'visibility'; visible: boolean }
   | { op: 'relief' }
+  | { op: 'expansion'; paused: boolean }
   | { op: 'sector'; sector: number; mode: 'claim' | 'attack' | 'fortify' | 'develop'; strength: number };
 export function freshEmpire(xp = 0, visible = false): Empire {
   const colony = newGame(731);
@@ -242,7 +173,7 @@ export function freshEmpire(xp = 0, visible = false): Empire {
     bestScore: 0,
     visible,
     colony,
-    tech: { economy: 0, fleet: 0, logistics: 0 },
+    tech: { economy: 0, fleet: 0, logistics: 0, expansion: 0, dyson: 0, shipyard: 0, weapons: 0, armor: 0 },
     badges: [],
     legacyBadges: [],
     lastAdvanceAt: 0,
@@ -259,12 +190,13 @@ export function normalizeEmpire(raw: unknown): Empire {
       ...freshEmpire(Number.isSafeInteger(p.xp) && p.xp >= 0 ? p.xp : 0, p.visible === true),
       legacyBadges: Array.isArray(p.badges) ? p.badges : [],
     };
-  if (p.rules !== 3 || p.schema !== 3 || !restoreEmpire(p)) throw Error('Несовместимый профиль галактики.');
-  return p as Empire;
+  const restored = p.rules === 3 && p.schema === 3 ? restoreEmpire(p) : null;
+  if (!restored) throw Error('Несовместимый профиль галактики.');
+  return restored;
 }
 export function restoreEmpire(raw: unknown): Empire | null {
   try {
-    const p = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    let p = typeof raw === 'string' ? JSON.parse(raw) : raw;
     if (
       !p ||
       p.schema !== 3 ||
@@ -274,6 +206,20 @@ export function restoreEmpire(raw: unknown): Empire | null {
       p.colony.outcome !== 'playing'
     )
       return null;
+    if (p.tech) {
+      const tech = { ...p.tech };
+      for (const k of ['expansion', 'dyson', 'shipyard', 'weapons', 'armor'])
+        if (!Object.hasOwn(tech, k)) tech[k] = 0;
+      p = { ...p, tech };
+    }
+    if (!validFleet(p.fleet)) return null;
+    if (
+      p.expansionProgress !== undefined &&
+      (!Number.isInteger(p.expansionProgress) || p.expansionProgress < 0 || p.expansionProgress > 6)
+    )
+      return null;
+    if (p.expansionPaused !== undefined && typeof p.expansionPaused !== 'boolean') return null;
+    if (p.expansionUnlocked !== undefined && typeof p.expansionUnlocked !== 'boolean') return null;
     for (const k of ['xp', 'wins', 'bestScore', 'lastAdvanceAt', 'expeditionReadyAt', 'reliefAt', 'captures'])
       if (!Number.isSafeInteger(p[k]) || p[k] < 0) return null;
     if (
@@ -328,14 +274,19 @@ export function sectorError(
   if (now < p.expeditionReadyAt) return 'Экспедиционный флот возвращается. Дождитесь готовности.';
   const owned = sectors.filter((s) => s.owner === user);
   const domestic = c.mode === 'fortify' || c.mode === 'develop';
-  if (!domestic && !sector.gateway && !owned.some((s) => adjacent(s.id, c.sector)))
-    return 'Нет маршрута: нужна соседняя система или внешний вход.';
+  if (
+    !domestic &&
+    !(owned.length ? owned.some((s) => adjacent(s.id, c.sector)) : c.mode === 'claim' && sector.gateway)
+  )
+    return 'Нет маршрута: расширение возможно только от своих соседних владений; первый форпост — на стартовом маяке.';
+  if (c.mode === 'claim' && sector.gateway && owned.length)
+    return 'Свободный стартовый маяк оставлен новым пилотам.';
   if (c.mode === 'claim' && target.owner) return 'Система уже занята. Обновите карту.';
   if (c.mode === 'attack' && (!target.owner || target.owner === user))
     return 'Можно атаковать только чужой форпост.';
   if (domestic && target.owner !== user) return 'Изменять можно только собственную систему.';
-  if (!domestic && owned.length >= MAX_TERRITORIES)
-    return 'Лимит владений: 8 систем. Укрепляйте существующие.';
+  if (!domestic && owned.length >= MAX_TERRITORIES && !p.tech.expansion)
+    return 'Достигнуты 8 владений. Исследуйте автономную экспансию.';
   if (c.mode === 'attack' && target.shieldUntil > now)
     return 'Действует защита после колонизации или захвата.';
   if (c.mode === 'fortify' && target.garrison >= 5) return 'Гарнизон уже максимального уровня.';
@@ -357,6 +308,10 @@ export function empireShiftBonus(p: Empire, owned: Pick<SectorState, 'id' | 'dev
     const meta = GALAXY[s.id];
     bonus[meta.resource] += meta.richness * (s.development ?? 1);
     bonus.supplies += p.tech.logistics;
+    if (meta.special) {
+      const point = SPECIAL_POINTS[meta.special];
+      bonus[point.resource] += point.amount;
+    }
   }
   return bonus;
 }
@@ -374,11 +329,12 @@ export function empireProduction(p: Empire, owned: Pick<SectorState, 'id' | 'dev
 export function applyEmpire(
   p: Empire,
   c: EmpireCommand,
-  context: { user: string; sectors: SectorState[]; now: number; training?: boolean },
-): { profile: Empire; sector?: SectorState; message: string } {
+  context: { user: string; sectors: SectorState[]; now: number; training?: boolean; defender?: Empire },
+): { profile: Empire; sector?: SectorState; message: string; defender?: Empire } {
   const n = structuredClone(p);
   const { now, user, sectors } = context;
   let changed: SectorState | undefined;
+  let defender: Empire | undefined;
   let message = 'Приказ выполнен.';
   const log = (s: string) => {
     n.colony.journal = [{ cycle: n.colony.cycle, text: s }, ...n.colony.journal].slice(0, 48);
@@ -400,6 +356,7 @@ export function applyEmpire(
     if (r.error) throw Error(r.error);
     n.colony = r.state;
     if (c.action.type === 'advance') {
+      if (n.fleet) advanceFleet(n.fleet, shipyardOperational(p.colony));
       n.lastAdvanceAt = now;
       n.xp += 2;
       const owned = sectors.filter((s) => s.owner === user);
@@ -418,8 +375,90 @@ export function applyEmpire(
       (['mine', 'refinery', 'factory', 'lab'] as const).every((b) => n.colony.sites.includes(b)),
     );
     award('veteran', n.colony.cycle >= 100);
+  } else if (c.op === 'dyson') {
+    if (!n.tech.dyson || !dysonReady(n.colony))
+      throw Error('Нужны звёздная инженерия и все пять производственных зданий уровня 5.');
+    investDyson(n.colony, c.resource, c.amount);
+    message = 'Вклад в Сферу Дайсона сохранён.';
+    log(message);
+  } else if (c.op === 'ship') {
+    const ship = SHIPS[c.ship];
+    n.fleet ??= freshFleet();
+    if (!ship || !Number.isInteger(c.quantity) || c.quantity < 1 || c.quantity > 10)
+      throw Error('Некорректный заказ кораблей.');
+    if (n.tech.shipyard < ship.rank || (c.ship === 'titan' && (n.tech.weapons < 5 || n.tech.armor < 5)))
+      throw Error('Недостаточный уровень корабельных технологий.');
+    if (!shipyardOperational(n.colony))
+      throw Error('Нужна работающая верфь, энергия, сырьё и целостность от 40%.');
+    if (
+      n.fleet.queue.length >= 3 ||
+      n.fleet.ships[c.ship] +
+        n.fleet.queue.filter((q) => q.ship === c.ship).reduce((v, q) => v + q.quantity, 0) +
+        c.quantity >
+        1000
+    )
+      throw Error('Очередь или лимит кораблей заполнены.');
+    spendFleet(n.colony.stock, ship.cost, c.quantity);
+    n.fleet.queue.push({ ship: c.ship, quantity: c.quantity, eta: ship.turns });
+    message = 'Заказ принят верфью.';
+  } else if (c.op === 'recruit') {
+    n.fleet ??= freshFleet();
+    if (n.fleet.commanders.length >= 3) throw Error('Штаб укомплектован: максимум 3 командира.');
+    spendFleet(n.colony.stock, { credits: 500, data: 30 });
+    const id = n.fleet.commanders.length + 1;
+    n.fleet.commanders.push({ id, specialty: c.specialty, xp: 0 });
+    n.fleet.assigned ??= id;
+    message = 'Командир принят на службу.';
+  } else if (c.op === 'commander') {
+    n.fleet ??= freshFleet();
+    const commander = n.fleet.commanders.find((x) => x.id === c.id);
+    if (!commander) throw Error('Командир не найден.');
+    if (c.mode === 'assign') n.fleet.assigned = c.id;
+    else {
+      const level = commanderLevel(commander);
+      if (level >= 10) throw Error('Максимальный уровень командира.');
+      spendFleet(n.colony.stock, { credits: 200 * level, data: 20 * level });
+      commander.xp = Math.min(900, commander.xp + 100);
+    }
+    message = 'Приказ штабу выполнен.';
+  } else if (c.op === 'battle') {
+    const order = { op: 'sector', mode: 'attack', sector: c.sector, strength: 1 } as const;
+    const error = sectorError(n, order, sectors, user, now);
+    if (error) throw Error(error);
+    if (!context.defender) throw Error('Профиль защитника недоступен. Обновите карту.');
+    defender = structuredClone(context.defender);
+    n.fleet ??= freshFleet();
+    defender.fleet ??= freshFleet();
+    spendFleet(n.colony.stock, sectorCost(order));
+    const target = sectors.find((s) => s.id === c.sector)!;
+    const battle = fleetBattle(n.fleet, defender.fleet, n.tech, defender.tech, target.garrison);
+    message = battle.report;
+    changed = {
+      ...target,
+      version: target.version + 1,
+      garrison: battle.won ? 1 : Math.max(1, target.garrison - 1),
+    };
+    if (battle.won) {
+      changed.owner = user;
+      changed.shieldUntil = now + SHIELD_MS;
+      n.captures++;
+      award('conqueror', true);
+    }
+    n.expeditionReadyAt = now + EXPEDITION_MS;
+    log(message);
+    defender.colony.journal = [
+      { cycle: defender.colony.cycle, text: message },
+      ...defender.colony.journal,
+    ].slice(0, 48);
+  } else if (c.op === 'expansion') {
+    if (!n.tech.expansion) throw Error('Сначала исследуйте автономную экспансию.');
+    n.expansionPaused = c.paused;
   } else if (c.op === 'research') {
     if (!Object.hasOwn(TECH, c.tech)) throw Error('Неизвестная технология.');
+    if (c.tech === 'expansion' && !n.expansionUnlocked && sectors.filter((s) => s.owner === user).length < 8)
+      throw Error('Для исследования нужно набрать 8 владений.');
+    if (c.tech === 'dyson' && !dysonReady(n.colony))
+      throw Error('Нужны все пять производственных зданий уровня 5.');
     const rank = n.tech[c.tech];
     if (rank >= TECH[c.tech].max) throw Error('Максимальный уровень технологии.');
     const cost = rank + 1;
@@ -445,6 +484,8 @@ export function applyEmpire(
     message = 'Спасательный рейс: колония стабилизирована. Прогресс не потерян.';
     log(message);
   } else {
+    if (c.mode === 'attack' && context.defender?.fleet && fleetCount(context.defender.fleet) > 0)
+      throw Error('Систему защищают корабли. Используйте боевой флот.');
     const error = sectorError(n, c, sectors, user, now);
     if (error) throw Error(error);
     const target = sectors.find((s) => s.id === c.sector)!;
@@ -475,8 +516,14 @@ export function applyEmpire(
   }
   for (const k of Object.keys(n.colony.stock) as Resource[])
     n.colony.stock[k] = Math.min(100000, Math.max(0, n.colony.stock[k]));
+  if (
+    sectors.filter((s) => s.owner === user).length +
+      (changed?.owner === user && sectors[changed.id]?.owner !== user ? 1 : 0) >=
+    8
+  )
+    n.expansionUnlocked = true;
   n.bestScore = baseInfluence(n);
-  return { profile: n, sector: changed, message };
+  return { profile: n, sector: changed, message, ...(defender ? { defender } : {}) };
 }
 
 /** Bounded catch-up: never skip a due shift or reset its cadence to request time. */
@@ -499,18 +546,46 @@ export function advanceDueEmpire(
     limit > 144
   )
     throw Error('Некорректные часы смены.');
+  let rows = context.sectors.map((s) => ({ ...s }));
+  const changes = new Map<number, SectorState>();
   while (next <= now && shifts < limit) {
     p = applyEmpire(
       p,
       { op: 'action', action: { type: 'advance' } },
       {
         ...context,
+        sectors: rows,
         now: next,
         training: true,
       },
     ).profile;
+    if (p.tech.expansion && !p.expansionPaused) {
+      p = { ...p, expansionProgress: Math.min(6, (p.expansionProgress ?? 0) + 1) };
+      if ((p.expansionProgress ?? 0) >= 6) {
+        const owned = new Set(rows.filter((s) => s.owner === context.user).map((s) => s.id));
+        const candidates = new Set<number>();
+        for (const id of owned) for (const n of GALAXY_NEIGHBORS[id]) candidates.add(n);
+        for (const id of [...candidates].sort((a, b) => a - b)) {
+          if (
+            rows[id].owner ||
+            GALAXY[id].gateway ||
+            GALAXY_NEIGHBORS[id].some((n) => rows[n].owner && rows[n].owner !== context.user)
+          )
+            continue;
+          const command = { op: 'sector', mode: 'claim', sector: id, strength: 1 } as const;
+          if (sectorError(p, command, rows, context.user, next)) continue;
+          const claimed = applyEmpire(p, command, { ...context, sectors: rows, now: next, training: true });
+          p = { ...claimed.profile, expansionProgress: 0 };
+          const changed = claimed.sector!;
+          rows[id] = changed;
+          changes.set(id, changed);
+          p.colony.journal[0].text = 'Автоэкспансия: ' + p.colony.journal[0].text;
+          break;
+        }
+      }
+    }
     shifts++;
     next += SHIFT_MS;
   }
-  return { profile: p, nextShiftAt: next, shifts };
+  return { profile: p, nextShiftAt: next, shifts, sectors: [...changes.values()] };
 }

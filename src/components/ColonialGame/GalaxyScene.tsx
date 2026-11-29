@@ -13,7 +13,14 @@ import {
 import { Canvas, useThree, useFrame, type ThreeEvent } from '@react-three/fiber';
 import { OrbitControls, Html } from '@react-three/drei';
 import { Color, Object3D, Vector3, type InstancedMesh } from 'three';
-import { GALAXY, GALAXY_ROUTES, GALAXY_SIZE, systemPosition, type PublicSector } from '@/lib/colonialGalaxy';
+import {
+  GALAXY,
+  GALAXY_ROUTES,
+  GALAXY_SIZE,
+  systemPosition,
+  SPECIAL_POINTS,
+  type PublicSector,
+} from '@/lib/colonialGalaxy';
 import { FACTION_COLORS } from './galaxyPalette';
 export type MapCommand = {
   kind: 'in' | 'out' | 'reset' | 'focus' | 'left' | 'right' | 'up' | 'down';
@@ -47,13 +54,21 @@ function Systems({
     const dummy = new Object3D();
     GALAXY.forEach((s, i) => {
       dummy.position.set(...POSITIONS[i]);
-      dummy.scale.setScalar(0.35 + s.richness * 0.09);
+      dummy.scale.setScalar(0.19 + s.richness * 0.045);
       dummy.updateMatrix();
       mesh.current!.setMatrixAt(i, dummy.matrix);
       const state = sectors[i];
       mesh.current!.setColorAt(
         i,
-        new Color(state?.relation === 'neutral' ? '#d8c6ac' : FACTION_COLORS[state?.color ?? 6]),
+        new Color(
+          state?.relation === 'neutral'
+            ? s.gateway
+              ? '#8dbe98'
+              : s.special
+                ? '#b9a1df'
+                : '#d8c6ac'
+            : FACTION_COLORS[state?.color ?? 6],
+        ),
       );
     });
     mesh.current.instanceMatrix.needsUpdate = true;
@@ -204,7 +219,7 @@ function Camera({ command, selected }: { command: MapCommand; selected: number }
   useEffect(() => {
     if (!controls.current) return;
     const fit = 1 / Math.min(1, size.width / size.height);
-    camera.position.set(0, 130 * fit, 155 * fit);
+    camera.position.set(0, 310 * fit, 380 * fit);
     controls.current.target.set(0, 0, 0);
     controls.current.update();
     invalidate();
@@ -216,13 +231,13 @@ function Camera({ command, selected }: { command: MapCommand; selected: number }
     if (command.kind === 'reset') {
       const fit = 1 / Math.min(1, size.width / size.height);
       c.target.set(0, 0, 0);
-      camera.position.set(0, 130 * fit, 155 * fit);
+      camera.position.set(0, 310 * fit, 380 * fit);
     } else if (command.kind === 'focus') {
       c.target.set(...POSITIONS[selected]);
       offset.normalize().multiplyScalar(32);
       camera.position.copy(c.target).add(offset);
     } else if (command.kind === 'in' || command.kind === 'out') {
-      const distance = Math.max(9, Math.min(600, offset.length() * (command.kind === 'in' ? 0.75 : 1.3)));
+      const distance = Math.max(9, Math.min(1400, offset.length() * (command.kind === 'in' ? 0.75 : 1.3)));
       camera.position.copy(c.target).add(offset.normalize().multiplyScalar(distance));
     } else {
       const shift = new Vector3(
@@ -243,7 +258,7 @@ function Camera({ command, selected }: { command: MapCommand; selected: number }
       makeDefault
       enableDamping={false}
       minDistance={9}
-      maxDistance={600}
+      maxDistance={1400}
       minPolarAngle={0.15}
       maxPolarAngle={Math.PI * 0.48}
       screenSpacePanning={false}
@@ -294,11 +309,26 @@ function Labels({ selected, hover, enabled }: { selected: number; hover: number 
             }}
           >
             {GALAXY[id].name}
+            {GALAXY[id].gateway
+              ? ' · ⌂ Старт'
+              : GALAXY[id].special
+                ? ' · ◆ ' + SPECIAL_POINTS[GALAXY[id].special!].name
+                : ''}
           </span>
         </Html>
       ))}
     </>
   );
+}
+/** Renderer disposal on a deliberate 2D switch is not a hardware failure. */
+function ContextHealth({ onFailure }: { onFailure: () => void }) {
+  const { gl } = useThree();
+  useEffect(() => {
+    const canvas = gl.domElement;
+    canvas.addEventListener('webglcontextlost', onFailure, { once: true });
+    return () => canvas.removeEventListener('webglcontextlost', onFailure);
+  }, [gl, onFailure]);
+  return null;
 }
 export default function GalaxyScene({
   sectors,
@@ -324,23 +354,23 @@ export default function GalaxyScene({
   return (
     <Boundary onFailure={onFailure}>
       <Canvas
-        camera={{ position: [0, 130, 155], fov: 50, near: 0.1, far: 1400 }}
+        camera={{ position: [0, 310, 380], fov: 50, near: 0.1, far: 3000 }}
         dpr={[1, 1.5]}
         frameloop="demand"
         gl={{ antialias: true, alpha: false }}
         onCreated={({ gl }) => {
           gl.setClearColor('#141719');
-          gl.domElement.addEventListener('webglcontextlost', onFailure, { once: true });
         }}
-        aria-label="Трёхмерная карта 631 системы"
+        aria-label="Трёхмерная карта спиральной галактики"
       >
+        <ContextHealth onFailure={onFailure} />
         <Suspense fallback={null}>
           <Background />
           <Routes selected={selected} lanes={lanes} />
           <Influence sectors={sectors} />
           <Systems sectors={sectors} onSelect={onSelect} onHover={onHover} />
           <mesh position={POSITIONS[selected]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null}>
-            <torusGeometry args={[1.25, 0.07, 6, 32]} />
+            <torusGeometry args={[0.8, 0.05, 6, 32]} />
             <meshBasicMaterial color="#e67e22" toneMapped={false} />
           </mesh>
           <Labels selected={selected} hover={hover} enabled={labels} />

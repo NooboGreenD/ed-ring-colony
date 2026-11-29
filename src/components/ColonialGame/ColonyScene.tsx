@@ -1,4 +1,5 @@
 'use client';
+import BuildingIcon from './BuildingIcon';
 
 import { Suspense, useEffect, useRef, useState, Component, type ReactNode } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
@@ -124,7 +125,7 @@ function Sector({
             cursor: 'pointer',
           }}
         >
-          {SITES[index].name}
+          {b && <BuildingIcon kind={b} />} {SITES[index].name}
           {b ? ` · ${BUILDINGS[b].short}` : pending ? ' · стройка' : ''}
         </button>
       </Html>

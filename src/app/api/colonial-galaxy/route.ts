@@ -3,7 +3,7 @@ import { authFromRequest } from '@/lib/requestUser';
 import { createServiceClient } from '@/lib/supabaseServer';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { publicOrigin } from '@/lib/siteUrl';
-import { applyEmpire, type GalaxyWorld } from '@/lib/colonialGalaxy';
+import { freshEmpire, applyEmpire, type GalaxyWorld } from '@/lib/colonialGalaxy';
 import { galaxySnapshot as snapshot, settleEmpireClock } from '@/lib/colonialGalaxyClock';
 import { parseGalaxyCommand } from '@/lib/colonialGalaxyProtocol';
 export const dynamic = 'force-dynamic';
@@ -14,14 +14,18 @@ const json = (data: unknown, status = 200) =>
     headers: { 'Cache-Control': 'private, no-store', Vary: 'Authorization, Cookie' },
   });
 type Service = ReturnType<typeof createServiceClient>;
-async function overview(svc: Service, user: string): Promise<GalaxyWorld> {
-  const snap = await snapshot(svc);
+async function overview(svc: Service, user: string | null, worldId = 1): Promise<GalaxyWorld> {
+  const snap = await snapshot(svc, worldId);
   const owners = [...new Set(snap.sectors.flatMap((s) => (s.owner ? [s.owner] : [])))];
   const names = new Map<string, string>();
   // Keep PostgREST URLs below proxy request-line limits as the world grows.
   for (let start = 0; start < owners.length; start += 80) {
     const batch = owners.slice(start, start + 80);
-    const flags = await svc.from('colonial_game_profiles').select('user_id,visible').in('user_id', batch);
+    const flags = await svc
+      .from('colonial_world_profiles')
+      .select('user_id,visible')
+      .eq('world_id', worldId)
+      .in('user_id', batch);
     if (flags.error) throw flags.error;
     const visible = (flags.data ?? []).filter((p) => p.visible).map((p) => p.user_id);
     if (visible.length) {
@@ -30,11 +34,12 @@ async function overview(svc: Service, user: string): Promise<GalaxyWorld> {
       for (const p of people.data ?? []) names.set(p.id, (p.cmdr_name || 'CMDR').slice(0, 64));
     }
   }
-  const rank = await svc.rpc('colonial_galaxy_ranking', { p_user: user });
+  const rank = await svc.rpc('colonial_world_ranking', { p_user: user, p_world_id: worldId });
   if (rank.error) throw rank.error;
   const events = await svc
-    .from('colonial_galaxy_events')
+    .from('colonial_world_events')
     .select('sector,kind,created_at')
+    .eq('world_id', worldId)
     .order('id', { ascending: false })
     .limit(12);
   if (events.error) throw events.error;
@@ -89,17 +94,32 @@ async function body(request: Request) {
 export async function GET(request: Request) {
   try {
     const { user } = await authFromRequest(request);
-    if (!user) return json({ error: 'Войдите в аккаунт проекта.' }, 401);
-    if (!checkRateLimit(`colonial-galaxy:read:${user.id}`, 120))
+
+    if (
+      !checkRateLimit(
+        `colonial-galaxy:read:${user?.id ?? request.headers.get('x-forwarded-for')?.split(',')[0] ?? 'public'}`,
+        120,
+      )
+    )
       return json({ error: 'Слишком много запросов.' }, 429);
+    const worldId = Number(new URL(request.url).searchParams.get('world') ?? 1);
+    if (!Number.isSafeInteger(worldId) || worldId < 1 || worldId > 2147483647)
+      return json({ error: 'Некорректный мир.' }, 400);
     const svc = createServiceClient();
+    const listed = await svc.rpc('colonial_world_list', { p_user: user?.id ?? null });
+    if (listed.error) throw listed.error;
+    if (!(listed.data ?? []).some((w: { id: number }) => w.id === worldId))
+      return json({ error: 'Мир не найден.' }, 404);
+    const settled = user ? await settleEmpireClock(svc, user.id, Date.now(), worldId) : null;
     return json({
-      account: (await settleEmpireClock(svc, user.id)).account,
-      world: await overview(svc, user.id),
+      worldId,
+      worlds: listed.data,
+      account: settled?.account ?? null,
+      world: await overview(svc, user?.id ?? null, worldId),
     });
   } catch {
     return json(
-      { error: 'Галактика недоступна. Проверьте подключение и миграции галактики/автоматических смен.' },
+      { error: 'Галактика недоступна. Проверьте подключение и миграции миров/автоматических смен.' },
       503,
     );
   }
@@ -115,23 +135,45 @@ export async function POST(request: Request) {
     if (!user) return json({ error: 'Войдите в аккаунт проекта.' }, 401);
     if (!checkRateLimit(`colonial-galaxy:write:${user.id}`, 90))
       return json({ error: 'Слишком много приказов.' }, 429);
-    let parsed;
+    let parsed, worldId: number;
+    const svc = createServiceClient();
     try {
-      parsed = parseGalaxyCommand(await body(request));
+      const raw = await body(request);
+      worldId = raw?.worldId;
+      if (!Number.isSafeInteger(worldId) || worldId < 0 || worldId > 2147483647) throw Error('Укажите мир.');
+      if (raw.op === 'join') {
+        if (Object.keys(raw).sort().join(',') !== 'op,worldId') throw Error('Некорректное вступление.');
+        if (!checkRateLimit(`colonial-galaxy:join:${user.id}`, 5))
+          return json({ error: 'Слишком много вступлений. Попробуйте позже.' }, 429);
+        const joined = await svc.rpc('colonial_world_join', {
+          p_user: user.id,
+          p_requested: worldId,
+          p_document: freshEmpire(),
+        });
+        if (joined.error) throw joined.error;
+        return json({ worldId: joined.data, joined: true });
+      }
+      if (worldId < 1) throw Error('Укажите мир.');
+      const { worldId: _, ...command } = raw;
+      parsed = parseGalaxyCommand(command);
     } catch (e) {
       return json({ error: e instanceof Error ? e.message : 'Некорректный приказ.' }, 400);
     }
-    const svc = createServiceClient();
     const now = Date.now();
-    const { account } = await settleEmpireClock(svc, user.id, now);
-    const snap = await snapshot(svc);
+    const { account } = await settleEmpireClock(svc, user.id, now, worldId);
+    if (!account) return json({ error: 'Вы наблюдаете этот мир. Сначала вступите.' }, 403);
+    const snap = await snapshot(svc, worldId);
     if (account.nextShiftAt <= now)
       return json({ error: 'Рассчитываются пропущенные смены. Обновите профиль.' }, 409);
-    if (parsed.command.op === 'sector') {
+    let defenderAccount: Awaited<ReturnType<typeof settleEmpireClock>>['account'] = null;
+    let defenderId: string | null = null;
+    if (parsed.command.op === 'sector' || parsed.command.op === 'battle') {
       const defender = snap.sectors[parsed.command.sector]?.owner;
       if (defender && defender !== user.id) {
-        const settled = await settleEmpireClock(svc, defender, now);
-        if (settled.account.nextShiftAt <= now)
+        const settled = await settleEmpireClock(svc, defender, now, worldId);
+        defenderAccount = settled.account;
+        defenderId = defender;
+        if (settled.account && settled.account.nextShiftAt <= now)
           return json({ error: 'Рассчитываются смены защитника. Обновите карту.' }, 409);
       }
     }
@@ -143,17 +185,31 @@ export async function POST(request: Request) {
         user: user.id,
         sectors: snap.sectors,
         now: Date.now(),
+        defender: defenderAccount?.profile,
       });
     } catch (e) {
       return json({ error: e instanceof Error ? e.message : 'Приказ недоступен.' }, 400);
     }
-    const result = await svc.rpc('colonial_galaxy_commit', {
+    const result = await svc.rpc(next.defender ? 'colonial_world_battle_commit' : 'colonial_world_commit', {
+      ...(next.defender
+        ? {
+            p_defender: defenderId,
+            p_defender_expected: defenderAccount?.version,
+            p_defender_document: next.defender,
+          }
+        : {}),
+      p_world_id: worldId,
       p_user: user.id,
       p_expected: account.version,
       p_world: snap.revision,
       p_document: next.profile,
       p_sector: next.sector ?? null,
-      p_kind: parsed.command.op === 'sector' ? parsed.command.mode : null,
+      p_kind:
+        parsed.command.op === 'battle'
+          ? 'attack'
+          : parsed.command.op === 'sector'
+            ? parsed.command.mode
+            : null,
     });
     if (result.error) throw result.error;
     if (result.data === null)

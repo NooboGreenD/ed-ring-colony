@@ -1,3 +1,5 @@
+import { SHIPS, SPECIALTIES, type Ship, type Specialty } from './colonialFleet.ts';
+import { RESOURCE_NAMES, type Resource } from './colonialGame.ts';
 import { parseAccountCommand } from './colonialGameProtocol.ts';
 import { GALAXY_SIZE, TECH, type EmpireCommand, type Technology } from './colonialGalaxy.ts';
 const record = (v: unknown): v is Record<string, unknown> =>
@@ -20,7 +22,51 @@ export function parseGalaxyCommand(raw: unknown): {
     throw Error('Некорректная версия.');
   const head = ['version', 'worldVersion', 'op'];
   let command: EmpireCommand;
-  if (raw.op === 'action' && exact(raw, [...head, 'action'])) {
+  if (
+    raw.op === 'dyson' &&
+    exact(raw, [...head, 'resource', 'amount']) &&
+    typeof raw.resource === 'string' &&
+    Object.hasOwn(RESOURCE_NAMES, raw.resource) &&
+    Number.isSafeInteger(raw.amount) &&
+    (raw.amount as number) > 0 &&
+    (raw.amount as number) <= 100000
+  )
+    command = { op: 'dyson', resource: raw.resource as Resource, amount: raw.amount as number };
+  else if (
+    raw.op === 'ship' &&
+    exact(raw, [...head, 'ship', 'quantity']) &&
+    typeof raw.ship === 'string' &&
+    Object.hasOwn(SHIPS, raw.ship) &&
+    Number.isInteger(raw.quantity) &&
+    (raw.quantity as number) >= 1 &&
+    (raw.quantity as number) <= 10
+  )
+    command = { op: 'ship', ship: raw.ship as Ship, quantity: raw.quantity as number };
+  else if (
+    raw.op === 'recruit' &&
+    exact(raw, [...head, 'specialty']) &&
+    typeof raw.specialty === 'string' &&
+    Object.hasOwn(SPECIALTIES, raw.specialty)
+  )
+    command = { op: 'recruit', specialty: raw.specialty as Specialty };
+  else if (
+    raw.op === 'commander' &&
+    exact(raw, [...head, 'id', 'mode']) &&
+    Number.isInteger(raw.id) &&
+    (raw.id as number) >= 1 &&
+    (raw.id as number) <= 3 &&
+    ['train', 'assign'].includes(raw.mode as string)
+  )
+    command = { op: 'commander', id: raw.id as number, mode: raw.mode as 'train' | 'assign' };
+  else if (
+    raw.op === 'battle' &&
+    exact(raw, [...head, 'sector']) &&
+    Number.isInteger(raw.sector) &&
+    (raw.sector as number) >= 0 &&
+    (raw.sector as number) < GALAXY_SIZE
+  )
+    command = { op: 'battle', sector: raw.sector as number };
+  else if (raw.op === 'action' && exact(raw, [...head, 'action'])) {
     const parsed = parseAccountCommand({
       version: raw.version,
       op: 'action',
@@ -47,6 +93,8 @@ export function parseGalaxyCommand(raw: unknown): {
     command = { op: 'research', tech: raw.tech as Technology };
   else if (raw.op === 'visibility' && exact(raw, [...head, 'visible']) && typeof raw.visible === 'boolean')
     command = { op: 'visibility', visible: raw.visible };
+  else if (raw.op === 'expansion' && exact(raw, [...head, 'paused']) && typeof raw.paused === 'boolean')
+    command = { op: 'expansion', paused: raw.paused };
   else if (raw.op === 'relief' && exact(raw, head)) command = { op: 'relief' };
   else if (
     raw.op === 'sector' &&

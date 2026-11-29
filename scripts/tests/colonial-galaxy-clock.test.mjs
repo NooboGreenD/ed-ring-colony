@@ -23,25 +23,30 @@ old.lastAdvanceAt = 1;
 await db.query('SELECT colonial_game_commit($1,0,$2)', [alice, JSON.stringify(old)]);
 const migrationAt = Date.now();
 await db.exec(readFileSync('supabase/migrations/20261205090000_colonial_galaxy_auto_shifts.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261206090000_colonial_galaxy_worlds.sql', 'utf8'));
 const svc = pgliteClient({ db });
 const clock = await import(await bundleFile({ entry: 'src/lib/colonialGalaxyClock.ts' }));
 const now = () => Date.now();
 const read = () => clock.clockAccount(svc, alice);
 const tickAt = async (user, tick) =>
-  db.query('UPDATE colonial_game_profiles SET next_shift_at=$2 WHERE user_id=$1', [
+  db.query('UPDATE colonial_world_profiles SET next_shift_at=$2 WHERE user_id=$1', [
     user,
     new Date(tick).toISOString(),
   ]);
 async function reset() {
   await db.exec(
-    `TRUNCATE colonial_game_profiles;UPDATE colonial_galaxy_sectors SET owner=NULL,garrison=0,development=1,version=1,shield_until='epoch';UPDATE colonial_galaxy_meta SET revision=1;`,
+    `TRUNCATE colonial_world_profiles CASCADE;INSERT INTO colonial_world_sectors(world_id,id) SELECT 1,generate_series(0,2610);UPDATE colonial_world_sectors SET owner=NULL,garrison=0,development=1,version=1,shield_until='epoch';UPDATE colonial_worlds SET revision=1;`,
   );
 }
 async function seed(user, p = freshEmpire()) {
-  await db.query('SELECT colonial_game_commit($1,0,$2)', [user, JSON.stringify(p)]);
+  await db.query('INSERT INTO colonial_world_profiles(world_id,user_id,version,document) VALUES(1,$1,1,$2)', [
+    user,
+    JSON.stringify(p),
+  ]);
 }
 async function directOrder(user, version, profile, sector = null) {
-  return await svc.rpc('colonial_galaxy_commit', {
+  return await svc.rpc('colonial_world_commit', {
+    p_world_id: 1,
     p_user: user,
     p_expected: version,
     p_world: 1,
@@ -60,10 +65,12 @@ test('migration starts a new ten-minute period without retroactive debit or rese
   assert.ok(account.nextShiftAt < migrationAt + SHIFT_MS + 3000);
   assert.equal((await clock.settleEmpireClock(svc, alice)).shifts, 0);
 });
-test('first visit enrolls a persistent profile; all clocks come from the database', async () => {
+test('reading does not enroll; explicit join creates a persistent database clock', async () => {
   await reset();
-  const before = now(),
-    account = await read();
+  assert.equal(await read(), null);
+  const before = now();
+  await svc.rpc('colonial_world_join', { p_user: alice, p_requested: 1, p_document: freshEmpire() });
+  const account = await read();
   assert.equal(account.version, 1);
   assert.equal(account.profile.colony.cycle, 1);
   assert.ok(account.nextShiftAt >= before + SHIFT_MS);
@@ -77,7 +84,7 @@ test('offline worker processes income, construction and arrivals without a brows
   p.colony.construction = [{ site: 0, building: 'solar', eta: 1 }];
   p.colony.freight = [{ cargo: 'alloy', quantity: 10, eta: 1 }];
   await seed(alice, p);
-  await db.query('UPDATE colonial_galaxy_sectors SET owner=$1,garrison=1,development=3 WHERE id=0', [alice]);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1,development=3 WHERE id=0', [alice]);
   const due = now() - 1000;
   await tickAt(alice, due);
   const result = await Promise.all([clock.runDueGalaxyShifts(svc), clock.runDueGalaxyShifts(svc)]);
@@ -132,8 +139,9 @@ test('world-CAS fences a stale clock calculation, and retries use the winning pr
   const a = await read();
   const snap = await clock.galaxySnapshot(svc);
   const next = advanceDueEmpire(a.profile, due, now(), { user: alice, sectors: snap.sectors });
-  await db.exec('UPDATE colonial_galaxy_meta SET revision=2');
-  const result = await svc.rpc('colonial_galaxy_clock_commit', {
+  await db.exec('UPDATE colonial_worlds SET revision=2');
+  const result = await svc.rpc('colonial_world_clock_commit', {
+    p_world_id: 1,
     p_user: alice,
     p_expected: a.version,
     p_world: 1,
@@ -149,7 +157,7 @@ test('orders cannot change development or ownership before all due owner income 
   await reset();
   await seed(alice);
   await seed(bob);
-  await db.query('UPDATE colonial_galaxy_sectors SET owner=$1,garrison=1 WHERE id=0', [bob]);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE id=0', [bob]);
   const due = now() - SHIFT_MS - 1000;
   await tickAt(bob, due);
   const a = await read(),
@@ -173,7 +181,8 @@ test('due actors are fenced; invalid clock transitions and direct browser access
   const a = await read();
   assert.equal((await directOrder(alice, a.version, a.profile)).data, null);
   for (const next of [due, due + 1, due + SHIFT_MS * 145, now() + SHIFT_MS * 2]) {
-    const result = await svc.rpc('colonial_galaxy_clock_commit', {
+    const result = await svc.rpc('colonial_world_clock_commit', {
+      p_world_id: 1,
       p_user: alice,
       p_expected: a.version,
       p_world: 1,
@@ -186,7 +195,7 @@ test('due actors are fenced; invalid clock transitions and direct browser access
   }
   await db.exec('SET ROLE authenticated');
   await assert.rejects(
-    db.query('SELECT colonial_galaxy_clock_commit($1,1,1,$2,now(),now())', [
+    db.query('SELECT colonial_world_clock_commit(1,$1,1,1,$2,now(),now())', [
       alice,
       JSON.stringify(a.profile),
     ]),
@@ -201,7 +210,7 @@ test('batch job reports failures without leaking profile documents or private ID
   const bad = {
     ...svc,
     rpc(name, args) {
-      if (name === 'colonial_galaxy_clock_commit')
+      if (name === 'colonial_world_clock_commit')
         return Promise.resolve({ data: null, error: { message: 'injected failure' } });
       return svc.rpc(name, args);
     },
@@ -275,4 +284,31 @@ test('offline scheduler persists automatic repairs and duplicate runs do not con
   assert.match(result.profile.colony.journal[0].text, /Авторемонт/);
   assert.equal((await clock.runDueGalaxyShifts(svc)).shifts, 0);
   assert.deepEqual((await read()).profile, result.profile);
+});
+
+test('offline shipyard construction is persisted once and pauses while the yard is mothballed', async () => {
+  await reset();
+  const p = freshEmpire();
+  p.colony.sites[0] = 'factory';
+  p.fleet = {
+    ships: { frigate: 0, cruiser: 0, carrier: 0, titan: 0 },
+    queue: [{ ship: 'frigate', quantity: 2, eta: 2 }],
+    commanders: [],
+    assigned: null,
+    reports: [],
+  };
+  await seed(alice, p);
+  await tickAt(alice, now() - SHIFT_MS - 1000);
+  const results = await Promise.all([clock.runDueGalaxyShifts(svc), clock.runDueGalaxyShifts(svc)]);
+  assert.equal(
+    results.reduce((n, r) => n + r.shifts, 0),
+    2,
+  );
+  assert.equal((await read()).profile.fleet.ships.frigate, 2);
+  assert.equal((await read()).profile.fleet.queue.length, 0);
+  p.colony.enabled[0] = false;
+  await db.query('UPDATE colonial_world_profiles SET document=$1', [JSON.stringify(p)]);
+  await tickAt(alice, now() - SHIFT_MS - 1000);
+  await clock.runDueGalaxyShifts(svc);
+  assert.equal((await read()).profile.fleet.queue[0].eta, 2);
 });

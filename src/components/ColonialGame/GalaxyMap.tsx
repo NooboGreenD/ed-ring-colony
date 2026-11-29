@@ -1,7 +1,7 @@
 'use client';
 import dynamic from 'next/dynamic';
 import { memo, useEffect, useMemo, useState } from 'react';
-import { GALAXY, GALAXY_SIZE, GALAXY_ROUTES, type PublicSector } from '@/lib/colonialGalaxy';
+import { GALAXY, GALAXY_SIZE, GALAXY_ROUTES, SPECIAL_POINTS, type PublicSector } from '@/lib/colonialGalaxy';
 import type { MapCommand } from './GalaxyScene';
 import { FACTION_COLORS } from './galaxyPalette';
 import styles from './Galaxy.module.css';
@@ -42,7 +42,9 @@ function GalaxyMap({
   const results = useMemo(
     () =>
       GALAXY.filter((s) =>
-        `${s.name} ${s.id + 1}`.toLocaleLowerCase('ru').includes(query.toLocaleLowerCase('ru').trim()),
+        `${s.name} ${s.id + 1} ${s.gateway ? 'стартовый маяк' : ''} ${s.special ? 'бонус ' + SPECIAL_POINTS[s.special].name : ''}`
+          .toLocaleLowerCase('ru')
+          .includes(query.toLocaleLowerCase('ru').trim()),
       ),
     [query],
   );
@@ -75,7 +77,8 @@ function GalaxyMap({
         <div>
           <span className={styles.mapTitle}>Галактический рубеж</span>
           <small>
-            {GALAXY_SIZE} система · {fallback ? 'резервная 2D-схема' : 'объёмная карта'} · мягкие зоны влияния
+            {GALAXY_SIZE} систем · 4 рукава · {fallback ? 'резервная 2D-схема' : 'объёмная карта'} · мягкие
+            зоны влияния
           </small>
         </div>
         <button
@@ -109,7 +112,7 @@ function GalaxyMap({
           <svg
             role="img"
             aria-label="Резервная схема галактики"
-            viewBox={`${-1240 / zoom + pan.x} ${-1080 / zoom + pan.y} ${2480 / zoom} ${2160 / zoom}`}
+            viewBox={`${-2600 / zoom + pan.x} ${-2600 / zoom + pan.y} ${5200 / zoom} ${5200 / zoom}`}
             preserveAspectRatio="xMidYMid meet"
           >
             <defs>
@@ -136,7 +139,20 @@ function GalaxyMap({
               ))}
             {GALAXY.map((s) => (
               <g key={s.id} onClick={() => onSelect(s.id)}>
-                <title>{s.name}</title>
+                <title>
+                  {s.name}
+                  {s.gateway ? ' · стартовый маяк' : s.special ? ' · ' + SPECIAL_POINTS[s.special].name : ''}
+                </title>
+                {(s.gateway || s.special) && (
+                  <circle
+                    cx={s.x}
+                    cy={s.y}
+                    r="18"
+                    fill="none"
+                    stroke={s.gateway ? '#8da78e' : '#b9a1df'}
+                    strokeWidth="4"
+                  />
+                )}
                 {sectors[s.id]?.relation !== 'neutral' && (
                   <circle
                     cx={s.x}
@@ -207,6 +223,10 @@ function GalaxyMap({
             Свободные системы
           </span>
         </div>
+        <p className={styles.mapLegend}>
+          ⌂ Зелёные маяки — старт новых пилотов · ◆ Сиреневые точки — бонус владельцу · захваты только по
+          линиям маршрутов
+        </p>
         <details className={styles.catalog}>
           <summary>Навигатор систем · поиск и выбор с клавиатуры</summary>
           <label>
@@ -214,7 +234,7 @@ function GalaxyMap({
             <input
               type="search"
               aria-label="Поиск системы"
-              placeholder="Название или номер…"
+              placeholder="Название, номер, старт, бонус…"
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
@@ -226,6 +246,7 @@ function GalaxyMap({
             {results.slice(page * 20, page * 20 + 20).map((s) => (
               <button type="button" key={s.id} aria-pressed={selected === s.id} onClick={() => choose(s.id)}>
                 {String(s.id + 1).padStart(3, '0')} · {s.name}
+                {s.gateway ? ' · ⌂ Старт' : s.special ? ' · ◆ Бонус' : ''}
                 <small>
                   {sectors[s.id]?.relation === 'own'
                     ? 'Ваша система'
