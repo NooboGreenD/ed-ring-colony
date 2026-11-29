@@ -13,6 +13,7 @@ import {
 const storage = (page: Page) =>
   page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), GALAXY_SAVE_KEY);
 async function guest(page: Page, claimReady = true) {
+  await page.clock.install();
   await page.route('**/api/**', (r) => r.fulfill({ json: {} }));
   await page.goto('/ColonialGame');
   await expect(page.getByRole('group', { name: 'Стратегическая карта галактики' })).toBeVisible();
@@ -44,7 +45,7 @@ for (const width of [360, 390, 1440])
     await page.getByRole('button', { name: 'Колония', exact: true }).click();
     await page.getByRole('button', { name: 'Строить: Энергия', exact: true }).click();
     expect((await storage(page)).profile.colony.construction[0].building).toBe('solar');
-    await page.getByRole('button', { name: 'Завершить смену →', exact: true }).click();
+    await page.clock.fastForward(600001);
     expect((await storage(page)).profile.colony.sites[0]).toBe('solar');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     await page.getByRole('button', { name: 'Галактика', exact: true }).click();
@@ -63,7 +64,7 @@ test('Galaxy v3: no deadline or mission completion at turn 200; zero-integrity h
   await guest(page, false);
   await page.getByRole('button', { name: 'Спасательный рейс', exact: true }).click();
   expect((await storage(page)).profile.colony.integrity).toBe(40);
-  await page.getByRole('button', { name: 'Завершить смену →', exact: true }).click();
+  await page.clock.fastForward(600001);
   expect((await storage(page)).profile.colony.cycle).toBe(201);
   expect((await storage(page)).profile.colony.outcome).toBe('playing');
   await expect(page.getByRole('button', { name: 'Провести приёмку', exact: true })).toHaveCount(0);
@@ -352,7 +353,7 @@ for (const width of [360, 390, 1440])
     const bars = page.getByRole('progressbar', { name: 'Строительство: Гелиос', exact: true });
     await expect(bars).toHaveCount(2);
     await expect(bars.first()).toHaveAttribute('value', '0');
-    await page.getByRole('button', { name: 'Завершить смену →', exact: true }).click();
+    await page.clock.fastForward(600001);
     await expect(bars.first()).toHaveAttribute('value', '1');
     await expect(bars.first()).toHaveAttribute('aria-valuetext', '33% · осталось смен: 2');
     await page.reload();
@@ -361,11 +362,108 @@ for (const width of [360, 390, 1440])
     await economy.scrollIntoViewIfNeeded();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     await page.screenshot({ path: `.cache/colony-economy-${width}.png`, fullPage: true });
-    await page.getByRole('button', { name: 'Завершить смену →', exact: true }).click();
+    await page.clock.fastForward(600001);
     await expect(bars.first()).toHaveAttribute('aria-valuetext', '67% · осталось смен: 1');
-    await page.getByRole('button', { name: 'Завершить смену →', exact: true }).click();
+    await page.clock.fastForward(600001);
     await expect(bars).toHaveCount(0);
     await expect(economy.getByRole('article', { name: 'Баланс: Компоненты', exact: true })).toContainText(
       '+3',
     );
   });
+
+test('Automatic shifts: no manual button, no early completion, and saved offline turns advance construction', async ({
+  page,
+}) => {
+  await guest(page);
+  await expect(page.getByRole('button', { name: 'Завершить смену →', exact: true })).toHaveCount(0);
+  const timer = page.getByRole('timer', { name: 'До автоматической смены', exact: true });
+  await expect(timer).toContainText('Автосмена через');
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()));
+  const last = (await storage(page)).profile.lastAdvanceAt;
+  const remaining = last + 600000 - (await page.evaluate(() => Date.now()));
+  await page.clock.fastForward(remaining - 1);
+  expect((await storage(page)).profile.colony.cycle).toBe(1);
+  await page.clock.fastForward(1001);
+  await expect.poll(async () => (await storage(page)).profile.colony.cycle).toBe(2);
+  await page.evaluate((key) => {
+    const save = JSON.parse(localStorage.getItem(key)!);
+    save.profile.lastAdvanceAt = Date.now() - 1800000;
+    save.profile.colony.construction = [{ site: 0, building: 'mine', eta: 2 }];
+    localStorage.setItem(key, JSON.stringify(save));
+  }, GALAXY_SAVE_KEY);
+  await page.reload();
+  await expect.poll(async () => (await storage(page)).profile.colony.cycle).toBe(5);
+  expect((await storage(page)).profile.colony.sites[0]).toBe('mine');
+});
+
+test('Automatic shifts: online view reads server updates without posting turns and resumes on tab focus', async ({
+  page,
+  baseURL,
+}) => {
+  await session(page, baseURL!);
+  const start = Date.now();
+  await page.clock.install({ time: start });
+  await page.clock.pauseAt(start);
+  let serverAt = start,
+    reads = 0,
+    writes = 0;
+  let account: EmpireAccount = { version: 1, profile: freshEmpire(), nextShiftAt: start + 600000 };
+  const world = {
+    revision: 1,
+    sectors: GALAXY.map((s) => ({
+      id: s.id,
+      relation: 'neutral',
+      name: 'Свободная система',
+      color: 6,
+      garrison: 0,
+      development: 1,
+      shieldUntil: 0,
+      version: 1,
+    })),
+    leaderboard: [],
+    events: [],
+    serverTime: start,
+  };
+  await page.route('**/api/colonial-galaxy', async (route) => {
+    if (route.request().method() === 'POST') {
+      writes++;
+      return route.fulfill({ status: 400, json: { error: 'No manual turns' } });
+    }
+    reads++;
+    if (serverAt >= account.nextShiftAt!) {
+      account = {
+        version: account.version + 1,
+        profile: applyEmpire(
+          account.profile,
+          { op: 'action', action: { type: 'advance' } },
+          { user: 'fixture', sectors: [], now: account.nextShiftAt!, training: true },
+        ).profile,
+        nextShiftAt: account.nextShiftAt! + 600000,
+      };
+    }
+    return route.fulfill({ json: { account, world: { ...world, serverTime: serverAt } } });
+  });
+  await page.goto('/ColonialGame');
+  await expect(page.getByText('ОБЩИЙ МИР · КОМАНДИР В СЕТИ', { exact: true })).toBeVisible();
+  await expect(page.getByRole('timer')).toContainText('10:00');
+  serverAt = start + 600001;
+  await page.clock.fastForward(600001);
+  await expect.poll(() => account.profile.colony.cycle).toBe(2);
+  await expect(page.getByRole('timer')).toContainText('10:00');
+  await page.clock.fastForward(1000);
+  await expect(page.getByRole('timer')).toContainText('09:59');
+  await page.evaluate(() =>
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' }),
+  );
+  const before = reads;
+  serverAt += 600000;
+  await page.clock.fastForward(600000);
+  expect(reads).toBe(before);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect.poll(() => account.profile.colony.cycle).toBe(3);
+  expect(writes).toBe(0);
+  await expect(page.getByRole('button', { name: 'Завершить смену →', exact: true })).toHaveCount(0);
+});

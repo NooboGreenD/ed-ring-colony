@@ -27,6 +27,7 @@ await db.query('SELECT colonial_game_commit($1,0,$2)', [
 ]);
 await db.exec(readFileSync('supabase/migrations/20261203090000_colonial_galaxy.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261204090000_colonial_galaxy_expansion.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261205090000_colonial_galaxy_auto_shifts.sql', 'utf8'));
 const state = { db, userId: alice, log: [] };
 globalThis.cgService = pgliteClient(state);
 globalThis.cgUser = alice;
@@ -122,7 +123,7 @@ test('two different players racing for one neutral system produce one winner and
   const second = post(beforeBob.account, beforeBob.world, claim);
   const responses = await Promise.all([first, second]);
   assert.deepEqual(responses.map((r) => r.status).sort(), [200, 409]);
-  assert.equal((await db.query('SELECT count(*)::int n FROM colonial_game_profiles')).rows[0].n, 1);
+  assert.equal((await db.query('SELECT count(*)::int n FROM colonial_game_profiles')).rows[0].n, 2);
   const rows = (await db.query('SELECT owner FROM colonial_galaxy_sectors WHERE id=0')).rows;
   assert.ok([alice, bob].includes(rows[0].owner));
 });
@@ -185,12 +186,11 @@ test('shield/cooldowns and economic pacing are server-enforced even for direct H
   );
   const initial = (await read()).body;
   assert.equal((await post(initial.account, initial.world, { ...claim, mode: 'attack' })).status, 400);
+  const version = initial.account.version;
   const first = await post(initial.account, initial.world, { op: 'action', action: { type: 'advance' } });
-  assert.equal(first.status, 200);
-  assert.equal(
-    (await post(first.body.account, initial.world, { op: 'action', action: { type: 'advance' } })).status,
-    400,
-  );
+  assert.equal(first.status, 400);
+  assert.equal((await read()).body.account.version, version);
+  assert.equal((await read()).body.account.profile.colony.cycle, 1);
 });
 test('privacy opt-out hides names/ranking but retains honest anonymous territory ownership', async () => {
   await reset();
@@ -358,4 +358,42 @@ test('expanded-world owner lookups are bounded batches and preserve publication 
     await db.query('DELETE FROM auth.users WHERE id = ANY($1)', [ids]);
     await db.query('DELETE FROM public_profiles WHERE id = ANY($1)', [ids]);
   }
+});
+
+test('reading settles offline shifts before showing a profile; stale orders cannot spend from pre-shift state', async () => {
+  await reset();
+  const initial = (await read()).body;
+  await db.query('UPDATE colonial_game_profiles SET next_shift_at=$2 WHERE user_id=$1', [
+    alice,
+    new Date(Date.now() - 600001).toISOString(),
+  ]);
+  const stale = await post(initial.account, initial.world, {
+    op: 'action',
+    action: { type: 'build', site: 0, building: 'solar' },
+  });
+  assert.equal(stale.status, 409);
+  const refreshed = (await read()).body;
+  assert.equal(refreshed.account.profile.colony.cycle, 3);
+  assert.ok(refreshed.account.nextShiftAt > Date.now());
+  assert.equal(refreshed.account.profile.colony.construction.length, 0);
+  const version = refreshed.account.version;
+  assert.equal(
+    (await post(refreshed.account, refreshed.world, { op: 'action', action: { type: 'advance' } })).status,
+    400,
+  );
+  assert.equal(
+    (
+      await api.POST(
+        req({
+          version,
+          worldVersion: 1,
+          op: 'action',
+          action: { type: 'advance' },
+          now: Date.now() + 600000,
+        }),
+      )
+    ).status,
+    400,
+  );
+  assert.equal((await read()).body.account.version, version);
 });

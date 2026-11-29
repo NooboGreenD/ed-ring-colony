@@ -3,15 +3,8 @@ import { authFromRequest } from '@/lib/requestUser';
 import { createServiceClient } from '@/lib/supabaseServer';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { publicOrigin } from '@/lib/siteUrl';
-import {
-  GALAXY_SIZE,
-  freshEmpire,
-  normalizeEmpire,
-  applyEmpire,
-  type EmpireAccount,
-  type SectorState,
-  type GalaxyWorld,
-} from '@/lib/colonialGalaxy';
+import { applyEmpire, type GalaxyWorld } from '@/lib/colonialGalaxy';
+import { galaxySnapshot as snapshot, settleEmpireClock } from '@/lib/colonialGalaxyClock';
 import { parseGalaxyCommand } from '@/lib/colonialGalaxyProtocol';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -21,23 +14,6 @@ const json = (data: unknown, status = 200) =>
     headers: { 'Cache-Control': 'private, no-store', Vary: 'Authorization, Cookie' },
   });
 type Service = ReturnType<typeof createServiceClient>;
-async function load(svc: Service, user: string): Promise<EmpireAccount> {
-  const { data, error } = await svc
-    .from('colonial_game_profiles')
-    .select('version,document')
-    .eq('user_id', user)
-    .maybeSingle();
-  if (error) throw error;
-  return data
-    ? { version: data.version, profile: normalizeEmpire(data.document) }
-    : { version: 0, profile: freshEmpire() };
-}
-async function snapshot(svc: Service): Promise<{ revision: number; sectors: SectorState[] }> {
-  const { data, error } = await svc.rpc('colonial_galaxy_snapshot');
-  if (error || !data?.revision || data.sectors?.length !== GALAXY_SIZE)
-    throw error ?? Error('Galaxy migration missing');
-  return data;
-}
 async function overview(svc: Service, user: string): Promise<GalaxyWorld> {
   const snap = await snapshot(svc);
   const owners = [...new Set(snap.sectors.flatMap((s) => (s.owner ? [s.owner] : [])))];
@@ -117,9 +93,15 @@ export async function GET(request: Request) {
     if (!checkRateLimit(`colonial-galaxy:read:${user.id}`, 120))
       return json({ error: 'Слишком много запросов.' }, 429);
     const svc = createServiceClient();
-    return json({ account: await load(svc, user.id), world: await overview(svc, user.id) });
+    return json({
+      account: (await settleEmpireClock(svc, user.id)).account,
+      world: await overview(svc, user.id),
+    });
   } catch {
-    return json({ error: 'Галактика недоступна. Проверьте подключение и миграцию v3.' }, 503);
+    return json(
+      { error: 'Галактика недоступна. Проверьте подключение и миграции галактики/автоматических смен.' },
+      503,
+    );
   }
 }
 export async function POST(request: Request) {
@@ -140,8 +122,19 @@ export async function POST(request: Request) {
       return json({ error: e instanceof Error ? e.message : 'Некорректный приказ.' }, 400);
     }
     const svc = createServiceClient();
-    const account = await load(svc, user.id);
+    const now = Date.now();
+    const { account } = await settleEmpireClock(svc, user.id, now);
     const snap = await snapshot(svc);
+    if (account.nextShiftAt <= now)
+      return json({ error: 'Рассчитываются пропущенные смены. Обновите профиль.' }, 409);
+    if (parsed.command.op === 'sector') {
+      const defender = snap.sectors[parsed.command.sector]?.owner;
+      if (defender && defender !== user.id) {
+        const settled = await settleEmpireClock(svc, defender, now);
+        if (settled.account.nextShiftAt <= now)
+          return json({ error: 'Рассчитываются смены защитника. Обновите карту.' }, 409);
+      }
+    }
     if (account.version !== parsed.version || snap.revision !== parsed.worldVersion)
       return json({ error: 'Мир или профиль изменился. Обновите карту. Приказ не повторялся.' }, 409);
     let next;
@@ -167,7 +160,7 @@ export async function POST(request: Request) {
       return json({ error: 'Другой приказ уже изменил галактику. Обновите карту.' }, 409);
     // Never let an optional overview failure disguise a committed purchase/battle.
     return json({
-      account: { version: result.data, profile: next.profile },
+      account: { version: result.data, profile: next.profile, nextShiftAt: account.nextShiftAt },
       message: next.message,
       worldChanged: !!next.sector,
     });
