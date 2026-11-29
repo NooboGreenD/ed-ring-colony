@@ -20,7 +20,6 @@ import {
   SCREEN_FADE_CURVE,
   SCREEN_FADE_FLOOR,
   SCREEN_MIN_PIXELS,
-  TONE_SATURATION,
   alphaScaleFor,
   buildNebulaBuckets,
   buildNebulaPuffs,
@@ -29,6 +28,7 @@ import {
   gameToneRgb,
   mixWhite,
   puffCountFor,
+  photographicGasColor,
 } from '../../src/lib/nebulaClouds.ts';
 
 /* ──────────────────────────────────────────────────────────────────────────
@@ -130,7 +130,7 @@ test('облако: раскладка детерминированная и в 
     buildNebulaPuffs(nebula, project(nebula), [], first);
     buildNebulaPuffs(nebula, project(nebula), [], second);
 
-    assert.deepEqual(first.centers, second.centers, `${name}: раскладка не детерминированная`);
+    assert.deepEqual(first, second, `${name}: geometry, colour and atlas choices must be deterministic`);
     assert.ok(first.sizes.length <= MAX_PUFFS + 16, `${name}: клубов ${first.sizes.length}`);
 
     for (let i = 0; i < first.sizes.length; i++) {
@@ -220,26 +220,20 @@ test('облако: дуга Петли Барнарда — кольцо, ни�
   }
 });
 
-test('облако: малые туманности получают крупные клубы, а не «скопление точек»', () => {
-  const planetary = nebulaByName('Helix Nebula');
-  const emission = nebulaByName('Orion Nebula');
-  const planetaryPuffs = puffCountFor(planetary);
-  const emissionPuffs = puffCountFor(emission);
-
-  assert.ok(planetaryPuffs < 40, `планетарная: клубов ${planetaryPuffs}`);
-  assert.ok(emissionPuffs > 100, `эмиссионная: клубов ${emissionPuffs}`);
-
-  // Средний размер клуба в долях диаметра облака — у планетарной он заметно больше.
-  const fraction = (nebula) => {
+test('планетарная туманность: перекрывающаяся оболочка с пустым центром', () => {
+  for (const name of ['Helix Nebula', 'Ring Nebula']) {
+    const nebula = nebulaByName(name);
+    assert.ok(nebula);
     const bucket = emptyPuffBucket();
-    buildNebulaPuffs(nebula, project(nebula), [], bucket);
-    const total = bucket.sizes.reduce((sum, size) => sum + size, 0);
-    return total / bucket.sizes.length / nebula.size;
-  };
-  assert.ok(
-    fraction(planetary) > fraction(emission) * 1.5,
-    `доля размера клуба: планетарная ${fraction(planetary).toFixed(2)}, эмиссионная ${fraction(emission).toFixed(2)}`,
-  );
+    buildNebulaPuffs(nebula, { x: 0, y: 0, z: 0 }, [], bucket);
+    assert.ok(puffCountFor(nebula) >= 60 && puffCountFor(nebula) <= 100);
+    assert.ok(bucket.sizes.length > 30, 'continuous shell rather than a few isolated points');
+    for (let i = 0; i < bucket.sizes.length; i++) {
+      const radius = Math.hypot(bucket.centers[i * 3], bucket.centers[i * 3 + 2]);
+      assert.ok(radius > nebula.size * 0.2, 'no puff/dome fills the evacuated centre');
+      assert.ok(bucket.sizes[i] < nebula.size * 0.26, 'shell is thinner than the nebula');
+    }
+  }
 });
 
 test('облако: яркость нормируется по фактическому пику', () => {
@@ -291,24 +285,20 @@ test('ведра: тёмные туманности отделяются от с
   assert.ok(emissive.sizes.length > 1000, `светящихся клубов ${emissive.sizes.length}`);
   assert.ok(dark.sizes.length > 300, `тёмных клубов ${dark.sizes.length}`);
 
-  // Тёмные клубы рисуются обычным смешиванием и должны быть заметно плотнее
-  // по альфе, иначе они просто не гасят звёзды за собой.
-  const avg = (values) => values.reduce((sum, v) => sum + v, 0) / values.length;
-  assert.ok(
-    avg(dark.alphas) > avg(emissive.alphas),
-    `средняя альфа: тёмные ${avg(dark.alphas).toFixed(3)}, светящиеся ${avg(emissive.alphas).toFixed(3)}`,
-  );
+  // Opacity is not radiance: saturated emitting gas may need a higher alpha.
+  // Dark clouds must have negligible RGB while maintaining nonzero extinction.
+  assert.ok(dark.alphas.some((alpha) => alpha > 0.1));
+  assert.ok(Math.max(...dark.colors) < 0.12, 'dust must not emit a luminous grey veil');
 });
 
-test('игровой тон: цвет туманности приглушается, но не сереет', () => {
-  // Насыщенная маджента каталога: у облака должен остаться оттенок, но
-  // разброс каналов обязан заметно сократиться — иначе на карте получается неон.
+test('фотографический тон: насыщенность сохраняется без неонового клиппинга', () => {
+  // Сохраняем насыщенность каталога, лишь слегка смягчая крайние каналы.
   const source = [0.9, 0.05, 0.2];
   const toned = gameToneRgb(source, 'emission');
   const spread = (rgb) => Math.max(...rgb) - Math.min(...rgb);
-  assert.ok(spread(toned) < spread(source) * 0.6, `разброс ${spread(toned).toFixed(3)}`);
-  assert.ok(spread(toned) > 0.12, 'оттенок туманности совсем потерялся');
-  // Цвет уходит в молочную дымку: самый яркий канал остаётся светлым.
+  assert.ok(spread(toned) < spread(source) * 0.9, `разброс ${spread(toned).toFixed(3)}`);
+  assert.ok(spread(toned) > spread(source) * 0.65, 'оттенок туманности совсем потерялся');
+  // Цвет не уходит в серый и остаётся достаточно светлым.
   assert.ok(Math.max(...toned) > 0.5, `светлота упала до ${Math.max(...toned).toFixed(3)}`);
 
   // Функция должна быть чистой: один и тот же цвет — один и тот же результат.
@@ -441,4 +431,54 @@ test('режим отрисовки газа: «дымка» включена п
     avg(veil.emissive.alphas) > avg(glow.emissive.alphas),
     'дымке нужны более плотные клубы, иначе облако исчезает вместе со звёздами',
   );
+});
+
+test('атлас: поглощающая пыль, неоднородный газ и мягкие края без швов', () => {
+  const atlas = buildPuffAtlasData();
+  assert.deepEqual(atlas, buildPuffAtlasData(), 'static seed prevents flicker');
+  assert.equal(atlas.dust.length, atlas.alpha.length);
+  for (const value of atlas.dust) assert.ok(Number.isFinite(value) && value >= 0 && value <= 1);
+  const tileSize = atlas.size / 2;
+  for (let tile = 0; tile < 4; tile++) {
+    const at = (x, y) => (Math.floor(tile / 2) * tileSize + y) * atlas.size + (tile % 2) * tileSize + x;
+    let dusty = 0;
+    let clear = 0;
+    const samples = [];
+    for (let y = 0; y < tileSize; y++) {
+      for (let x = 0; x < tileSize; x++) {
+        const i = at(x, y);
+        if (!x || !y || x === tileSize - 1 || y === tileSize - 1) {
+          assert.ok(atlas.alpha[i] < 0.001, 'sprite edges must be transparent');
+        }
+        if (atlas.alpha[i] > 0.05) {
+          if (atlas.dust[i] > 0.5) dusty++;
+          if (atlas.dust[i] < 0.1) clear++;
+        }
+        const r = Math.hypot(x - tileSize / 2, y - tileSize / 2);
+        if (r > 24 && r < 27) samples.push(atlas.alpha[i]);
+      }
+    }
+    assert.ok(dusty > 100 && clear > 100, `tile ${tile}: both dust lanes and transparent gaps`);
+    assert.ok(Math.max(...samples) > Math.min(...samples) * 2, 'not a radial Gaussian blob');
+  }
+});
+
+test('палитра: холодный внутренний газ, тёплые фронты и несветящаяся пыль', () => {
+  const base = [0.5, 0.2, 0.3];
+  const warm = photographicGasColor(base, 'emission', 0);
+  const cool = photographicGasColor(base, 'emission', 1);
+  assert.ok(warm[0] > warm[2]);
+  assert.ok(cool[2] > cool[0]);
+  assert.ok(cool[1] > warm[1]);
+  const reflection = photographicGasColor(base, 'reflection', 1);
+  assert.ok(reflection[2] > reflection[0], 'reflection nebulae stay blue');
+  assert.deepEqual(photographicGasColor(base, 'dark', 1), base);
+  assert.deepEqual(base, [0.5, 0.2, 0.3], 'input is not mutated');
+  for (const kind of Object.keys(NEBULA_KIND_LABELS)) {
+    for (const excitation of [-10, 0, 0.5, 1, 10]) {
+      for (const channel of photographicGasColor(base, kind, excitation)) {
+        assert.ok(Number.isFinite(channel) && channel >= 0 && channel <= 1);
+      }
+    }
+  }
 });
