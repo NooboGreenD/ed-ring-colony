@@ -9,7 +9,6 @@ import {
   SITES,
   actionError,
   marketPrice,
-  production,
   powerBalance,
   type Action,
   type Building,
@@ -26,6 +25,7 @@ import {
   freshEmpire,
   restoreEmpire,
   empireLevel,
+  empireProduction,
   sectorError,
   sectorCost,
   baseInfluence,
@@ -38,6 +38,7 @@ import {
 } from '@/lib/colonialGalaxy';
 import GalaxyMap, { FACTION_COLORS } from './GalaxyMap';
 import styles from './Galaxy.module.css';
+import { ColonyEconomy, ConstructionProgress, signedAmount } from './ColonyOverview';
 const ColonyScene = dynamic(() => import('./ColonyScene'), {
   ssr: false,
   loading: () => <p>Загрузка 3D-орбиты…</p>,
@@ -331,7 +332,7 @@ export default function GalaxyGame() {
   const owned = map.sectors.filter((s) => s.relation === 'own');
   const target = map.sectors.find((s) => s.id === selected)!;
   const meta = GALAXY[selected];
-  const delta = game ? production(game) : null;
+  const economy = profile ? empireProduction(profile, owned) : null;
   const wait =
     profile && online ? Math.max(0, Math.ceil((profile.lastAdvanceAt + SHIFT_MS - serverNow) / 1000)) : 0;
   const expedition =
@@ -413,7 +414,7 @@ export default function GalaxyGame() {
           {(Object.keys(RESOURCE_NAMES) as Resource[]).map((k, i) => (
             <div
               key={k}
-              title={`${RESOURCE_NAMES[k]} · базовое изменение ${delta?.[k] ?? 0} за смену; бонусы владений приходят отдельно`}
+              title={`${RESOURCE_NAMES[k]} · регулярный баланс ${signedAmount(economy?.net[k] ?? 0)} за смену, с технологиями и форпостами; без событий и поставок`}
             >
               <i style={{ color: ['#efc570', '#b7c0c8', '#cf9d6b', '#a6a0ee', '#93d8aa', '#6dc9ed'][i] }}>
                 {['◈', '⬡', '▰', '▣', '✥', '⌬'][i]}
@@ -511,6 +512,7 @@ export default function GalaxyGame() {
                       {three ? 'Скрыть 3D' : 'Открыть 3D-орбиту'}
                     </button>
                   </div>
+                  {economy && <ColonyEconomy game={game} report={economy} ownedCount={owned.length} />}
                   {three && <ColonyScene game={game} selected={site} onSelect={setSite} />}
                   <div className={styles.colonyGrid}>
                     {SITES.map((s, i) => (
@@ -524,6 +526,11 @@ export default function GalaxyGame() {
                               ? `Стройка · ${game.construction.find((q) => q.site === i)!.eta} смен.`
                               : 'Свободная площадка'}
                         </small>
+                        {game.construction
+                          .filter((q) => q.site === i)
+                          .map((q) => (
+                            <ConstructionProgress key={q.site} job={q} />
+                          ))}
                       </button>
                     ))}
                   </div>
@@ -758,7 +765,10 @@ export default function GalaxyGame() {
                 <h2>{SITES[site].name}</h2>
               </div>
               {game.construction.some((q) => q.site === site) ? (
-                <p>Строительство: {game.construction.find((q) => q.site === site)!.eta} смен до ввода.</p>
+                <div>
+                  <ConstructionProgress job={game.construction.find((q) => q.site === site)!} />
+                  <p>Прогресс обновляется при завершении смены, а не по таймеру.</p>
+                </div>
               ) : game.sites[site] ? (
                 <>
                   <h3>{BUILDINGS[game.sites[site]!].name}</h3>
@@ -919,6 +929,11 @@ export default function GalaxyGame() {
           <span>
             <b>Колония «Пионер»</b>
             <small>Домашняя система · не захватывается</small>
+            {economy && (
+              <small>
+                За смену: {signedAmount(economy.net.credits)} кр. · {signedAmount(economy.net.supplies)} снаб.
+              </small>
+            )}
           </span>
         </button>
         <div className={styles.empireStats}>

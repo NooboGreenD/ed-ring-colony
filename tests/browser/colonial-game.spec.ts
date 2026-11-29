@@ -336,3 +336,36 @@ test('Expanded galaxy: clicking an instanced star selects its actual sector', as
   await page.mouse.click(box.x + ((point.x + 1) * box.width) / 2, box.y + ((1 - point.y) * box.height) / 2);
   await expect(page.getByRole('heading', { name: GALAXY[30].name, exact: true })).toBeVisible();
 });
+
+for (const width of [360, 390, 1440])
+  test(`Colony economy and construction progress remain readable at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await guest(page);
+    await page.getByRole('button', { name: 'Колония', exact: true }).click();
+    const economy = page.getByRole('region', { name: 'Экономика колонии', exact: true });
+    await expect(economy).toBeVisible();
+    await expect(economy.getByRole('article', { name: 'Баланс: Кредиты', exact: true })).toContainText('+35');
+    await expect(economy.getByRole('article', { name: 'Баланс: Снабжение', exact: true })).toContainText(
+      '−6',
+    );
+    await page.getByRole('button', { name: 'Строить: Компоненты', exact: true }).click();
+    const bars = page.getByRole('progressbar', { name: 'Строительство: Гелиос', exact: true });
+    await expect(bars).toHaveCount(2);
+    await expect(bars.first()).toHaveAttribute('value', '0');
+    await page.getByRole('button', { name: 'Завершить смену →', exact: true }).click();
+    await expect(bars.first()).toHaveAttribute('value', '1');
+    await expect(bars.first()).toHaveAttribute('aria-valuetext', '33% · осталось смен: 2');
+    await page.reload();
+    await page.getByRole('button', { name: 'Колония', exact: true }).click();
+    await expect(bars.first()).toHaveAttribute('value', '1');
+    await economy.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await page.screenshot({ path: `.cache/colony-economy-${width}.png`, fullPage: true });
+    await page.getByRole('button', { name: 'Завершить смену →', exact: true }).click();
+    await expect(bars.first()).toHaveAttribute('aria-valuetext', '67% · осталось смен: 1');
+    await page.getByRole('button', { name: 'Завершить смену →', exact: true }).click();
+    await expect(bars).toHaveCount(0);
+    await expect(economy.getByRole('article', { name: 'Баланс: Компоненты', exact: true })).toContainText(
+      '+3',
+    );
+  });

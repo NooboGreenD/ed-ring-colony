@@ -204,3 +204,60 @@ test('historical 61-system guest save expands without losing ownership, economy,
     await h.close();
   }
 });
+
+test('colony economy shows stocks, gross flows, empire bonuses and a readable signed balance', async () => {
+  const h = await harness();
+  try {
+    await h.click(h.find('Основать форпост'));
+    await h.click(h.find('Колония'));
+    const doc = h.dom.window.document;
+    const panel = doc.querySelector('[aria-label="Экономика колонии"]');
+    assert.ok(panel);
+    const credits = panel.querySelector('[aria-label="Баланс: Кредиты"]');
+    const ore = panel.querySelector('[aria-label="Баланс: Руда"]');
+    const supplies = panel.querySelector('[aria-label="Баланс: Снабжение"]');
+    assert.match(credits.textContent, /Доход \/ смену\+35/);
+    assert.match(supplies.textContent, /Баланс \/ смену−6/);
+    assert.match(ore.textContent, /Баланс \/ смену\+1/);
+    assert.match(ore.textContent, /\+1 от технологий и форпостов/);
+    assert.match(panel.textContent, /не включает события/);
+    await h.click(h.find('Строить: Энергия'));
+    await h.click(h.find('Завершить смену →'));
+    assert.match(panel.querySelector('[aria-label="Баланс: Кредиты"]').textContent, /Расход \/ смену−1/);
+  } finally {
+    await h.close();
+  }
+});
+
+test('construction bars advance 0→33→67%, survive reload, then become operational buildings', async () => {
+  let h = await harness();
+  try {
+    await h.click(h.find('Колония'));
+    await h.click(h.find('Строить: Компоненты'));
+    let bars = h.dom.window.document.querySelectorAll('progress[aria-label="Строительство: Гелиос"]');
+    assert.equal(bars.length, 2); // grid and selected-site inspector
+    assert.equal(bars[0].value, 0);
+    assert.equal(bars[0].max, 3);
+    assert.match(bars[0].getAttribute('aria-valuetext'), /0% · осталось смен: 3/);
+    await h.click(h.find('Завершить смену →'));
+    bars = h.dom.window.document.querySelectorAll('progress[aria-label="Строительство: Гелиос"]');
+    assert.equal(bars[0].value, 1);
+    assert.match(bars[0].getAttribute('aria-valuetext'), /33%/);
+    const raw = JSON.stringify(h.state());
+    await h.close();
+    h = await harness({ raw });
+    await h.click(h.find('Колония'));
+    assert.equal(h.dom.window.document.querySelector('progress').value, 1);
+    await h.click(h.find('Завершить смену →'));
+    assert.match(h.dom.window.document.querySelector('progress').getAttribute('aria-valuetext'), /67%/);
+    await h.click(h.find('Завершить смену →'));
+    assert.equal(h.dom.window.document.querySelectorAll('progress').length, 0);
+    assert.equal(h.state().profile.colony.sites[0], 'factory');
+    assert.match(
+      h.dom.window.document.querySelector('[aria-label="Баланс: Компоненты"]').textContent,
+      /Доход \/ смену\+3/,
+    );
+  } finally {
+    await h.close();
+  }
+});
