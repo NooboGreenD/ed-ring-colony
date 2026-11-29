@@ -112,6 +112,7 @@ export type Empire = {
   reliefAt: number;
   captures: number;
   fleet?: Fleet;
+  relayRemainder?: Partial<Stock>;
   administrationProgress?: number;
   expansionProgress?: number;
   expansionUnlocked?: boolean;
@@ -253,6 +254,20 @@ export function restoreEmpire(raw: unknown): Empire | null {
         p.administrationProgress > ADMINISTRATION_SHIFTS)
     )
       return null;
+    if (
+      p.relayRemainder !== undefined &&
+      (!p.relayRemainder ||
+        typeof p.relayRemainder !== 'object' ||
+        Array.isArray(p.relayRemainder) ||
+        !Object.entries(p.relayRemainder).every(
+          ([k, v]) =>
+            ['credits', 'ore', 'alloy', 'parts', 'supplies', 'data'].includes(k) &&
+            Number.isInteger(v) &&
+            (v as number) >= 0 &&
+            (v as number) < 100,
+        ))
+    )
+      return null;
     if (p.expansionPaused !== undefined && typeof p.expansionPaused !== 'boolean') return null;
     if (p.expansionUnlocked !== undefined && typeof p.expansionUnlocked !== 'boolean') return null;
     for (const k of ['xp', 'wins', 'bestScore', 'lastAdvanceAt', 'expeditionReadyAt', 'reliefAt', 'captures'])
@@ -344,29 +359,54 @@ export function sectorError(
   return null;
 }
 /** Owned rows only: public UI sectors and private authoritative rows share these fields. */
-export function empireShiftBonus(p: Empire, owned: Pick<SectorState, 'id' | 'development'>[]): Stock {
-  const bonus: Stock = { credits: 5 * p.tech.economy, ore: 0, alloy: 0, parts: 0, supplies: 0, data: 0 };
+export const RELAY_BONUS_PER_LEVEL = 5;
+export function relayNetwork(colony: GameState, idle = productionReport(colony).idle) {
+  const levels = colony.sites.reduce(
+    (n, b, i) => n + (b === 'relay' && colony.enabled[i] && !idle.includes(i) ? colony.levels[i] : 0),
+    0,
+  );
+  return { levels, percent: levels * RELAY_BONUS_PER_LEVEL };
+}
+export function empireShiftIncome(p: Empire, owned: Pick<SectorState, 'id' | 'development'>[]) {
+  const outposts: Stock = { credits: 0, ore: 0, alloy: 0, parts: 0, supplies: 0, data: 0 };
   for (const s of owned) {
     const meta = GALAXY[s.id];
-    bonus[meta.resource] += meta.richness * (s.development ?? 1);
-    bonus.supplies += p.tech.logistics;
+    outposts[meta.resource] += meta.richness * (s.development ?? 1);
+    outposts.supplies += p.tech.logistics;
     if (meta.special) {
       const point = SPECIAL_POINTS[meta.special];
-      bonus[point.resource] += point.amount;
+      outposts[point.resource] += point.amount;
     }
   }
-  return bonus;
+  const network = relayNetwork(p.colony);
+  const gain: Stock = { credits: 0, ore: 0, alloy: 0, parts: 0, supplies: 0, data: 0 },
+    remainder: Partial<Stock> = { ...p.relayRemainder },
+    bonus = { ...outposts };
+  for (const k of Object.keys(outposts) as Resource[]) {
+    if (network.percent) {
+      const numerator = outposts[k] * network.percent + (p.relayRemainder?.[k] ?? 0);
+      gain[k] = Math.floor(numerator / 100);
+      remainder[k] = numerator % 100;
+    }
+    bonus[k] += gain[k];
+  }
+  // Economy is a flat research stipend, not a colony bonus: no multiplier.
+  bonus.credits += 5 * p.tech.economy;
+  return { bonus, outposts, relay: { ...network, gain, remainder } };
+}
+export function empireShiftBonus(p: Empire, owned: Pick<SectorState, 'id' | 'development'>[]): Stock {
+  return empireShiftIncome(p, owned).bonus;
 }
 export function empireProduction(p: Empire, owned: Pick<SectorState, 'id' | 'development'>[]) {
-  const home = productionReport(p.colony);
-  const bonus = empireShiftBonus(p, owned);
-  const income = { ...home.income };
-  const net = { ...home.net };
+  const home = productionReport(p.colony),
+    { bonus, relay, outposts } = empireShiftIncome(p, owned);
+  const income = { ...home.income },
+    net = { ...home.net };
   for (const k of Object.keys(income) as Resource[]) {
     income[k] += bonus[k];
     net[k] += bonus[k];
   }
-  return { ...home, income, net, bonus };
+  return { ...home, income, net, bonus, relay, outposts };
 }
 export function technologyCost(tech: Technology, rank: number) {
   const factor = (tech === 'administration' ? 3 : 1) * (rank + 1);
@@ -435,8 +475,11 @@ export function applyEmpire(
       n.lastAdvanceAt = now;
       n.xp += 2;
       const owned = sectors.filter((s) => s.owner === user);
-      const bonus = empireShiftBonus(n, owned);
-      for (const k of Object.keys(bonus) as Resource[]) n.colony.stock[k] += bonus[k];
+      // Match home production: only satellites operational at START count.
+      // Newly completed relays and incoming supplies become useful next shift.
+      const earned = empireShiftIncome(p, owned);
+      for (const k of Object.keys(earned.bonus) as Resource[]) n.colony.stock[k] += earned.bonus[k];
+      if (earned.relay.percent) n.relayRemainder = earned.relay.remainder;
       message = `Смена ${n.colony.cycle}. Доход форпостов: ${owned.length}.`;
     }
     award('foundation', n.colony.sites.some(Boolean));

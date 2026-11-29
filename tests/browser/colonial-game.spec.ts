@@ -928,3 +928,77 @@ for (const width of [390, 1440]) {
     ).toBe(true);
   });
 }
+
+for (const width of [390, 1440]) {
+  test(`Satellite bonuses and three readable colony orbits preserve selection at ${width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error' && /THREE|shader|WebGL|GL_INVALID/i.test(message.text()))
+        errors.push(message.text());
+    });
+    const p = freshEmpire();
+    p.tech.administration = 1;
+    p.colony.sites = [
+      'solar',
+      'mine',
+      'refinery',
+      'farm',
+      'lab',
+      'factory',
+      'port',
+      'repairDock',
+      null,
+      'relay',
+      'relay',
+      null,
+    ];
+    p.colony.levels[0] = 5;
+    p.colony.levels[3] = 2;
+    p.colony.levels[9] = 2;
+    p.colony.enabled[7] = false;
+    p.colony.construction = [{ site: 8, building: 'dataCenter', eta: 2 }];
+    p.colony.stock = { credits: 10000, ore: 1000, alloy: 1000, parts: 1000, supplies: 1000, data: 1000 };
+    p.relayRemainder = { ore: 25 };
+    const f = await fixture(page, baseURL!, { profile: p });
+    const w = f.worlds.get(1)!;
+    w.rows[0].owner = f.user;
+    w.rows[0].garrison = 1;
+    w.rows[4].owner = f.user;
+    w.rows[4].garrison = 1;
+    w.rows[4].development = 2;
+    await page.getByRole('button', { name: 'Обновить галактику' }).click();
+    await page.getByRole('button', { name: 'Колония', exact: true }).click();
+    const network = page.getByLabel('Спутниковая сеть');
+    await expect(network).toContainText('+15%');
+    await expect(network).toContainText('Руда +1');
+    await page.getByRole('button', { name: 'Открыть 3D-орбиту', exact: true }).click();
+    const scene = page.getByRole('region', { name: 'Трёхмерная орбитальная карта колонии' });
+    await expect(scene.locator('canvas')).toBeVisible();
+    await expect(scene.locator('[data-colony-orbit="inner"]')).toHaveCount(3);
+    await expect(scene.locator('[data-colony-orbit="industry"]')).toHaveCount(6);
+    await expect(scene.locator('[data-colony-orbit="satellites"]')).toHaveCount(3);
+    await expect(scene.getByLabel('Орбиты колонии')).toContainText('Спутниковая орбита');
+    await page.clock.runFor(1000);
+    await scene.screenshot({ path: `.cache/colony-orbits-${width}.png` });
+    await scene.locator('[data-colony-site="9"]').click();
+    await expect(page.getByRole('button', { name: 'Законсервировать', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Законсервировать', exact: true }).click();
+    await expect.poll(() => w.account!.profile.colony.enabled[9]).toBe(false);
+    await expect(network).toContainText('+5%');
+    expect(w.account!.profile.relayRemainder?.ore).toBe(25);
+    await scene.locator('[data-colony-site="8"]').click();
+    await expect(page.getByRole('progressbar', { name: 'Строительство: Эгида' })).toHaveCount(2);
+    await page.getByRole('button', { name: 'Скрыть 3D', exact: true }).click();
+    await page.getByRole('button', { name: 'Открыть 3D-орбиту', exact: true }).click();
+    await expect(scene.locator('[data-colony-site]')).toHaveCount(12);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    expect(f.writes).toBe(1);
+    expect(errors).toEqual([]);
+  });
+}

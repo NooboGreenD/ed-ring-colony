@@ -426,3 +426,34 @@ test('automatic expansion and administration share one atomic catch-up, includin
   const after = await clock.galaxySnapshot(svc);
   for (const row of expected.sectors) assert.deepEqual(after.sectors[row.id], row);
 });
+
+test('satellite fractional payout is persisted atomically with offline income and never paid twice by concurrent workers', async () => {
+  await reset();
+  const p = freshEmpire();
+  p.colony.sites[0] = 'solar';
+  p.colony.sites[1] = 'farm';
+  p.colony.sites[9] = 'relay';
+  p.colony.stock.supplies = 100;
+  p.relayRemainder = { ore: 95 };
+  await seed(alice, p);
+  await seed(bob);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE world_id=1 AND id=0', [alice]);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE world_id=1 AND id=4', [bob]);
+  const at = now(),
+    due = at - 1000;
+  await tickAt(alice, due);
+  const outcomes = await Promise.all([
+    clock.settleEmpireClock(svc, alice, at),
+    clock.settleEmpireClock(svc, alice, at),
+  ]);
+  assert.equal(
+    outcomes.reduce((n, r) => n + r.shifts, 0),
+    1,
+  );
+  const saved = await read();
+  assert.equal(saved.profile.colony.stock.ore, p.colony.stock.ore + 2);
+  assert.equal(saved.profile.relayRemainder.ore, 0);
+  assert.equal(saved.version, 2);
+  await clock.settleEmpireClock(svc, alice, at);
+  assert.deepEqual(await read(), saved);
+});
