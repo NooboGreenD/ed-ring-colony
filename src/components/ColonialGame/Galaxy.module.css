@@ -1762,3 +1762,44 @@
 .colonyGrid svg {
   max-width: 100%;
 }
+
+/* Research owns its inspector: do not reserve the strategic sector sidebar. */
+.researchWorkspace {
+  grid-template-columns: 60px minmax(0, 1fr);
+}
+.researchWorkspace > .inspector {
+  display: none;
+}
+@media (max-width: 850px) {
+  .researchWorkspace {
+    grid-template-columns: 48px minmax(0, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .researchWorkspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .researchWorkspace > .rail {
+    flex-direction: row;
+    overflow-x: auto;
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    min-width: 0;
+  }
+  .researchWorkspace > .rail button {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 9px;
+  }
+  .researchWorkspace > .rail button > span {
+    font-size: 16px;
+  }
+  .researchWorkspace > .rail button small {
+    font-size: 9px;
+  }
+}

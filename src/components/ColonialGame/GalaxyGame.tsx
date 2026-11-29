@@ -2,7 +2,7 @@
 import BuildingIcon from './BuildingIcon';
 import AdministratorPanel from './AdministratorPanel';
 import { DysonPanel, FleetPanel } from './EmpireDevelopment';
-import { dysonReady } from '@/lib/colonialMegastructures';
+import ResearchTree from './ResearchTree';
 import { fleetCount, freshFleet } from '@/lib/colonialFleet';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -23,12 +23,10 @@ import {
   GALAXY,
   systemName,
   GALAXY_SIZE,
-  TECH,
   SPECIAL_POINTS,
   BADGES,
   empireLevel,
   empireProduction,
-  technologyCost,
   sectorError,
   sectorCost,
   baseInfluence,
@@ -36,7 +34,6 @@ import {
   type EmpireCommand,
   type GalaxyWorld,
   type SectorState,
-  type Technology,
 } from '@/lib/colonialGalaxy';
 import { expandGalaxyView } from '@/lib/colonialGalaxyView';
 import GalaxyMap, { FACTION_COLORS } from './GalaxyMap';
@@ -528,7 +525,7 @@ export default function GalaxyGame() {
         <span>Автосмена каждые 10 минут · в том числе вне игры</span>
         {!online && <Link href="/login">Войти в общий мир ↗</Link>}
       </div>
-      <div className={styles.workspace}>
+      <div className={`${styles.workspace} ${view === 'research' ? styles.researchWorkspace : ''}`}>
         <nav className={styles.rail} aria-label="Разделы стратегии">
           {tabs.map(([v, label, icon]) => (
             <button
@@ -702,49 +699,12 @@ export default function GalaxyGame() {
                     busy={busy || clockPending}
                     send={(c) => void send(c)}
                   />
-                  <div className={styles.techTree}>
-                    {(Object.keys(TECH) as Technology[]).map((k) => (
-                      <article key={k}>
-                        <span className={styles.techIcon}>
-                          {k === 'administration' ? (
-                            <BuildingIcon kind="dataCenter" />
-                          ) : k === 'economy' ? (
-                            '◈'
-                          ) : k === 'fleet' ? (
-                            '⋀'
-                          ) : (
-                            '⇄'
-                          )}
-                        </span>
-                        <h2>{TECH[k].name}</h2>
-                        <p>{TECH[k].description}</p>
-                        <div className={styles.ranks}>
-                          {Array.from({ length: TECH[k].max }, (_, i) => (
-                            <i key={i} className={i < profile.tech[k] ? styles.filled : undefined} />
-                          ))}
-                        </div>
-                        <p>
-                          Уровень {profile.tech[k]} / {TECH[k].max}
-                        </p>
-                        <small>{cost(technologyCost(k, profile.tech[k]))}</small>
-                        <button
-                          type="button"
-                          disabled={
-                            busy ||
-                            clockPending ||
-                            (k === 'dyson' && !dysonReady(profile.colony)) ||
-                            (k === 'expansion' && !profile.expansionUnlocked && owned.length < 8) ||
-                            profile.tech[k] >= TECH[k].max ||
-                            profile.colony.stock.data < technologyCost(k, profile.tech[k]).data ||
-                            profile.colony.stock.credits < technologyCost(k, profile.tech[k]).credits
-                          }
-                          onClick={() => void send({ op: 'research', tech: k })}
-                        >
-                          Исследовать
-                        </button>
-                      </article>
-                    ))}
-                  </div>
+                  <ResearchTree
+                    profile={profile}
+                    ownedCount={owned.length}
+                    busy={busy || clockPending}
+                    onResearch={(tech) => void send({ op: 'research', tech })}
+                  />
                 </section>
               )}
               {view === 'achievements' && profile && (

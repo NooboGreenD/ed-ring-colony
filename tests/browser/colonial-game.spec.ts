@@ -369,6 +369,7 @@ test('Eight colonies enable unlimited expansion research and a server-side pause
   for (let i = 0; i < 8; i++) f.worlds.get(1)!.rows[i].owner = f.user;
   await page.getByRole('button', { name: 'Обновить галактику' }).click();
   await page.getByRole('button', { name: 'Технологии', exact: true }).click();
+  await page.locator('[data-development-select="expansion"]').click();
   const card = page
     .locator('article')
     .filter({ has: page.getByRole('heading', { name: 'Автономная экспансия', exact: true }) });
@@ -893,6 +894,7 @@ for (const width of [390, 1440]) {
     await page.getByRole('button', { name: 'Колония', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Строить: Дата-центр', exact: true })).toBeDisabled();
     await page.getByRole('button', { name: 'Технологии', exact: true }).click();
+    await page.locator('[data-development-select="administration"]').click();
     const research = page
       .locator('article')
       .filter({ has: page.getByRole('heading', { name: 'Компьютерное администрирование', exact: true }) });
@@ -999,6 +1001,70 @@ for (const width of [390, 1440]) {
     await expect(scene.locator('[data-colony-site]')).toHaveCount(12);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     expect(f.writes).toBe(1);
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`Radial research tree has semantic icons, real ranks and safe purchases at ${width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const p = freshEmpire();
+    p.tech.economy = 4;
+    p.tech.logistics = 2;
+    p.tech.fleet = 2;
+    p.tech.shipyard = 3;
+    p.tech.armor = 1;
+    p.colony.stock.credits = 5000;
+    p.colony.stock.data = 0;
+    const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
+    await page.getByRole('button', { name: 'Технологии', exact: true }).click();
+    const tree = page.getByRole('region', { name: 'Дерево технологий', exact: true });
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(56);
+    await expect(tree.locator('[data-development-select]')).toHaveCount(9);
+    expect(await tree.locator('[data-tree-rank][data-state="learned"]').count()).toBe(12);
+    expect(
+      await tree
+        .locator('[data-development-icon]')
+        .evaluateAll((els) => new Set(els.map((el) => el.getAttribute('data-development-icon'))).size),
+    ).toBe(9);
+    await expect(tree.getByRole('button', { name: 'Исследовать', exact: true })).toBeDisabled();
+    await expect(tree).toContainText('Недостаточно ресурсов');
+    const expansion = tree.locator('[data-tree-rank="expansion-1"]');
+    await expansion.focus();
+    await expansion.press('Enter');
+    await expect(tree.getByRole('heading', { name: 'Автономная экспансия', exact: true })).toBeVisible();
+    await expect(tree).toContainText('Освоить 8 систем');
+    await expect(tree.getByRole('button', { name: 'Исследовать', exact: true })).toBeDisabled();
+    await tree.locator('[data-development-select="dyson"]').click();
+    await expect(tree.getByLabel('Условия исследования')).toContainText('уровня V');
+    await tree.locator('[data-development-select="shipyard"]').click();
+    await expect(tree).toContainText('Доступны фрегаты и крейсеры');
+    expect(f.writes).toBe(0);
+    await tree.getByRole('button', { name: 'Увеличить дерево', exact: true }).click();
+    const viewport = tree.getByRole('region', {
+      name: 'Радиальное дерево развития: прокрутка при увеличении',
+    });
+    expect(await viewport.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    await tree.getByRole('button', { name: 'Обзор', exact: true }).click();
+    await tree.screenshot({ path: `.cache/research-tree-${width}.png` });
+    f.worlds.get(1)!.account!.profile.colony.stock.data = 1000;
+    await page.getByRole('button', { name: 'Обновить галактику', exact: true }).click();
+    await tree.locator('[data-development-select="economy"]').click();
+    const button = tree.getByRole('button', { name: 'Исследовать', exact: true });
+    await expect(button).toBeEnabled();
+    await button.click();
+    await expect.poll(() => f.worlds.get(1)!.account!.profile.tech.economy).toBe(5);
+    expect(f.writes).toBe(1);
+    expect(f.worlds.get(1)!.account!.profile.colony.stock.data).toBe(900);
+    expect(f.worlds.get(1)!.account!.profile.colony.stock.credits).toBe(4600);
+    expect(f.commands[0]).toMatchObject({ op: 'research', tech: 'economy' });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     expect(errors).toEqual([]);
   });
 }
