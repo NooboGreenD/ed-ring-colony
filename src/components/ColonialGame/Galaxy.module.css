@@ -1432,3 +1432,147 @@
     min-height: 350px;
   }
 }
+
+/* Colony economy and turn-based construction, matching the site's panel palette. */
+.economy {
+  margin: 0 0 24px;
+  padding: 16px;
+  background: #232629;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  min-width: 0;
+}
+.economy h2 {
+  margin: 0 0 8px;
+}
+.economyHint {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.7;
+}
+.colonyMetrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  padding: 12px 0;
+  margin: 0 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+.colonyMetrics dt {
+  color: var(--muted);
+  font-size: 10px;
+}
+.colonyMetrics dd {
+  margin: 2px 0 0;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.economyResources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 10px;
+}
+.economyResources article {
+  min-width: 0;
+  padding: 12px;
+  background: #1e2022;
+  border: 1px solid var(--border);
+}
+.economyResources h3 {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.economyResources dl {
+  margin: 0;
+}
+.economyResources dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  margin: 4px 0;
+}
+.economyResources dt {
+  color: var(--muted);
+}
+.economyResources dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.economyResources small {
+  display: block;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.economyResources .economyNet {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+  margin-top: 8px;
+}
+.surplus {
+  color: #b8c9b1;
+}
+.deficit {
+  color: #edac79;
+}
+.economyWarning {
+  padding: 10px;
+  border-left: 2px solid #e67e22;
+  background: #e67e220d;
+  color: #edbc92;
+  font-size: 11px;
+}
+.constructionProgress {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-top: 10px;
+}
+.constructionProgress .constructionLabel {
+  display: block;
+  font-size: 10px;
+  color: #e5bd99;
+}
+.constructionProgress progress {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 7px;
+  margin: 6px 0;
+  border: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  background: #3a3d40;
+  accent-color: #e67e22;
+}
+.constructionProgress progress::-webkit-progress-bar {
+  background: #3a3d40;
+}
+.constructionProgress progress::-webkit-progress-value {
+  background: #e67e22;
+}
+.constructionProgress progress::-moz-progress-bar {
+  background: #e67e22;
+}
+.constructionProgress .constructionMeta {
+  display: block;
+  font-size: 10px;
+  color: var(--muted);
+}
+@media (max-width: 600px) {
+  .economy {
+    padding: 12px;
+  }
+  .economyResources {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .economyResources article {
+    padding: 9px;
+  }
+  .economyResources dl > div {
+    flex-wrap: wrap;
+    gap: 2px 6px;
+  }
+}

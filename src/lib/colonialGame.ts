@@ -247,8 +247,10 @@ export function nextEvent(s: GameState) {
  * Short input or blackout idles a whole facility, never creates free outputs. */
 function settle(s: GameState) {
   const stock = { ...s.stock };
-  stock.credits += 35;
-  stock.supplies -= 6;
+  const income: Stock = { credits: 35, ore: 0, alloy: 0, parts: 0, supplies: 0, data: 0 };
+  const expense: Stock = { credits: 0, ore: 0, alloy: 0, parts: 0, supplies: 6, data: 0 };
+  stock.credits += income.credits;
+  stock.supplies -= expense.supplies;
   const idle: number[] = [];
   const powered = powerBalance(s) >= 0;
   for (const kind of ['solar', 'mine', 'refinery', 'factory', 'farm', 'lab', 'port', 'relay'] as Building[]) {
@@ -257,6 +259,7 @@ function settle(s: GameState) {
       const f = BUILDINGS[b];
       const level = s.levels[i];
       stock.credits -= f.upkeep * level;
+      expense.credits += f.upkeep * level;
       const input = Object.fromEntries(
         Object.entries(f.input).map(([k, v]) => [k, v * level]),
       ) as Partial<Stock>;
@@ -267,15 +270,31 @@ function settle(s: GameState) {
         idle.push(i);
         return;
       }
-      for (const k of Object.keys(input) as Resource[]) stock[k] -= input[k] ?? 0;
-      for (const k of Object.keys(f.output) as Resource[]) stock[k] += (f.output[k] ?? 0) * level;
+      for (const k of Object.keys(input) as Resource[]) {
+        const amount = input[k] ?? 0;
+        stock[k] -= amount;
+        expense[k] += amount;
+      }
+      for (const k of Object.keys(f.output) as Resource[]) {
+        const amount = (f.output[k] ?? 0) * level;
+        stock[k] += amount;
+        income[k] += amount;
+      }
     });
   }
-  return { stock, idle };
+  return { stock, idle, income, expense };
+}
+/** Recurring flows before events, freight, shortage clamps and empire bonuses.
+ * Uses the very same ordered settlement as a real shift, including idle upkeep. */
+export function productionReport(s: GameState) {
+  const { income, expense, idle } = settle(s);
+  const net = Object.fromEntries(
+    (Object.keys(income) as Resource[]).map((k) => [k, income[k] - expense[k]]),
+  ) as Stock;
+  return { income, expense, net, idle };
 }
 export function production(s: GameState): Stock {
-  const p = settle(s).stock;
-  return Object.fromEntries((Object.keys(p) as Resource[]).map((k) => [k, p[k] - s.stock[k]])) as Stock;
+  return productionReport(s).net;
 }
 export const idleSites = (s: GameState) => settle(s).idle;
 export function objectives(s: GameState) {

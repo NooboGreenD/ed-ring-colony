@@ -1,0 +1,128 @@
+import {
+  BUILDINGS,
+  RESOURCE_NAMES,
+  SITES,
+  powerBalance,
+  type GameState,
+  type Resource,
+} from '@/lib/colonialGame';
+import type { empireProduction } from '@/lib/colonialGalaxy';
+import styles from './Galaxy.module.css';
+
+export const signedAmount = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : '0');
+
+export function ColonyEconomy({
+  game,
+  report,
+  ownedCount,
+}: {
+  game: GameState;
+  report: ReturnType<typeof empireProduction>;
+  ownedCount: number;
+}) {
+  const enabled = game.sites.filter((b, i) => b && game.enabled[i]).length;
+  const mothballed = game.sites.filter((b, i) => b && !game.enabled[i]).length;
+  const power = powerBalance(game);
+  return (
+    <section className={styles.economy} aria-label="Экономика колонии">
+      <h2>Экономика за смену</h2>
+      <p className={styles.economyHint}>
+        Регулярные доходы и расходы при текущих запасах и работающих объектах. Включены технологии и ваши
+        форпосты.
+      </p>
+      <dl className={styles.colonyMetrics}>
+        <div>
+          <dt>Баланс энергии</dt>
+          <dd className={power < 0 ? styles.deficit : undefined}>{signedAmount(power)}</dd>
+        </div>
+        <div>
+          <dt>Работают / включены</dt>
+          <dd>
+            {enabled - report.idle.length} / {enabled}
+          </dd>
+        </div>
+        <div>
+          <dt>Законсервированы</dt>
+          <dd>{mothballed}</dd>
+        </div>
+        <div>
+          <dt>Строятся</dt>
+          <dd>{game.construction.length}</dd>
+        </div>
+        <div>
+          <dt>Ваши форпосты</dt>
+          <dd>{ownedCount}</dd>
+        </div>
+      </dl>
+      {power < 0 && (
+        <p className={styles.economyWarning}>
+          Дефицит энергии: потребляющие энергию объекты простаивают. Постройте солнечный массив или отключите
+          часть объектов.
+        </p>
+      )}
+      {report.idle.length > 0 && (
+        <p className={styles.economyWarning}>
+          Простой из-за энергии или нехватки сырья:{' '}
+          {report.idle.map((i) => `${SITES[i].name} — ${BUILDINGS[game.sites[i]!].name}`).join('; ')}.
+          Обслуживание включённых объектов списывается даже при простое.
+        </p>
+      )}
+      <div className={styles.economyResources}>
+        {(Object.keys(RESOURCE_NAMES) as Resource[]).map((k) => (
+          <article key={k} aria-label={`Баланс: ${RESOURCE_NAMES[k]}`}>
+            <h3>{RESOURCE_NAMES[k]}</h3>
+            <dl>
+              <div>
+                <dt>В запасе</dt>
+                <dd>{game.stock[k]}</dd>
+              </div>
+              <div>
+                <dt>Доход / смену</dt>
+                <dd>{signedAmount(report.income[k])}</dd>
+              </div>
+              <div>
+                <dt>Расход / смену</dt>
+                <dd>{signedAmount(-report.expense[k])}</dd>
+              </div>
+              <div className={styles.economyNet}>
+                <dt>Баланс / смену</dt>
+                <dd className={report.net[k] < 0 ? styles.deficit : styles.surplus}>
+                  {signedAmount(report.net[k])}
+                </dd>
+              </div>
+            </dl>
+            {report.bonus[k] > 0 && <small>В доходе: +{report.bonus[k]} от технологий и форпостов</small>}
+          </article>
+        ))}
+      </div>
+      <p className={styles.economyHint}>
+        Базовое финансирование: +35 кредитов, потребление колонии: 6 снабжения за смену. Баланс не включает
+        события, разовые покупки, поставки и ограничения запасов. Доход форпостов начисляется после домашнего
+        производства и не снабжает его в той же смене. Новые объекты начинают работать со следующей смены
+        после ввода. В закрытой игре смены не идут.
+      </p>
+    </section>
+  );
+}
+
+export function ConstructionProgress({ job }: { job: GameState['construction'][number] }) {
+  const total = BUILDINGS[job.building].turns;
+  const done = Math.max(0, Math.min(total, total - job.eta));
+  const percent = Math.round((done / total) * 100);
+  return (
+    <span className={styles.constructionProgress}>
+      <span className={styles.constructionLabel}>
+        {BUILDINGS[job.building].name} · {percent}%
+      </span>
+      <progress
+        aria-label={`Строительство: ${SITES[job.site].name}`}
+        max={total}
+        value={done}
+        aria-valuetext={`${percent}% · осталось смен: ${job.eta}`}
+      />
+      <span className={styles.constructionMeta}>
+        {done} / {total} смен · осталось: {job.eta}
+      </span>
+    </span>
+  );
+}

@@ -3,6 +3,7 @@ import {
   newGame,
   play,
   restoreGame,
+  productionReport,
   BUILDINGS,
   type Action,
   type GameState,
@@ -349,6 +350,27 @@ export function sectorError(
     return 'Недостаточно ресурсов для экспедиции.';
   return null;
 }
+/** Owned rows only: public UI sectors and private authoritative rows share these fields. */
+export function empireShiftBonus(p: Empire, owned: Pick<SectorState, 'id' | 'development'>[]): Stock {
+  const bonus: Stock = { credits: 5 * p.tech.economy, ore: 0, alloy: 0, parts: 0, supplies: 0, data: 0 };
+  for (const s of owned) {
+    const meta = GALAXY[s.id];
+    bonus[meta.resource] += meta.richness * (s.development ?? 1);
+    bonus.supplies += p.tech.logistics;
+  }
+  return bonus;
+}
+export function empireProduction(p: Empire, owned: Pick<SectorState, 'id' | 'development'>[]) {
+  const home = productionReport(p.colony);
+  const bonus = empireShiftBonus(p, owned);
+  const income = { ...home.income };
+  const net = { ...home.net };
+  for (const k of Object.keys(income) as Resource[]) {
+    income[k] += bonus[k];
+    net[k] += bonus[k];
+  }
+  return { ...home, income, net, bonus };
+}
 export function applyEmpire(
   p: Empire,
   c: EmpireCommand,
@@ -381,12 +403,8 @@ export function applyEmpire(
       n.lastAdvanceAt = now;
       n.xp += 2;
       const owned = sectors.filter((s) => s.owner === user);
-      n.colony.stock.credits += 5 * n.tech.economy;
-      for (const s of owned) {
-        const meta = GALAXY[s.id];
-        n.colony.stock[meta.resource] += meta.richness * (s.development ?? 1);
-        n.colony.stock.supplies += n.tech.logistics;
-      }
+      const bonus = empireShiftBonus(n, owned);
+      for (const k of Object.keys(bonus) as Resource[]) n.colony.stock[k] += bonus[k];
       message = `Смена ${n.colony.cycle}. Доход форпостов: ${owned.length}.`;
     }
     award('foundation', n.colony.sites.some(Boolean));
