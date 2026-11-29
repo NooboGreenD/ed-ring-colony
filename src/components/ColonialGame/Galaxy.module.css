@@ -1590,3 +1590,19 @@
   font-size: 9px;
   margin-top: 3px;
 }
+
+@media (max-width: 600px) {
+  /* Repair and rescue can both be available on a damaged colony. */
+  .nextTurn {
+    min-width: 0;
+  }
+  .nextTurn button {
+    flex-basis: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .inspector > button {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}

@@ -397,3 +397,27 @@ test('reading settles offline shifts before showing a profile; stale orders cann
   );
   assert.equal((await read()).body.account.version, version);
 });
+
+test('authenticated dock build is priced and persisted by the server, without accepting a forged repair amount', async () => {
+  await reset();
+  const before = (await read()).body;
+  const cmd = { op: 'action', action: { type: 'build', site: 0, building: 'repairDock' } };
+  const built = await post(before.account, before.world, cmd);
+  assert.equal(built.status, 200, JSON.stringify(built.body));
+  assert.equal(built.body.account.profile.colony.stock.credits, 300);
+  assert.equal(built.body.account.profile.colony.stock.alloy, 50);
+  assert.equal(built.body.account.profile.colony.stock.parts, 27);
+  assert.equal(built.body.account.profile.colony.construction[0].building, 'repairDock');
+  const restored = (await read()).body;
+  assert.equal(restored.account.profile.colony.construction[0].eta, 3);
+  assert.equal(
+    (
+      await post(restored.account, restored.world, {
+        ...cmd,
+        action: { ...cmd.action, site: 1, repair: 100 },
+      })
+    ).status,
+    400,
+  );
+  assert.equal((await read()).body.account.version, restored.account.version);
+});
