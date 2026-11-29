@@ -12,8 +12,8 @@ import {
   applyEmpire,
 } from '../../src/lib/colonialGalaxy.ts';
 import { parseGalaxyCommand } from '../../src/lib/colonialGalaxyProtocol.ts';
-test('2611 spiral systems preserve historical ID coordinates and resources', () => {
-  assert.equal(GALAXY_SIZE, 2611);
+test('26110 spiral systems preserve historical ID coordinates and resources', () => {
+  assert.equal(GALAXY_SIZE, 26110);
   let i = 0;
   for (let q = -4; q <= 4; q++)
     for (let r = -4; r <= 4; r++) {
@@ -29,7 +29,7 @@ test('2611 spiral systems preserve historical ID coordinates and resources', () 
       i++;
     }
   assert.equal(i, 61);
-  assert.equal(new Set(GALAXY.map((s) => `${s.q}/${s.r}`)).size, 2611);
+  assert.equal(new Set(GALAXY.map((s) => `${s.q}/${s.r}`)).size, 26110);
   assert.equal(GALAXY[630].name, 'Рубеж 631');
   assert.ok(GALAXY[2610].gateway);
 });
@@ -53,7 +53,7 @@ test('linear-size route graph is connected, symmetric in reachability and has no
         seen.add(b);
         queue.push(b);
       }
-  assert.equal(seen.size, 2611);
+  assert.equal(seen.size, 26110);
   assert.ok(GALAXY.every((s) => systemPosition(s.id).every(Number.isFinite)));
   assert.ok(
     new Set(GALAXY.map((s) => systemPosition(s.id)[1])).size > 600,
@@ -68,7 +68,7 @@ test('new edge IDs support real claims and strict protocol boundaries; internal 
   assert.equal(r.sector.id, 2610);
   assert.equal(r.sector.owner, 'alice');
   assert.equal(r.profile.colony.stock.credits, 260);
-  assert.throws(() => parseGalaxyCommand({ ...action, sector: 2611 }));
+  assert.throws(() => parseGalaxyCommand({ ...action, sector: 26110 }));
   const inner = GALAXY.find((s) => s.id >= 61 && !s.gateway);
   assert.throws(
     () => applyEmpire(freshEmpire(), { ...cmd, sector: inner.id }, { user: 'alice', sectors, now: 1000000 }),

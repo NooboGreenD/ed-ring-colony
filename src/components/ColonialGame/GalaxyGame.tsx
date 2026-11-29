@@ -5,7 +5,7 @@ import { dysonReady } from '@/lib/colonialMegastructures';
 import { fleetCount, freshFleet } from '@/lib/colonialFleet';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useMemo } from 'react';
 import { authFetch, supabase } from '@/lib/supabaseClient';
 import {
   BUILDINGS,
@@ -20,6 +20,7 @@ import {
 } from '@/lib/colonialGame';
 import {
   GALAXY,
+  systemName,
   GALAXY_SIZE,
   TECH,
   SPECIAL_POINTS,
@@ -35,7 +36,9 @@ import {
   type SectorState,
   type Technology,
 } from '@/lib/colonialGalaxy';
+import { expandGalaxyView } from '@/lib/colonialGalaxyView';
 import GalaxyMap, { FACTION_COLORS } from './GalaxyMap';
+import { NEUTRAL_COLOR, PLAYER_COLORS } from './galaxyPalette';
 import styles from './Galaxy.module.css';
 import { ColonyEconomy, ConstructionProgress, signedAmount } from './ColonyOverview';
 const ColonyScene = dynamic(() => import('./ColonyScene'), {
@@ -59,7 +62,7 @@ const neutralWorld = (): GalaxyWorld => ({
     id: s.id,
     relation: 'neutral',
     name: 'Свободная система',
-    color: 6,
+    color: NEUTRAL_COLOR,
     garrison: 0,
     shieldUntil: 0,
     version: 1,
@@ -75,6 +78,29 @@ const cost = (s: Partial<Record<Resource, number>>) =>
 export default function GalaxyGame() {
   const [user, setUser] = useState<string | null | undefined>(undefined);
   const [account, setAccount] = useState<EmpireAccount | null>(null);
+  const [catalogNames, setCatalogNames] = useState<Record<number, string>>({});
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch('/api/colonial-galaxy/names', { signal: controller.signal, credentials: 'omit' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data?.names || controller.signal.aborted) return;
+        const names: Record<number, string> = {};
+        for (const [id, name] of Object.entries(data.names))
+          if (
+            Number.isInteger(Number(id)) &&
+            Number(id) >= 0 &&
+            Number(id) < GALAXY_SIZE &&
+            typeof name === 'string' &&
+            name.length > 0 &&
+            name.length <= 120
+          )
+            names[Number(id)] = name;
+        setCatalogNames(names);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
   const [world, setWorld] = useState<GalaxyWorld>(neutralWorld);
   const [localReady, setLocalReady] = useState(false);
   const [worldId, setWorldId] = useState(1);
@@ -171,12 +197,14 @@ export default function GalaxyGame() {
     setBusy(true);
     setError('');
     try {
-      const r = await authFetch(`/api/colonial-galaxy?world=${worldRef.current}`, { cache: 'no-store' });
+      const r = await authFetch(`/api/colonial-galaxy?world=${worldRef.current}&compact=1`, {
+        cache: 'no-store',
+      });
       const d = await r.json();
       if (gen !== epoch.current || read !== ticket.current) return;
       if (!r.ok) throw Error(d.error || 'Нет связи с галактикой.');
       setAccount(d.account);
-      setWorld(d.world);
+      setWorld(expandGalaxyView(d.world));
       setWorlds(d.worlds ?? []);
       setOffset(d.world.serverTime - Date.now());
     } catch (e) {
@@ -196,14 +224,18 @@ export default function GalaxyGame() {
   const game = profile?.colony;
   const serverNow = now + offset;
   const owner = user ?? 'spectator';
-  const sectors: SectorState[] = map.sectors.map((s) => ({
-    id: s.id,
-    owner: s.relation === 'own' ? owner : s.relation === 'rival' ? `rival-${s.id}` : null,
-    garrison: s.garrison,
-    development: s.development ?? 1,
-    shieldUntil: s.shieldUntil,
-    version: s.version,
-  }));
+  const sectors: SectorState[] = useMemo(
+    () =>
+      map.sectors.map((s) => ({
+        id: s.id,
+        owner: s.relation === 'own' ? owner : s.relation === 'rival' ? `rival-${s.id}` : null,
+        garrison: s.garrison,
+        development: s.development ?? 1,
+        shieldUntil: s.shieldUntil,
+        version: s.version,
+      })),
+    [map.sectors, owner],
+  );
   useEffect(() => {
     if (user === undefined || !localReady) return;
     const update = () => {
@@ -321,9 +353,15 @@ export default function GalaxyGame() {
     setView(v);
     if (online && (v === 'galaxy' || v === 'ranking')) void refresh();
   };
-  const owned = map.sectors.filter((s) => s.relation === 'own');
+  const owned = useMemo(() => map.sectors.filter((s) => s.relation === 'own'), [map.sectors]);
+  const occupied = useMemo(() => map.sectors.filter((s) => s.relation !== 'neutral'), [map.sectors]);
+  const factionShares = useMemo(() => {
+    const shares = new Array<number>(PLAYER_COLORS.length).fill(0);
+    for (const s of occupied) shares[s.color]++;
+    return shares;
+  }, [occupied]);
   const target = map.sectors.find((s) => s.id === selected)!;
-  const meta = GALAXY[selected];
+  const meta = { ...GALAXY[selected], name: systemName(selected, catalogNames) };
   const economy = profile ? empireProduction(profile, owned) : null;
   const nextShiftAt = account?.nextShiftAt;
   const clockPending = !!nextShiftAt && nextShiftAt <= serverNow;
@@ -448,14 +486,15 @@ export default function GalaxyGame() {
             {!worlds.length && <option value={worldId}>Мир {worldId}</option>}
             {worlds.map((w) => (
               <option key={w.id} value={w.id}>
-                Мир {w.id} · {w.players}/15 пилотов{w.joined ? ' · ваше участие' : ''}
+                Мир {w.id} · {w.players}/15 пилотов
+                {w.joined ? ' · ваше участие' : ''}
               </option>
             ))}
           </select>
         </label>
         <span>
-          {GALAXY_SIZE} систем · занято {map.sectors.filter((s) => s.relation !== 'neutral').length} · рекорд
-          смен: {worlds.find((w) => w.id === worldId)?.cycle ?? 0}
+          {GALAXY_SIZE} систем · занято {occupied.length} · рекорд смен:{' '}
+          {worlds.find((w) => w.id === worldId)?.cycle ?? 0}
         </span>
         {user && !account && (
           <button type="button" disabled={busy} onClick={() => void joinWorld(worldId)}>
@@ -527,7 +566,12 @@ export default function GalaxyGame() {
           ) : (
             <>
               {view === 'galaxy' && (
-                <GalaxyMap sectors={map.sectors} selected={selected} onSelect={setSelected} />
+                <GalaxyMap
+                  sectors={map.sectors}
+                  selected={selected}
+                  onSelect={setSelected}
+                  names={catalogNames}
+                />
               )}
               {!profile && view !== 'galaxy' && (
                 <section className={styles.page}>
@@ -940,7 +984,7 @@ export default function GalaxyGame() {
                 </div>
                 <div>
                   <dt>Вход в сектор</dt>
-                  <dd>{meta.gateway ? 'Внешний маршрут' : 'Через соседей'}</dd>
+                  <dd>{meta.gateway ? 'Стартовый маяк' : 'Через соседей'}</dd>
                 </div>
                 <div>
                   <dt>Защитный щит</dt>
@@ -968,6 +1012,20 @@ export default function GalaxyGame() {
                 <>
                   {territory('fortify')}
                   {territory('develop')}
+                  <button
+                    type="button"
+                    disabled={busy || clockPending}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          'Отказаться от этого форпоста без возврата ресурсов? Его инфраструктура и гарнизон будут потеряны, автоэкспансия приостановится. Домашняя колония останется.',
+                        )
+                      )
+                        void send({ op: 'sector', mode: 'abandon', sector: selected, strength: 1 });
+                    }}
+                  >
+                    Отказаться от форпоста
+                  </button>
                 </>
               ) : (
                 <>
@@ -1039,15 +1097,19 @@ export default function GalaxyGame() {
                   </strong>
                 </p>
                 <div className={styles.influenceBar}>
-                  {map.sectors
-                    .filter((s) => s.relation !== 'neutral')
-                    .map((s) => (
-                      <i key={s.id} style={{ background: FACTION_COLORS[s.color] }} />
-                    ))}
+                  {factionShares.map(
+                    (count, color) =>
+                      count > 0 && (
+                        <i
+                          key={color}
+                          title={`${count} систем`}
+                          style={{ background: FACTION_COLORS[color], flex: count }}
+                        />
+                      ),
+                  )}
                 </div>
                 <p>
-                  Свободно систем{' '}
-                  <strong>{map.sectors.filter((s) => s.relation === 'neutral').length}</strong>
+                  Свободно систем <strong>{GALAXY_SIZE - occupied.length}</strong>
                 </p>
                 <p>
                   Готовность флота <strong>{expedition ? `${expedition} с` : 'Готов'}</strong>
@@ -1128,16 +1190,18 @@ export default function GalaxyGame() {
         {map.events.map((e, i) => (
           <p key={`world${i}`}>
             <span>{new Date(e.at).toLocaleTimeString('ru-RU')}</span>
-            {GALAXY[e.sector]?.name}:{' '}
-            {e.kind === 'auto'
-              ? 'автоматическая экспансия'
-              : e.kind === 'develop'
-                ? 'развитие инфраструктуры'
-                : e.kind === 'claim'
-                  ? 'основание форпоста'
-                  : e.kind === 'fortify'
-                    ? 'усиление гарнизона'
-                    : 'боевой контакт'}
+            {systemName(e.sector, catalogNames)}:{' '}
+            {e.kind === 'abandon'
+              ? 'форпост оставлен'
+              : e.kind === 'auto'
+                ? 'автоматическая экспансия'
+                : e.kind === 'develop'
+                  ? 'развитие инфраструктуры'
+                  : e.kind === 'claim'
+                    ? 'основание форпоста'
+                    : e.kind === 'fortify'
+                      ? 'усиление гарнизона'
+                      : 'боевой контакт'}
             .
           </p>
         ))}

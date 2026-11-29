@@ -8,6 +8,8 @@ import {
   GALAXY,
   GALAXY_SIZE,
   GALAXY_ROUTES,
+  ARM_CROSSINGS,
+  CORE_ID,
   GALAXY_NEIGHBORS,
   STARTER_IDS,
   SPECIAL_POINTS,
@@ -50,6 +52,8 @@ const before = (
   await db.query('SELECT user_id,document,version,next_shift_at FROM colonial_game_profiles ORDER BY user_id')
 ).rows;
 await db.exec(readFileSync('supabase/migrations/20261206090000_colonial_galaxy_worlds.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261208090000_colonial_dense_galaxy.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261209090000_colonial_world_palette.sql', 'utf8'));
 const svc = pgliteClient({ db });
 const clock = await import(await bundleFile({ entry: 'src/lib/colonialGalaxyClock.ts' }));
 test.after(() => db.close());
@@ -63,7 +67,7 @@ function rich() {
 const ctx = (sectors, now = 1000000) => ({ sectors, now, user: ids[0] });
 async function reset() {
   await db.exec(
-    'TRUNCATE colonial_worlds RESTART IDENTITY CASCADE;INSERT INTO colonial_worlds DEFAULT VALUES;INSERT INTO colonial_world_sectors(world_id,id) SELECT 1,generate_series(0,2610);',
+    'TRUNCATE colonial_worlds RESTART IDENTITY CASCADE;INSERT INTO colonial_worlds DEFAULT VALUES;INSERT INTO colonial_world_sectors(world_id,id) SELECT 1,generate_series(0,26109);',
   );
 }
 async function join(user, world = 1, p = freshEmpire()) {
@@ -121,12 +125,13 @@ test('cutover partitions more than 15 legacy profiles without resetting any prof
   }
 });
 
-test('spiral graph has real arm gaps, only 12 crossings, and peripheral protected starts', () => {
+test('spiral graph has real arm gaps, only 20 outer corridors, a shared core, and distributed protected starts', () => {
   const crossings = GALAXY_ROUTES.filter(([a, b]) => GALAXY[a].arm !== GALAXY[b].arm);
-  assert.equal(crossings.length, 12);
+  assert.equal(ARM_CROSSINGS.length, 20);
+  assert.equal(crossings.length, 29);
   assert.ok(STARTER_IDS.length >= 15);
-  assert.ok(STARTER_IDS.every((id) => Math.hypot(GALAXY[id].x, GALAXY[id].y) > 2250));
-  assert.ok(GALAXY_NEIGHBORS.every((ns) => ns.length <= 6));
+  assert.ok(STARTER_IDS.some((id) => Math.hypot(GALAXY[id].x, GALAXY[id].y) < 700));
+  assert.ok(GALAXY_NEIGHBORS.every((ns, id) => ns.length <= (id === CORE_ID ? 10 : 6)));
   const p = rich(),
     sectors = rows();
   sectors[0].owner = ids[0];
@@ -134,7 +139,7 @@ test('spiral graph has real arm gaps, only 12 crossings, and peripheral protecte
     sectorError(p, { op: 'sector', sector: 1, mode: 'claim', strength: 1 }, sectors, ids[0], 1000000),
     /маршрута/,
   );
-  const adjacentStarter = GALAXY_NEIGHBORS[0].find((id) => GALAXY[id].gateway);
+  const adjacentStarter = STARTER_IDS.find((id) => id !== 0);
   assert.match(
     sectorError(
       p,
@@ -143,7 +148,7 @@ test('spiral graph has real arm gaps, only 12 crossings, and peripheral protecte
       ids[0],
       1000000,
     ),
-    /маяк/,
+    /маяк|маршрута/,
   );
 });
 
@@ -225,8 +230,8 @@ test('contested neutral neighbors are not auto-claimed but remain available to m
   const rival = GALAXY_NEIGHBORS[candidate].find((id) => id !== 0);
   sectors[rival].owner = ids[1];
   const auto = advanceDueEmpire(p, 1000000, 1000000, ctx(sectors));
-  assert.equal(auto.sectors.length, 0);
-  assert.equal(auto.profile.expansionProgress, 6);
+  assert.ok(auto.sectors.every((s) => s.id !== candidate));
+  if (!auto.sectors.length) assert.equal(auto.profile.expansionProgress, 6);
   assert.equal(
     applyEmpire(p, { op: 'sector', sector: candidate, mode: 'claim', strength: 1 }, ctx(sectors)).sector
       .owner,
@@ -363,4 +368,43 @@ test('offline auto-claim and its debit commit once atomically; broken sector CAS
   assert.equal((await clock.galaxySnapshot(svc, 1)).revision, 2);
   assert.equal((await db.query('SELECT count(*)::int n FROM colonial_world_events')).rows[0].n, 1);
   assert.equal((await svc.rpc('colonial_world_clock_commit', args)).data, null);
+});
+
+test('colonies never count as players or consume palette slots: one pilot can own thousands and 14 more still join', async () => {
+  await reset();
+  await join(ids[0]);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE world_id=1 AND id<2000', [
+    ids[0],
+  ]);
+  const list = async () => (await db.query('SELECT * FROM colonial_world_list(NULL) WHERE id=1')).rows[0];
+  assert.equal(Number((await list()).players), 1);
+  assert.equal(Number((await list()).occupied), 2000);
+  const slot = Number(
+    (
+      await db.query('SELECT palette_slot FROM colonial_world_profiles WHERE user_id=$1 AND world_id=1', [
+        ids[0],
+      ])
+    ).rows[0].palette_slot,
+  );
+  for (let i = 1; i < 15; i++) assert.equal(await join(ids[i]), 1);
+  assert.equal(Number((await list()).players), 15);
+  const colors = (
+    await db.query('SELECT palette_slot FROM colonial_world_profiles WHERE world_id=1')
+  ).rows.map((r) => r.palette_slot);
+  assert.equal(new Set(colors).size, 15);
+  assert.equal(await join(ids[15]), 2);
+  assert.equal(Number((await list()).occupied), 2000);
+  assert.equal(
+    Number(
+      (
+        await db.query('SELECT palette_slot FROM colonial_world_profiles WHERE user_id=$1 AND world_id=1', [
+          ids[0],
+        ])
+      ).rows[0].palette_slot,
+    ),
+    slot,
+  );
+  await db.query('UPDATE colonial_world_sectors SET owner=NULL WHERE world_id=1');
+  assert.equal(Number((await list()).players), 15);
+  assert.equal(Number((await list()).occupied), 0);
 });

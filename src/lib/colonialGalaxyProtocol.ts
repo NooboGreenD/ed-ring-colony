@@ -102,7 +102,7 @@ export function parseGalaxyCommand(raw: unknown): {
     Number.isInteger(raw.sector) &&
     (raw.sector as number) >= 0 &&
     (raw.sector as number) < GALAXY_SIZE &&
-    ['claim', 'attack', 'fortify', 'develop'].includes(raw.mode as string) &&
+    ['claim', 'attack', 'fortify', 'develop', 'abandon'].includes(raw.mode as string) &&
     Number.isInteger(raw.strength) &&
     (raw.strength as number) >= 1 &&
     (raw.strength as number) <= 6
@@ -110,7 +110,7 @@ export function parseGalaxyCommand(raw: unknown): {
     command = {
       op: 'sector',
       sector: raw.sector as number,
-      mode: raw.mode as 'claim' | 'attack' | 'fortify' | 'develop',
+      mode: raw.mode as 'claim' | 'attack' | 'fortify' | 'develop' | 'abandon',
       strength: raw.strength as number,
     };
   else throw Error('Некорректный приказ. Состояние, владельца и награды задаёт только сервер.');

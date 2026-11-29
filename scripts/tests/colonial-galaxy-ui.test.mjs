@@ -18,7 +18,7 @@ const neutral = () => ({
     id: s.id,
     relation: 'neutral',
     name: 'Свободная система',
-    color: 6,
+    color: 15,
     garrison: 0,
     shieldUntil: 0,
     version: 1,
@@ -50,7 +50,8 @@ async function harness(options = {}) {
   const saved = options.raw ? JSON.parse(options.raw) : null;
   let profile = structuredClone(options.profile ?? saved?.profile ?? freshEmpire());
   let sectors = saved?.sectors ?? neutral().sectors;
-  sectors = GALAXY.map((s) => ({ ...neutral().sectors[s.id], ...sectors[s.id] }));
+  const empty = neutral().sectors;
+  sectors = GALAXY.map((s) => ({ ...empty[s.id], ...sectors[s.id] }));
   let nextShiftAt = Date.now() + 600000;
   let version = 1;
   globalThis.galaxyFetch = async (url, init) => {
@@ -95,7 +96,7 @@ async function harness(options = {}) {
     }
     return response({
       account: currentUser ? { version, profile, nextShiftAt } : null,
-      world: { ...neutral(), sectors },
+      world: { ...neutral(), sectors: structuredClone(sectors) },
     });
   };
   const React = await import('react');
@@ -145,7 +146,7 @@ test('unauthenticated users fetch the real map but cannot claim or create a loca
   const h = await harness({ user: null });
   try {
     assert.ok(h.calls.length > 0);
-    assert.equal(h.calls[0].url, '/api/colonial-galaxy?world=1');
+    assert.equal(h.calls[0].url, '/api/colonial-galaxy?world=1&compact=1');
     assert.equal(h.find('Основать форпост'), undefined);
     assert.equal(h.dom.window.localStorage.getItem(GALAXY_SAVE_KEY), null);
     assert.match(h.dom.window.document.body.textContent, /НАБЛЮДАТЕЛЬ/);
@@ -344,7 +345,8 @@ test('world selection clears private state and ignores late replies from the pre
           release = () =>
             resolve(response({ account: { version: 2, profile: p }, message: 'old world secret' }));
         });
-      if (url.endsWith('world=2')) return response({ worldId: 2, worlds, account: null, world: neutral() });
+      if (new URL(url, 'https://game.test').searchParams.get('world') === '2')
+        return response({ worldId: 2, worlds, account: null, world: neutral() });
       return response({ worldId: 1, worlds, account: { version: 1, profile: p }, world: neutral() });
     },
   });
