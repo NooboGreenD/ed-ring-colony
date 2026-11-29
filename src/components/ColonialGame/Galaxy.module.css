@@ -1576,3 +1576,17 @@
     gap: 2px 6px;
   }
 }
+.autoShift {
+  margin: 0;
+  width: 100%;
+  color: #e5bd99;
+  font-size: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.autoShift small {
+  display: block;
+  color: var(--muted);
+  font-size: 9px;
+  margin-top: 3px;
+}

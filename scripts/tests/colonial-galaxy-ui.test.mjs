@@ -205,7 +205,8 @@ test('historical 61-system guest save expands without losing ownership, economy,
   }
 });
 
-test('colony economy shows stocks, gross flows, empire bonuses and a readable signed balance', async () => {
+test('colony economy shows stocks, gross flows, empire bonuses and a readable signed balance', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() });
   const h = await harness();
   try {
     await h.click(h.find('Основать форпост'));
@@ -222,14 +223,16 @@ test('colony economy shows stocks, gross flows, empire bonuses and a readable si
     assert.match(ore.textContent, /\+1 от технологий и форпостов/);
     assert.match(panel.textContent, /не включает события/);
     await h.click(h.find('Строить: Энергия'));
-    await h.click(h.find('Завершить смену →'));
+    await h.act(async () => t.mock.timers.tick(600001));
+    await h.flush();
     assert.match(panel.querySelector('[aria-label="Баланс: Кредиты"]').textContent, /Расход \/ смену−1/);
   } finally {
     await h.close();
   }
 });
 
-test('construction bars advance 0→33→67%, survive reload, then become operational buildings', async () => {
+test('construction bars advance 0→33→67%, survive reload, then become operational buildings', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() });
   let h = await harness();
   try {
     await h.click(h.find('Колония'));
@@ -239,7 +242,8 @@ test('construction bars advance 0→33→67%, survive reload, then become operat
     assert.equal(bars[0].value, 0);
     assert.equal(bars[0].max, 3);
     assert.match(bars[0].getAttribute('aria-valuetext'), /0% · осталось смен: 3/);
-    await h.click(h.find('Завершить смену →'));
+    await h.act(async () => t.mock.timers.tick(600001));
+    await h.flush();
     bars = h.dom.window.document.querySelectorAll('progress[aria-label="Строительство: Гелиос"]');
     assert.equal(bars[0].value, 1);
     assert.match(bars[0].getAttribute('aria-valuetext'), /33%/);
@@ -248,15 +252,34 @@ test('construction bars advance 0→33→67%, survive reload, then become operat
     h = await harness({ raw });
     await h.click(h.find('Колония'));
     assert.equal(h.dom.window.document.querySelector('progress').value, 1);
-    await h.click(h.find('Завершить смену →'));
+    await h.act(async () => t.mock.timers.tick(600001));
+    await h.flush();
     assert.match(h.dom.window.document.querySelector('progress').getAttribute('aria-valuetext'), /67%/);
-    await h.click(h.find('Завершить смену →'));
+    await h.act(async () => t.mock.timers.tick(600001));
+    await h.flush();
     assert.equal(h.dom.window.document.querySelectorAll('progress').length, 0);
     assert.equal(h.state().profile.colony.sites[0], 'factory');
     assert.match(
       h.dom.window.document.querySelector('[aria-label="Баланс: Компоненты"]').textContent,
       /Доход \/ смену\+3/,
     );
+  } finally {
+    await h.close();
+  }
+});
+
+test('guest clocks have no manual shift button and catch up saved offline construction without account requests', async () => {
+  const profile = freshEmpire();
+  profile.lastAdvanceAt = Date.now() - 3 * 600000;
+  profile.colony.construction = [{ site: 0, building: 'mine', eta: 2 }];
+  const h = await harness({ raw: JSON.stringify({ autoShifts: true, profile, sectors: neutral().sectors }) });
+  try {
+    assert.equal(h.state().profile.colony.cycle, 4);
+    assert.equal(h.state().profile.colony.sites[0], 'mine');
+    assert.equal(h.state().profile.colony.stock.ore, 38);
+    assert.ok(!h.find('Завершить смену →'));
+    assert.ok(h.dom.window.document.querySelector('[role="timer"]'));
+    assert.equal(h.calls.length, 0);
   } finally {
     await h.close();
   }

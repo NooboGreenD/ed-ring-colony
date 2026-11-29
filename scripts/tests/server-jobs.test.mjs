@@ -3,21 +3,21 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { JOBS, DEFAULT_JOBS, jobConfig, scheduleSlot, callEndpoint, executeJob, runTick, loadState, saveState } from '../server-jobs.mjs';
+import { JOBS, DEFAULT_JOBS, jobConfig, scheduleSlot, callEndpoint, executeJob, runTick, runScheduler, loadState, saveState } from '../server-jobs.mjs';
 
 const config = (extra = {}) => jobConfig({ CRON_SECRET: 'test-secret-not-a-real-credential', ...extra });
 const json = body => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
 
 test('all six former Actions have UTC schedules, including progress', () => {
   assert.deepEqual(JOBS.map(job => job.name), [
-    'capi-sync-jobs', 'capi-sync', 'update-progress', 'cg-check', 'eddn-cleanup', 'colonisation-cleanup', 'galnet-sync', 'translate', 'powerplay-sync',
+    'capi-sync-jobs', 'colonial-galaxy-shifts', 'capi-sync', 'update-progress', 'cg-check', 'eddn-cleanup', 'colonisation-cleanup', 'galnet-sync', 'translate', 'powerplay-sync',
     'factions-sync', 'eddn-listener', 'galaxy-import',
   ]);
   // The Spansh catalog import stays opt-in: it must not run on a bare scheduler.
   // `factions-sync` включена: первый (большой) импорт фракций она не делает.
   // `eddn-listener` включена: без флага в админке она ничего не запускает.
   assert.deepEqual(DEFAULT_JOBS, [
-    'capi-sync-jobs', 'capi-sync', 'update-progress', 'cg-check', 'eddn-cleanup', 'colonisation-cleanup', 'galnet-sync', 'translate', 'powerplay-sync',
+    'capi-sync-jobs', 'colonial-galaxy-shifts', 'capi-sync', 'update-progress', 'cg-check', 'eddn-cleanup', 'colonisation-cleanup', 'galnet-sync', 'translate', 'powerplay-sync',
     'factions-sync', 'eddn-listener',
   ]);
   assert.deepEqual(config().jobs.map(job => job.name), DEFAULT_JOBS);
@@ -213,4 +213,23 @@ test('state survives restart; missing starts clean, corrupt state fails visibly'
     await writeFile(file, 'corrupt');
     await assert.rejects(() => loadState(file), /Cannot read scheduler state/);
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+
+test('economic clock runs in a separate lane while a bulk job is blocked; state writes never overlap', async () => {
+  const controller = new AbortController();
+  let at=Date.parse('2026-11-23T00:00:00Z'), clocks=0, writes=0, activeWrites=0, releaseBulk;
+  const bulk=new Promise(resolve=>{releaseBulk=resolve;});
+  const state={version:1,jobs:{}};
+  const cfg=config({JOBS_ENABLED:'colonial-galaxy-shifts,galaxy-import'});
+  await runScheduler({config:cfg,state,retries:{},signal:controller.signal,now:()=>at,log:()=>{},
+    run:async(_config,job)=>{
+      if(job.name==='galaxy-import')await bulk;
+      else {clocks++;if(clocks===2){controller.abort();releaseBulk();}}
+      return {ok:true};
+    },
+    persist:async()=>{assert.equal(activeWrites++,0);await new Promise(resolve=>setImmediate(resolve));activeWrites--;writes++;},
+    pause:async()=>{at+=60000;},
+  });
+  assert.equal(clocks,2);assert.ok(writes>=3);assert.ok(state.jobs['colonial-galaxy-shifts'].lastSuccess);assert.ok(state.jobs['galaxy-import'].lastSuccess);
 });

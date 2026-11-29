@@ -1,0 +1,253 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+import { bundleFile } from './helpers/bundle.mjs';
+import { pgliteClient } from './helpers/pgliteSupabase.mjs';
+import { freshEmpire, SHIFT_MS, advanceDueEmpire, applyEmpire } from '../../src/lib/colonialGalaxy.ts';
+const alice = 'aaaaaaaa-1111-4111-8111-111111111111',
+  bob = 'bbbbbbbb-1111-4111-8111-111111111111';
+const db = new PGlite();
+await db.exec(
+  `CREATE ROLE anon;CREATE ROLE authenticated;CREATE ROLE service_role BYPASSRLS;CREATE SCHEMA auth;CREATE TABLE auth.users(id uuid PRIMARY KEY);INSERT INTO auth.users VALUES('${alice}'),('${bob}');CREATE TABLE public.public_profiles(id uuid PRIMARY KEY,cmdr_name text);`,
+);
+for (const migration of [
+  '20261202090000_colonial_game.sql',
+  '20261203090000_colonial_galaxy.sql',
+  '20261204090000_colonial_galaxy_expansion.sql',
+])
+  await db.exec(readFileSync('supabase/migrations/' + migration, 'utf8'));
+const old = freshEmpire();
+old.colony.stock.credits = 12345;
+old.lastAdvanceAt = 1;
+await db.query('SELECT colonial_game_commit($1,0,$2)', [alice, JSON.stringify(old)]);
+const migrationAt = Date.now();
+await db.exec(readFileSync('supabase/migrations/20261205090000_colonial_galaxy_auto_shifts.sql', 'utf8'));
+const svc = pgliteClient({ db });
+const clock = await import(await bundleFile({ entry: 'src/lib/colonialGalaxyClock.ts' }));
+const now = () => Date.now();
+const read = () => clock.clockAccount(svc, alice);
+const tickAt = async (user, tick) =>
+  db.query('UPDATE colonial_game_profiles SET next_shift_at=$2 WHERE user_id=$1', [
+    user,
+    new Date(tick).toISOString(),
+  ]);
+async function reset() {
+  await db.exec(
+    `TRUNCATE colonial_game_profiles;UPDATE colonial_galaxy_sectors SET owner=NULL,garrison=0,development=1,version=1,shield_until='epoch';UPDATE colonial_galaxy_meta SET revision=1;`,
+  );
+}
+async function seed(user, p = freshEmpire()) {
+  await db.query('SELECT colonial_game_commit($1,0,$2)', [user, JSON.stringify(p)]);
+}
+async function directOrder(user, version, profile, sector = null) {
+  return await svc.rpc('colonial_galaxy_commit', {
+    p_user: user,
+    p_expected: version,
+    p_world: 1,
+    p_document: profile,
+    p_sector: sector,
+    p_kind: sector ? 'attack' : null,
+  });
+}
+test.after(() => db.close());
+
+test('migration starts a new ten-minute period without retroactive debit or resetting profile data', async () => {
+  const account = await read();
+  assert.deepEqual(account.profile, old);
+  assert.equal(account.version, 1);
+  assert.ok(account.nextShiftAt >= migrationAt + SHIFT_MS);
+  assert.ok(account.nextShiftAt < migrationAt + SHIFT_MS + 3000);
+  assert.equal((await clock.settleEmpireClock(svc, alice)).shifts, 0);
+});
+test('first visit enrolls a persistent profile; all clocks come from the database', async () => {
+  await reset();
+  const before = now(),
+    account = await read();
+  assert.equal(account.version, 1);
+  assert.equal(account.profile.colony.cycle, 1);
+  assert.ok(account.nextShiftAt >= before + SHIFT_MS);
+  assert.equal((await read()).nextShiftAt, account.nextShiftAt);
+});
+test('offline worker processes income, construction and arrivals without a browser; concurrent runners do not duplicate shifts', async () => {
+  await reset();
+  const p = freshEmpire();
+  p.tech.economy = 2;
+  p.tech.logistics = 2;
+  p.colony.construction = [{ site: 0, building: 'solar', eta: 1 }];
+  p.colony.freight = [{ cargo: 'alloy', quantity: 10, eta: 1 }];
+  await seed(alice, p);
+  await db.query('UPDATE colonial_galaxy_sectors SET owner=$1,garrison=1,development=3 WHERE id=0', [alice]);
+  const due = now() - 1000;
+  await tickAt(alice, due);
+  const result = await Promise.all([clock.runDueGalaxyShifts(svc), clock.runDueGalaxyShifts(svc)]);
+  assert.equal(
+    result.reduce((n, r) => n + r.shifts, 0),
+    1,
+  );
+  assert.ok(result.every((r) => r.ok));
+  const account = await read();
+  assert.equal(account.profile.colony.cycle, 2);
+  assert.equal(account.profile.colony.sites[0], 'solar');
+  assert.equal(account.profile.colony.freight.length, 0);
+  assert.equal(account.profile.colony.stock.alloy, p.colony.stock.alloy + 10);
+  assert.equal(account.profile.colony.stock.ore, p.colony.stock.ore + 3);
+  assert.equal(account.profile.lastAdvanceAt, due);
+  assert.equal(account.nextShiftAt, due + SHIFT_MS);
+  const expected = applyEmpire(
+    p,
+    { op: 'action', action: { type: 'advance' } },
+    {
+      user: alice,
+      sectors: [{ id: 0, owner: alice, development: 3, garrison: 1, version: 1, shieldUntil: 0 }],
+      now: due,
+      training: true,
+    },
+  ).profile;
+  assert.deepEqual(account.profile, expected);
+  assert.equal((await clock.runDueGalaxyShifts(svc)).shifts, 0);
+});
+test('downtime catch-up is bounded but never drops due shifts or drifts the next deadline', async () => {
+  await reset();
+  await seed(alice);
+  const at = now(),
+    due = at - SHIFT_MS * 300;
+  await tickAt(alice, due);
+  const a = await clock.settleEmpireClock(svc, alice, at);
+  assert.equal(a.shifts, 144);
+  assert.equal(a.account.nextShiftAt, due + 144 * SHIFT_MS);
+  const b = await clock.settleEmpireClock(svc, alice, at);
+  assert.equal(b.shifts, 144);
+  const c = await clock.settleEmpireClock(svc, alice, at);
+  assert.equal(c.shifts, 13);
+  assert.equal(c.account.profile.colony.cycle, 302);
+  assert.equal(c.account.nextShiftAt, at + SHIFT_MS);
+  assert.equal((await clock.settleEmpireClock(svc, alice, at)).shifts, 0);
+});
+test('world-CAS fences a stale clock calculation, and retries use the winning profile', async () => {
+  await reset();
+  await seed(alice);
+  const due = now() - 1000;
+  await tickAt(alice, due);
+  const a = await read();
+  const snap = await clock.galaxySnapshot(svc);
+  const next = advanceDueEmpire(a.profile, due, now(), { user: alice, sectors: snap.sectors });
+  await db.exec('UPDATE colonial_galaxy_meta SET revision=2');
+  const result = await svc.rpc('colonial_galaxy_clock_commit', {
+    p_user: alice,
+    p_expected: a.version,
+    p_world: 1,
+    p_document: next.profile,
+    p_expected_tick: new Date(due).toISOString(),
+    p_next_tick: new Date(next.nextShiftAt).toISOString(),
+  });
+  assert.equal(result.data, null);
+  assert.equal((await read()).profile.colony.cycle, 1);
+  assert.equal((await clock.settleEmpireClock(svc, alice)).shifts, 1);
+});
+test('orders cannot change development or ownership before all due owner income is settled', async () => {
+  await reset();
+  await seed(alice);
+  await seed(bob);
+  await db.query('UPDATE colonial_galaxy_sectors SET owner=$1,garrison=1 WHERE id=0', [bob]);
+  const due = now() - SHIFT_MS - 1000;
+  await tickAt(bob, due);
+  const a = await read(),
+    capture = { id: 0, owner: alice, development: 1, garrison: 2, shieldUntil: 0, version: 2 };
+  assert.equal((await directOrder(alice, a.version, a.profile, capture)).data, null);
+  const b = await clock.settleEmpireClock(svc, bob);
+  assert.equal(b.shifts, 2);
+  assert.equal(b.account.profile.colony.stock.ore, 32);
+  assert.equal((await directOrder(alice, a.version, a.profile, capture)).data, 2);
+  const bobAfter = await clock.clockAccount(svc, bob);
+  assert.equal(bobAfter.profile.colony.stock.ore, 32);
+  await tickAt(bob, now() - 1000);
+  await clock.settleEmpireClock(svc, bob);
+  assert.equal((await clock.clockAccount(svc, bob)).profile.colony.stock.ore, 32, 'no post-capture yield');
+});
+test('due actors are fenced; invalid clock transitions and direct browser access cannot mutate profiles', async () => {
+  await reset();
+  await seed(alice);
+  const due = now() - 1000;
+  await tickAt(alice, due);
+  const a = await read();
+  assert.equal((await directOrder(alice, a.version, a.profile)).data, null);
+  for (const next of [due, due + 1, due + SHIFT_MS * 145, now() + SHIFT_MS * 2]) {
+    const result = await svc.rpc('colonial_galaxy_clock_commit', {
+      p_user: alice,
+      p_expected: a.version,
+      p_world: 1,
+      p_document: a.profile,
+      p_expected_tick: new Date(due).toISOString(),
+      p_next_tick: new Date(next).toISOString(),
+    });
+    assert.ok(result.error);
+    assert.equal((await read()).version, a.version);
+  }
+  await db.exec('SET ROLE authenticated');
+  await assert.rejects(
+    db.query('SELECT colonial_galaxy_clock_commit($1,1,1,$2,now(),now())', [
+      alice,
+      JSON.stringify(a.profile),
+    ]),
+    /permission denied/,
+  );
+  await db.exec('RESET ROLE');
+});
+test('batch job reports failures without leaking profile documents or private IDs', async () => {
+  await reset();
+  await seed(alice);
+  await tickAt(alice, now() - 1000);
+  const bad = {
+    ...svc,
+    rpc(name, args) {
+      if (name === 'colonial_galaxy_clock_commit')
+        return Promise.resolve({ data: null, error: { message: 'injected failure' } });
+      return svc.rpc(name, args);
+    },
+  };
+  const r = await clock.runDueGalaxyShifts(bad);
+  assert.equal(r.ok, false);
+  assert.equal(r.failed, 1);
+  assert.ok(!JSON.stringify(r).includes(alice));
+  assert.equal((await read()).profile.colony.cycle, 1);
+});
+
+test('cron endpoint requires the shared secret and supports authenticated scheduler POST without a user session', async () => {
+  await reset();
+  await seed(alice);
+  await tickAt(alice, now() - 1000);
+  const previous = process.env.CRON_SECRET;
+  process.env.CRON_SECRET = 'fixture-clock-cron-secret';
+  globalThis.clockCronService = svc;
+  try {
+    const route = await import(
+      await bundleFile({
+        entry: 'src/app/api/cron/colonial-galaxy-shifts/route.ts',
+        stubs: {
+          'next/server': `export const NextResponse={json:(body,init={})=>({body,status:init.status??200,headers:init.headers??{}})};`,
+          '@/lib/supabaseServer': `export const createServiceClient=()=>globalThis.clockCronService;`,
+        },
+      })
+    );
+    assert.equal(
+      (await route.POST(new Request('https://game.test/api/cron/colonial-galaxy-shifts', { method: 'POST' })))
+        .status,
+      401,
+    );
+    assert.equal((await read()).profile.colony.cycle, 1);
+    const response = await route.POST(
+      new Request('https://game.test/api/cron/colonial-galaxy-shifts', {
+        method: 'POST',
+        headers: { authorization: 'Bearer fixture-clock-cron-secret' },
+      }),
+    );
+    assert.equal(response.status, 200);
+    assert.equal(response.body.shifts, 1);
+    assert.equal((await read()).profile.colony.cycle, 2);
+  } finally {
+    if (previous === undefined) delete process.env.CRON_SECRET;
+    else process.env.CRON_SECRET = previous;
+    delete globalThis.clockCronService;
+  }
+});

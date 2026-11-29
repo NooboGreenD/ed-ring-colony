@@ -31,9 +31,12 @@ export function parseGalaxyCommand(raw: unknown): {
       parsed.op !== 'action' ||
       parsed.action.type === 'commission' ||
       parsed.action.type === 'convoy' ||
-      parsed.action.type === 'contract'
+      parsed.action.type === 'contract' ||
+      parsed.action.type === 'advance'
     )
-      throw Error('Миссии и мгновенные конвои отключены.');
+      throw Error(
+        'Ручные смены, миссии и мгновенные конвои отключены. Смена проходит автоматически каждые 10 минут.',
+      );
     command = { op: 'action', action: parsed.action };
   } else if (
     raw.op === 'research' &&

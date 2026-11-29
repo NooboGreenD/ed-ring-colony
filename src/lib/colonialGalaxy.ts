@@ -15,7 +15,7 @@ export const GALAXY_RULES = 3;
 export const GALAXY_RADIUS = 14;
 export const GALAXY_SIZE = 1 + 3 * GALAXY_RADIUS * (GALAXY_RADIUS + 1);
 export const GALAXY_SAVE_KEY = 'edrc-colonial-galaxy-v3';
-export const SHIFT_MS = 15000;
+export const SHIFT_MS = 10 * 60 * 1000;
 export const EXPEDITION_MS = 60000;
 export const SHIELD_MS = 10 * 60000;
 export const MAX_TERRITORIES = 8;
@@ -55,7 +55,7 @@ export type Empire = {
   reliefAt: number;
   captures: number;
 };
-export type EmpireAccount = { version: number; profile: Empire };
+export type EmpireAccount = { version: number; profile: Empire; nextShiftAt?: number };
 export type Sector = {
   id: number;
   q: number;
@@ -393,7 +393,7 @@ export function applyEmpire(
     if (['commission', 'convoy', 'contract'].includes(c.action.type))
       throw Error('Миссионные команды закрыты. Используйте рынок и общую карту.');
     if (c.action.type === 'advance' && !context.training && now - p.lastAdvanceAt < SHIFT_MS)
-      throw Error('Следующая экономическая смена ещё не готова (15 секунд).');
+      throw Error('Следующая экономическая смена ещё не готова (10 минут).');
     const arrived =
       c.action.type === 'advance' && p.colony.freight.some((f) => f.eta === 1 && f.cargo !== 'credits');
     const r = play(n.colony, c.action);
@@ -477,4 +477,40 @@ export function applyEmpire(
     n.colony.stock[k] = Math.min(100000, Math.max(0, n.colony.stock[k]));
   n.bestScore = baseInfluence(n);
   return { profile: n, sector: changed, message };
+}
+
+/** Bounded catch-up: never skip a due shift or reset its cadence to request time. */
+export function advanceDueEmpire(
+  profile: Empire,
+  nextShiftAt: number,
+  now: number,
+  context: { user: string; sectors: SectorState[] },
+  limit = 144,
+) {
+  let p = profile,
+    next = nextShiftAt,
+    shifts = 0;
+  if (
+    !Number.isSafeInteger(next) ||
+    next <= 0 ||
+    !Number.isSafeInteger(now) ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > 144
+  )
+    throw Error('Некорректные часы смены.');
+  while (next <= now && shifts < limit) {
+    p = applyEmpire(
+      p,
+      { op: 'action', action: { type: 'advance' } },
+      {
+        ...context,
+        now: next,
+        training: true,
+      },
+    ).profile;
+    shifts++;
+    next += SHIFT_MS;
+  }
+  return { profile: p, nextShiftAt: next, shifts };
 }

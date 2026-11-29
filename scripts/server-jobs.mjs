@@ -184,6 +184,35 @@ export async function runTick({ config, state, retries, run = executeJob, persis
   }
 }
 
+/** Keep the economic clock independent of long imports/CAPI/translation jobs.
+ * Both lanes share scheduler state, so atomic state-file writes are serialized. */
+export async function runScheduler({ config, state, retries, signal, run = executeJob,
+  persist = saveState, log = console.log, now = Date.now,
+  pause = (ms, signal) => sleep(ms, undefined, { signal }),
+}) {
+  const stop = new AbortController();
+  const combined = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
+  const clock = config.jobs.filter(job => job.name === 'colonial-galaxy-shifts');
+  const normal = config.jobs.filter(job => job.name !== 'colonial-galaxy-shifts');
+  const lanes = [normal, ...(clock.length ? [clock] : [])];
+  let writing = Promise.resolve();
+  const serializedPersist = (file, value) => {
+    const next = writing.then(() => persist(file, value));
+    writing = next.catch(() => {});
+    return next;
+  };
+  const loop = async jobs => {
+    while (!combined.aborted) {
+      await runTick({ config: { ...config, jobs }, state, retries, run,
+        persist: serializedPersist, log, now, signal: combined });
+      try { await pause(15_000, combined); }
+      catch (error) { if (!combined.aborted) throw error; }
+    }
+  };
+  try { await Promise.all(lanes.map(loop)); }
+  finally { stop.abort(); await writing; }
+}
+
 async function main() {
   const config = jobConfig();
   const args = process.argv.slice(2);
@@ -208,10 +237,7 @@ async function main() {
   const controller = new AbortController();
   for (const event of ['SIGTERM', 'SIGINT']) process.once(event, () => controller.abort());
   console.log(JSON.stringify({ event: 'scheduler-start', timezone: 'UTC', jobs: config.jobs.map(job => job.name) }));
-  while (!controller.signal.aborted) {
-    await runTick({ config, state, retries, signal: controller.signal });
-    try { await sleep(15_000, undefined, { signal: controller.signal }); } catch { break; }
-  }
+  await runScheduler({ config, state, retries, signal: controller.signal });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

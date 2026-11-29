@@ -22,6 +22,7 @@ import {
   GALAXY_SAVE_KEY,
   SHIFT_MS,
   applyEmpire,
+  advanceDueEmpire,
   freshEmpire,
   restoreEmpire,
   empireLevel,
@@ -106,7 +107,8 @@ export default function GalaxyGame() {
   const identity = useRef<string | null | undefined>(undefined),
     epoch = useRef(0),
     ticket = useRef(0),
-    locked = useRef(false);
+    locked = useRef(false),
+    refreshing = useRef(false);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
@@ -117,7 +119,11 @@ export default function GalaxyGame() {
       if (raw) {
         const parsed = JSON.parse(raw);
         const p = restoreEmpire(parsed.profile);
-        if (p) setTraining(p);
+        if (p)
+          setTraining({
+            ...p,
+            lastAdvanceAt: parsed.autoShifts === true && p.lastAdvanceAt > 0 ? p.lastAdvanceAt : Date.now(),
+          });
         else setNotice('Старый симулятор очищен: новая галактическая эра.');
         if (
           p &&
@@ -154,6 +160,7 @@ export default function GalaxyGame() {
     } catch {
       setNotice('Локальное хранилище недоступно или повреждено.');
     }
+    setTraining((p) => (p.lastAdvanceAt ? p : { ...p, lastAdvanceAt: Date.now() }));
     setLocalReady(true);
   }, []);
   useEffect(() => {
@@ -162,6 +169,7 @@ export default function GalaxyGame() {
       localStorage.setItem(
         GALAXY_SAVE_KEY,
         JSON.stringify({
+          autoShifts: true,
           profile: training,
           sectors: localWorld.sectors,
         }),
@@ -180,11 +188,13 @@ export default function GalaxyGame() {
       epoch.current++;
       ticket.current++;
       locked.current = false;
+      refreshing.current = false;
       setUser(id);
       setAccount(null);
       setPendingVisibility(null);
       setWorld(neutralWorld());
       setBusy(false);
+      setOffset(0);
       setError('');
       if (previous !== undefined) setNotice('');
     };
@@ -210,7 +220,8 @@ export default function GalaxyGame() {
     };
   }, []);
   async function refresh() {
-    if (!identity.current || locked.current) return;
+    if (!identity.current || locked.current || refreshing.current) return;
+    refreshing.current = true;
     const gen = epoch.current,
       read = ++ticket.current;
     setBusy(true);
@@ -227,6 +238,7 @@ export default function GalaxyGame() {
       if (gen === epoch.current && read === ticket.current)
         setError(e instanceof Error ? e.message : 'Ошибка связи.');
     } finally {
+      if (gen === epoch.current) refreshing.current = false;
       if (gen === epoch.current && read === ticket.current) setBusy(false);
     }
   }
@@ -247,8 +259,38 @@ export default function GalaxyGame() {
     shieldUntil: s.shieldUntil,
     version: s.version,
   }));
+  useEffect(() => {
+    if (!online || !localReady) return;
+    const update = () => {
+      if (document.visibilityState === 'visible') void refresh();
+    };
+    const timer = setInterval(update, 15000);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [user, localReady]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (user !== null || !localReady || !training.lastAdvanceAt) return;
+    // At most one bounded batch per heartbeat; a long offline save never loops
+    // synchronously through an unbounded backlog of effects.
+    const result = advanceDueEmpire(training, training.lastAdvanceAt + SHIFT_MS, now, {
+      user: 'training',
+      sectors,
+    });
+    if (result.shifts) {
+      setTraining(result.profile);
+      setNotice(`Автоматически завершено смен: ${result.shifts}.`);
+    }
+  }, [now, user, localReady, localWorld]); // eslint-disable-line react-hooks/exhaustive-deps
   async function send(command: EmpireCommand) {
     if (!profile || busy || locked.current || identity.current === undefined || !localReady) return;
+    const dueAt = online ? account?.nextShiftAt : training.lastAdvanceAt + SHIFT_MS;
+    if (dueAt && dueAt <= (online ? serverNow : now)) {
+      setPendingVisibility(null);
+      return;
+    }
     if (!online) {
       try {
         const result = applyEmpire(profile, command, {
@@ -333,8 +375,12 @@ export default function GalaxyGame() {
   const target = map.sectors.find((s) => s.id === selected)!;
   const meta = GALAXY[selected];
   const economy = profile ? empireProduction(profile, owned) : null;
-  const wait =
-    profile && online ? Math.max(0, Math.ceil((profile.lastAdvanceAt + SHIFT_MS - serverNow) / 1000)) : 0;
+  const nextShiftAt = online ? account?.nextShiftAt : training.lastAdvanceAt + SHIFT_MS;
+  const clockPending = !!nextShiftAt && nextShiftAt <= serverNow;
+  const shiftSeconds = nextShiftAt ? Math.max(0, Math.ceil((nextShiftAt - serverNow) / 1000)) : 0;
+  const shiftCountdown = `${Math.floor(shiftSeconds / 60)
+    .toString()
+    .padStart(2, '0')}:${(shiftSeconds % 60).toString().padStart(2, '0')}`;
   const expedition =
     profile && online ? Math.max(0, Math.ceil((profile.expeditionReadyAt - serverNow) / 1000)) : 0;
   const order = (
@@ -348,9 +394,7 @@ export default function GalaxyGame() {
         type="button"
         className={primary ? styles.primary : undefined}
         title={reason ?? label}
-        disabled={
-          busy || user === undefined || !localReady || !!reason || (action.type === 'advance' && wait > 0)
-        }
+        disabled={busy || clockPending || user === undefined || !localReady || !!reason}
         onClick={() => void send({ op: 'action', action })}
       >
         {label}
@@ -378,7 +422,7 @@ export default function GalaxyGame() {
         <button
           type="button"
           className={styles.primary}
-          disabled={busy || user === undefined || !localReady || !!reason}
+          disabled={busy || clockPending || user === undefined || !localReady || !!reason}
           onClick={() => {
             if (
               mode !== 'attack' ||
@@ -451,7 +495,7 @@ export default function GalaxyGame() {
               ? 'ОБЩИЙ МИР · КОМАНДИР В СЕТИ'
               : 'ЛОКАЛЬНЫЙ СИМУЛЯТОР · БЕЗ ОБЩЕГО РЕЙТИНГА'}
         </span>
-        <span>Нет конца сессии · нет лимита смен</span>
+        <span>Автосмена каждые 10 минут · в том числе вне игры</span>
         {!online && <Link href="/login">Войти в общий мир ↗</Link>}
       </div>
       <div className={styles.workspace}>
@@ -490,9 +534,9 @@ export default function GalaxyGame() {
               <p>
                 {busy
                   ? 'Загружаем вашу колонию и общую карту…'
-                  : 'Аккаунтный режим требует миграции галактики v3 и подключения к серверу. Локальные данные не подменяют аккаунт.'}
+                  : 'Аккаунтный режим требует миграций галактики, автоматических смен и подключения к серверу. Локальные данные не подменяют аккаунт.'}
               </p>
-              <button type="button" disabled={busy} onClick={() => void refresh()}>
+              <button type="button" disabled={busy || clockPending} onClick={() => void refresh()}>
                 Повторить подключение
               </button>
             </div>
@@ -595,6 +639,7 @@ export default function GalaxyGame() {
                           type="button"
                           disabled={
                             busy ||
+                            clockPending ||
                             profile.tech[k] >= TECH[k].max ||
                             profile.colony.stock.data < 20 * (profile.tech[k] + 1) ||
                             profile.colony.stock.credits < 80 * (profile.tech[k] + 1)
@@ -656,7 +701,7 @@ export default function GalaxyGame() {
                         <input
                           type="checkbox"
                           checked={pendingVisibility ?? profile.visible}
-                          disabled={busy}
+                          disabled={busy || clockPending}
                           onChange={(e) => {
                             const visible = e.target.checked;
                             setPendingVisibility(visible);
@@ -720,9 +765,10 @@ export default function GalaxyGame() {
                   </p>
                   <p>
                     Нет дедлайна, автоматической победы или сброса колонии после смены 36. Экономическая смена
-                    — по вашей команде, в общей игре не чаще раза в 15 секунд. Вне вкладки экономика не тикает
-                    и ничего не отнимает. Запас несобранных смен не накапливается. При нулевой целостности
-                    прогресс не стирается: используйте ремонт или спасательный рейс.
+                    проходит автоматически каждые 10 минут, даже вне вкладки: доходы, расходы, строительство и
+                    поставки продолжаются. После сбоя сервера пропущенные смены рассчитываются по порядку.
+                    Ручного завершения нет. При нулевой целостности прогресс не стирается: используйте ремонт
+                    или спасательный рейс.
                   </p>
                   <h2>Территории и захват</h2>
                   <p>
@@ -739,11 +785,11 @@ export default function GalaxyGame() {
                   </p>
                   <h2>Общий мир и приватность</h2>
                   <p>
-                    Карта обновляется вручную, при открытии карты/рейтинга и после территориального приказа.
-                    При конфликте приказ не повторяется. Участие в рейтинге добровольное; при выключенной
-                    публикации ваш владелец на чужой карте подписан «Закрытый позывной». Положение и сила
-                    форпостов видны участникам мира. Это асинхронная борьба за форпосты, не симулятор боя
-                    флотов и не полный аналог Stellaris.
+                    Карта обновляется каждые 15 секунд в открытой игре, при возвращении во вкладку и после
+                    территориального приказа. При конфликте приказ не повторяется. Участие в рейтинге
+                    добровольное; при выключенной публикации ваш владелец на чужой карте подписан «Закрытый
+                    позывной». Положение и сила форпостов видны участникам мира. Это асинхронная борьба за
+                    форпосты, не симулятор боя флотов и не полный аналог Stellaris.
                   </p>
                   <h2>Прокачка</h2>
                   <p>
@@ -791,7 +837,7 @@ export default function GalaxyGame() {
                   })}
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={busy || clockPending}
                     onClick={() => {
                       if (window.confirm('Демонтировать объект? Вернётся половина базовых сплавов.'))
                         void send({ op: 'action', action: { type: 'demolish', site } });
@@ -961,15 +1007,25 @@ export default function GalaxyGame() {
           <small>
             СМЕНА {game?.cycle ?? '—'} · ∞ · ПРИКАЗЫ {game?.actions ?? '—'}/4
           </small>
-          {game &&
-            order(wait ? `Следующая смена · ${wait} с` : 'Завершить смену →', { type: 'advance' }, true)}
+          {game && (
+            <p className={styles.autoShift} role="timer" aria-label="До автоматической смены">
+              {nextShiftAt && shiftSeconds > 0
+                ? `Автосмена через ${shiftCountdown}`
+                : 'Расчёт автоматической смены…'}
+              <small>
+                {online
+                  ? 'Доходы и расходы каждые 10 минут, даже вне игры'
+                  : 'Локальный симулятор: пропущенные смены рассчитываются при открытии'}
+              </small>
+            </p>
+          )}
           {profile &&
             profile.colony.integrity < 100 &&
             order('Ремонт · 20 кр. / 6 сплавов', { type: 'repair' })}
           {profile && profile.colony.integrity < 40 && (
             <button
               type="button"
-              disabled={busy || profile.colony.cycle < profile.reliefAt}
+              disabled={busy || clockPending || profile.colony.cycle < profile.reliefAt}
               onClick={() => void send({ op: 'relief' })}
             >
               Спасательный рейс

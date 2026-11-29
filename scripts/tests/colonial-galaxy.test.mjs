@@ -41,10 +41,10 @@ test('endless development survives well beyond old deadlines and zero integrity;
   assert.equal(p.colony.cycle, 151);
   assert.equal(p.reliefAt, 163);
 });
-test('server economic pacing is validated, not client-controlled; there is no session expiry or offline debit', () => {
+test('server economic pacing is validated, not client-controlled; a pure engine call performs one scheduled shift without session expiry', () => {
   let p = freshEmpire();
   p = step(p, { op: 'action', action: { type: 'advance' } }, context()).profile;
-  assert.throws(() => applyEmpire(p, { op: 'action', action: { type: 'advance' } }, context()), /15 секунд/);
+  assert.throws(() => applyEmpire(p, { op: 'action', action: { type: 'advance' } }, context()), /10 минут/);
   const old = p.colony.cycle;
   p = step(
     p,
