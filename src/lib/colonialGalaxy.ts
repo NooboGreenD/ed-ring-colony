@@ -10,6 +10,9 @@ import {
   type Resource,
 } from './colonialGame.ts';
 export const GALAXY_RULES = 3;
+/** Append-only expansion: existing IDs 0–60 and their entry routes never move. */
+export const GALAXY_RADIUS = 14;
+export const GALAXY_SIZE = 1 + 3 * GALAXY_RADIUS * (GALAXY_RADIUS + 1);
 export const GALAXY_SAVE_KEY = 'edrc-colonial-galaxy-v3';
 export const SHIFT_MS = 15000;
 export const EXPEDITION_MS = 60000;
@@ -127,23 +130,48 @@ const names = [
   'Канопус',
 ];
 export const GALAXY: Sector[] = [];
+function appendSector(q: number, r: number) {
+  const radius = Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r));
+  const id = GALAXY.length;
+  GALAXY.push({
+    id,
+    q,
+    r,
+    name: names[id] ?? `Рубеж ${String(id + 1).padStart(3, '0')}`,
+    resource: (['ore', 'alloy', 'parts', 'supplies'] as const)[id % 4],
+    richness: 1 + (id % 3),
+    gateway: radius === 4 || radius === GALAXY_RADIUS,
+    x: Math.sqrt(3) * 46 * (q + r / 2),
+    y: 69 * r,
+  });
+}
+// Keep the historical enumeration verbatim; do not regenerate a larger q/r grid.
 for (let q = -4; q <= 4; q++)
-  for (let r = -4; r <= 4; r++) {
-    const radius = Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r));
-    if (radius > 4) continue;
-    const id = GALAXY.length;
-    GALAXY.push({
-      id,
-      q,
-      r,
-      name: names[id] ?? `Рубеж ${id + 1}`,
-      resource: (['ore', 'alloy', 'parts', 'supplies'] as const)[id % 4],
-      richness: 1 + (id % 3),
-      gateway: radius === 4,
-      x: Math.sqrt(3) * 46 * (q + r / 2),
-      y: 69 * r,
-    });
-  }
+  for (let r = -4; r <= 4; r++)
+    if (Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) <= 4) appendSector(q, r);
+for (let ring = 5; ring <= GALAXY_RADIUS; ring++)
+  for (let q = -ring; q <= ring; q++)
+    for (let r = -ring; r <= ring; r++)
+      if (Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) === ring) appendSector(q, r);
+const coordinateIndex = new Map(GALAXY.map((s) => [`${s.q},${s.r}`, s.id]));
+export const GALAXY_ROUTES: [number, number][] = GALAXY.flatMap((s) =>
+  [
+    [1, 0],
+    [0, 1],
+    [-1, 1],
+  ].flatMap(([dq, dr]) => {
+    const id = coordinateIndex.get(`${s.q + dq},${s.r + dr}`);
+    return id === undefined ? [] : [[s.id, id] as [number, number]];
+  }),
+);
+/** Visual depth only; logical adjacency remains axial and server-authoritative. */
+export function systemPosition(id: number): [number, number, number] {
+  const s = GALAXY[id];
+  const d = Math.hypot(s.x, s.y) / 14;
+  const angle = Math.atan2(s.y, s.x) + d * 0.006;
+  const height = (Math.sin(id * 12.9898) * 2.3 + Math.cos(id * 3.13) * 1.2) * (1 + Math.exp(-d / 20));
+  return [Math.cos(angle) * d, height, Math.sin(angle) * d];
+}
 export const adjacent = (a: number, b: number) => {
   const x = GALAXY[a],
     y = GALAXY[b];

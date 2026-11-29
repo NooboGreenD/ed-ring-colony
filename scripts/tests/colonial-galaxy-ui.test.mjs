@@ -180,3 +180,27 @@ test('world CAS conflicts refresh once and never automatically replay the attack
     await h.close();
   }
 });
+
+test('historical 61-system guest save expands without losing ownership, economy, shields or development', async () => {
+  const profile = freshEmpire();
+  profile.colony.stock.credits = 12345;
+  const sectors = neutral().sectors.slice(0, 61);
+  sectors[60] = {
+    ...sectors[60],
+    relation: 'own',
+    development: 3,
+    garrison: 4,
+    color: 0,
+    shieldUntil: Date.now() + 600000,
+  };
+  const h = await harness({ raw: JSON.stringify({ profile, sectors }) });
+  try {
+    assert.equal(h.state().sectors.length, 631);
+    assert.deepEqual(h.state().sectors[60], { ...sectors[60], name: 'Ваше владение' });
+    assert.equal(h.state().profile.colony.stock.credits, 12345);
+    assert.equal(h.state().sectors[630].relation, 'neutral');
+    assert.equal(h.calls.length, 0);
+  } finally {
+    await h.close();
+  }
+});

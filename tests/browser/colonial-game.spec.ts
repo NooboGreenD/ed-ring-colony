@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { PerspectiveCamera, Vector3 } from 'three';
 import {
   freshEmpire,
   GALAXY,
@@ -7,6 +8,7 @@ import {
   type EmpireAccount,
   type GalaxyWorld,
   type SectorState,
+  systemPosition,
 } from '../../src/lib/colonialGalaxy';
 const storage = (page: Page) =>
   page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), GALAXY_SAVE_KEY);
@@ -24,9 +26,8 @@ for (const width of [360, 390, 1440])
     await page.setViewportSize({ width, height: 1000 });
     await guest(page);
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
-    await expect(
-      page.getByRole('group', { name: 'Стратегическая карта галактики' }).getByRole('button'),
-    ).toHaveCount(61);
+    await expect(page.getByText('631 система', { exact: false })).toBeVisible();
+    await expect(page.locator('canvas')).toBeVisible();
     await page.getByRole('button', { name: 'Основать форпост', exact: true }).click();
     await expect
       .poll(
@@ -143,7 +144,7 @@ for (const width of [390, 1440])
     account.profile.colony.stock.data = 100;
     let rows: SectorState[] = GALAXY.map((s) => ({
       id: s.id,
-      owner: s.id % 9 === 0 ? 'fixture-rival' : s.id % 11 === 0 ? user : null,
+      owner: s.id % 9 === 0 ? 'fixture-rival' : s.id === 11 ? user : null,
       garrison: s.id % 9 === 0 ? 2 : 1,
       shieldUntil: 0,
       version: 1,
@@ -253,7 +254,7 @@ test('Galaxy v3: conflicting world commands refresh without replay; failed backe
   expect(writes).toBe(1);
   available = false;
   await page.reload();
-  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'Нет подключения к галактике' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Основать форпост', exact: true })).toHaveCount(0);
 });
 
@@ -270,9 +271,68 @@ test('Galaxy v3: WebGL-free home remains playable without a 3D dependency', asyn
     } as typeof original;
   });
   await guest(page);
+  await expect(page.getByRole('img', { name: 'Резервная схема галактики' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Включить 3D', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Колония', exact: true }).click();
   await page.getByRole('button', { name: 'Открыть 3D-орбиту', exact: true }).click();
   await expect(page.getByText('3D недоступно.', { exact: false })).toBeVisible();
   await page.getByRole('button', { name: 'Строить: Энергия', exact: true }).click();
   await expect.poll(async () => (await storage(page)).profile.colony.construction.length).toBe(1);
+});
+
+test('Expanded galaxy: main 3D, edge search and keyboard selection, 2D switching and context loss preserve simulation', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && /THREE|shader|WebGL|GL_INVALID/i.test(m.text())) errors.push(m.text());
+  });
+  await guest(page);
+  await expect(page.locator('canvas')).toBeVisible();
+  await page.getByRole('button', { name: 'Основать форпост', exact: true }).click();
+  await page.locator('summary').filter({ hasText: 'Навигатор систем' }).click();
+  await page.getByRole('searchbox', { name: 'Поиск системы' }).fill('631');
+  const edge = page.getByRole('button', { name: /631 · Рубеж 631/ });
+  await expect(edge).toBeVisible();
+  await edge.focus();
+  await page.keyboard.press('Enter');
+  await expect(edge).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('heading', { name: 'Рубеж 631', exact: true })).toBeVisible();
+  const before = await storage(page);
+  const canvas = page.locator('canvas');
+  const box = (await canvas.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.6, { steps: 8 });
+  await page.mouse.up();
+  await page.getByRole('button', { name: 'Приблизить карту', exact: true }).click();
+  await page.getByRole('button', { name: 'Обзор галактики', exact: true }).click();
+  await page.screenshot({ path: '.cache/galaxy-expanded-3d.png', fullPage: true });
+  await page.getByRole('button', { name: '2D-схема', exact: true }).click();
+  await expect(page.getByRole('img', { name: 'Резервная схема галактики' })).toBeVisible();
+  await page.getByRole('button', { name: 'Включить 3D', exact: true }).click();
+  await expect(page.locator('canvas')).toBeVisible();
+  await page.locator('canvas').evaluate((c) => c.dispatchEvent(new Event('webglcontextlost')));
+  await expect(page.getByRole('img', { name: 'Резервная схема галактики' })).toBeVisible();
+  expect(await storage(page)).toEqual(before);
+  expect(errors).toEqual([]);
+});
+
+test('Expanded galaxy: clicking an instanced star selects its actual sector', async ({ page }) => {
+  await guest(page);
+  const canvas = page.locator('canvas');
+  await expect(canvas).toBeVisible();
+  await expect(
+    page.getByRole('group', { name: 'Стратегическая карта галактики' }).getByText('Сол', { exact: true }),
+  ).toBeVisible();
+  const box = (await canvas.boundingBox())!;
+  const camera = new PerspectiveCamera(50, box.width / box.height, 0.1, 1400);
+  const fit = 1 / Math.min(1, box.width / box.height);
+  camera.position.set(0, 130 * fit, 155 * fit);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  const point = new Vector3(...systemPosition(30)).project(camera);
+  await page.mouse.click(box.x + ((point.x + 1) * box.width) / 2, box.y + ((1 - point.y) * box.height) / 2);
+  await expect(page.getByRole('heading', { name: GALAXY[30].name, exact: true })).toBeVisible();
 });

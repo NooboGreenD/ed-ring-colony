@@ -21,9 +21,9 @@ const step = (p, c, ctx = context()) => {
   return r;
 };
 const claim = { op: 'sector', mode: 'claim', sector: 0, strength: 1 };
-test('persistent galaxy has 61 unique adjacent systems with outer gateways', () => {
-  assert.equal(GALAXY.length, 61);
-  assert.equal(new Set(GALAXY.map((s) => `${s.q},${s.r}`)).size, 61);
+test('persistent galaxy has 631 unique adjacent systems with outer gateways', () => {
+  assert.equal(GALAXY.length, 631);
+  assert.equal(new Set(GALAXY.map((s) => `${s.q},${s.r}`)).size, 631);
   assert.ok(GALAXY[0].gateway);
   assert.ok(adjacent(0, 1));
   assert.ok(!adjacent(0, 60));
@@ -156,7 +156,7 @@ test('strict protocol rejects client owners, XP, battle results, free resets and
     { score: 99999 },
     { state: {} },
     { xp: 9999 },
-    { sector: 61 },
+    { sector: 631 },
     { strength: 7 },
     { mode: 'steal' },
     { worldVersion: 0 },
