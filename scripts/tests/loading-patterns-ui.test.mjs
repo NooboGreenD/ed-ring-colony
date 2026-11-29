@@ -191,7 +191,13 @@ test('loading UI: visible goods alternate dark/light independently of category h
   const check=()=>{
    for(const selector of ['.lp-table tbody .lp-good-row','.lp-progress-grid .lp-progress-item']){
     const rows=[...h.doc.querySelectorAll(selector)];assert.ok(rows.length>1,selector);
-    rows.forEach((row,index)=>assert.ok(row.classList.contains(`lp-good-row--${index%2?'light':'dark'}`),selector+': '+index));
+    rows.forEach((row,index)=>{
+     assert.ok(row.classList.contains(`lp-good-row--${index%2?'light':'dark'}`),selector+': '+index);
+     const marker=row.querySelector('.lp-good-name')??row;
+     assert.equal(marker.style.borderLeftWidth,'8px',selector+': marker thickness');
+     assert.equal(marker.style.borderLeftStyle,'solid');
+     assert.ok(marker.style.borderLeftColor,selector+': category color preserved');
+    });
    }
    assert.ok([...h.doc.querySelectorAll('.lp-category-heading')].every(row=>!row.className.includes('lp-good-row--')));
   };

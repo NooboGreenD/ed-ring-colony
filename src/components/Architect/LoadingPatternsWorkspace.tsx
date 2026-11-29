@@ -1181,7 +1181,7 @@ export default function LoadingPatternsWorkspace() {
                           <td
                             className="lp-good-name"
                             style={{
-                              borderLeft: `3px solid ${loadingGoodColor(good)}`,
+                              borderLeft: `8px solid ${loadingGoodColor(good)}`,
                             }}
                             title={categoryTitle(good)}
                           >
@@ -1328,7 +1328,7 @@ export default function LoadingPatternsWorkspace() {
                                 <div
                                   className={`lp-progress-item lp-good-row--${index % 2 ? "light" : "dark"}`}
                                   style={{
-                                    borderLeft: `3px solid ${loadingGoodColor(item.commodity)}`,
+                                    borderLeft: `8px solid ${loadingGoodColor(item.commodity)}`,
                                   }}
                                   title={categoryTitle(item.commodity)}
                                 >
