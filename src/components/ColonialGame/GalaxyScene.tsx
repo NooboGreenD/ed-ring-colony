@@ -12,8 +12,8 @@ import {
 } from 'react';
 import { Canvas, useThree, useFrame } from '@react-three/fiber';
 import { OrbitControls, Html } from '@react-three/drei';
-import { Color, Vector3, DoubleSide, type Intersection } from 'three';
-import { buildInfluence } from '@/lib/colonialGalaxyInfluence';
+import { Color, Vector3, Object3D, type InstancedMesh, type Intersection } from 'three';
+import { buildInfluence, type InfluenceRegion } from '@/lib/colonialGalaxyInfluence';
 import {
   GALAXY,
   GALAXY_ROUTES,
@@ -109,35 +109,83 @@ function Systems({
     </points>
   );
 }
+// Analytic sphere impostors: two triangles per colony, not thousands of
+// individual sphere meshes. The silhouette stays round when the camera orbits.
+const sphereVertex = `varying vec2 vUv; varying vec3 vColor; varying vec3 vCenter; varying float vRadius; varying float vDensity;
+attribute float influenceDensity;
+void main(){
+ vUv=uv; vDensity=influenceDensity;
+ #ifdef USE_INSTANCING_COLOR
+ vColor=instanceColor;
+ #else
+ vColor=vec3(1.0);
+ #endif
+ vCenter=(modelViewMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz;
+ vRadius=length(instanceMatrix[0].xyz);
+ gl_Position=projectionMatrix*vec4(vCenter+vec3(position.xy*vRadius,0.),1.);
+}`;
+const sphereFragment = `uniform mat4 projectionMatrix;
+varying vec2 vUv; varying vec3 vColor; varying vec3 vCenter; varying float vRadius; varying float vDensity;
+void main(){
+ vec2 p=vUv*2.-1.;float r2=dot(p,p);if(r2>=1.)discard;
+ float z=sqrt(1.-r2);float rim=pow(1.-z,1.8);
+ vec3 surface=vCenter+vec3(p*vRadius,z*vRadius);
+ if(surface.z>=-.1)discard;
+ vec4 clip=projectionMatrix*vec4(surface,1.);
+ gl_FragDepth=clip.z/clip.w*.5+.5;
+ float alpha=(.10+.32*rim)*(1.-smoothstep(.975,1.,sqrt(r2)))/(1.+.35*(vDensity-1.));
+ alpha*=smoothstep(vRadius*.9,vRadius*2.5,length(vCenter));
+ gl_FragColor=vec4(vColor*(.8+.2*z)+vColor*rim*.2,alpha);
+ #include <colorspace_fragment>
+}`;
+function InfluenceSpheres({ region }: { region: InfluenceRegion }) {
+  const mesh = useRef<InstancedMesh>(null);
+  const density = useMemo(() => new Float32Array(region.circles.map((c) => c.density)), [region]);
+  useLayoutEffect(() => {
+    if (!mesh.current) return;
+    const object = new Object3D(),
+      color = new Color(FACTION_COLORS[region.color]);
+    region.circles.forEach((c, i) => {
+      object.position.set(c.x / 14, c.height, c.y / 14);
+      object.scale.setScalar(c.radius / 14);
+      object.updateMatrix();
+      mesh.current!.setMatrixAt(i, object.matrix);
+      mesh.current!.setColorAt(i, color);
+    });
+    mesh.current.count = region.circles.length;
+    mesh.current.instanceMatrix.needsUpdate = true;
+    if (mesh.current.instanceColor) mesh.current.instanceColor.needsUpdate = true;
+    // The base plane's bounds do not enclose all camera-facing sphere silhouettes.
+    // Disable culling on this one batched draw, not on the star field.
+  }, [region]);
+  return (
+    <instancedMesh
+      ref={mesh}
+      args={[undefined, undefined, region.circles.length]}
+      frustumCulled={false}
+      raycast={() => null}
+      renderOrder={1}
+    >
+      <planeGeometry args={[2, 2]}>
+        <instancedBufferAttribute attach="attributes-influenceDensity" args={[density, 1]} />
+      </planeGeometry>
+      <shaderMaterial
+        vertexShader={sphereVertex}
+        fragmentShader={sphereFragment}
+        transparent
+        depthWrite={false}
+        toneMapped={false}
+      />
+    </instancedMesh>
+  );
+}
 function Influence({ sectors, labels }: { sectors: PublicSector[]; labels: boolean }) {
   const regions = useMemo(() => buildInfluence(sectors), [sectors]);
   return (
     <>
       {regions.map((region) => (
         <group key={region.color}>
-          <mesh raycast={() => null} renderOrder={1}>
-            <bufferGeometry>
-              <bufferAttribute attach="attributes-position" args={[region.triangles, 3]} />
-            </bufferGeometry>
-            <meshBasicMaterial
-              color={FACTION_COLORS[region.color]}
-              transparent
-              opacity={0.23}
-              depthWrite={false}
-              side={DoubleSide}
-            />
-          </mesh>
-          <lineSegments raycast={() => null} renderOrder={2}>
-            <bufferGeometry>
-              <bufferAttribute attach="attributes-position" args={[region.lines, 3]} />
-            </bufferGeometry>
-            <lineBasicMaterial
-              color={FACTION_COLORS[region.color]}
-              transparent
-              opacity={0.95}
-              depthWrite={false}
-            />
-          </lineSegments>
+          <InfluenceSpheres region={region} />
           {labels &&
             region.labels.slice(0, 1).map((label) => (
               <Html

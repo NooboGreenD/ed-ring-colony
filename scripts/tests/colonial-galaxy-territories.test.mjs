@@ -9,7 +9,11 @@ import {
   ARM_CROSSINGS,
   CORE_ROUTES,
 } from '../../src/lib/colonialGalaxyMap.ts';
-import { buildInfluence, influenceCell } from '../../src/lib/colonialGalaxyInfluence.ts';
+import {
+  buildInfluence,
+  INFLUENCE_RADIUS,
+  INFLUENCE_WORLD_RADIUS,
+} from '../../src/lib/colonialGalaxyInfluence.ts';
 import { PLAYER_COLORS, NEUTRAL_COLOR } from '../../src/lib/colonialGalaxyPalette.ts';
 test('20 starts are well separated across the disk, two per arm, rather than on a rim ring', () => {
   const nearest = STARTER_IDS.map((a) =>
@@ -64,7 +68,7 @@ test('every arm has just two corridors to each neighbor and all connect through 
 function row(id, color = 0, name = 'Pilot') {
   return { id, color, name, relation: 'rival', garrison: 1, development: 1, shieldUntil: 0, version: 1 };
 }
-test('influence has exact shared borders, never covers neutral holes or arbitrary space, and labels actual systems', () => {
+test('influence is circular around each colony, with exposed arcs instead of Voronoi cell edges', () => {
   const a = 0,
     b = GALAXY.filter((s) => s.id !== a).reduce(
       (best, s) =>
@@ -77,21 +81,43 @@ test('influence has exact shared borders, never covers neutral holes or arbitrar
   const one = buildInfluence([row(a)]),
     two = buildInfluence([row(a), row(b)]),
     rivals = buildInfluence([row(a), row(b, 1, 'Other')]);
-  const edges = (regions) => regions.reduce((n, r) => n + (r.borderPath.match(/M/g) ?? []).length, 0);
-  assert.ok(edges(two) < edges(rivals), 'same-owner internal edge is removed, rival border kept');
+  const arcLength = (regions) =>
+    regions.flatMap((r) => r.circles).reduce((n, c) => n + c.exposed.reduce((n, [a, b]) => n + b - a, 0), 0);
+  assert.equal(one[0].circles.length, 1);
+  assert.equal(one[0].circles[0].radius, INFLUENCE_RADIUS);
+  assert.equal(INFLUENCE_WORLD_RADIUS, INFLUENCE_RADIUS / 14);
+  assert.ok(Math.abs(arcLength(one) - 2 * Math.PI) < 1e-8);
+  assert.ok(arcLength(two) < arcLength(rivals), 'overlap inside the same owner must not draw internal rings');
   assert.equal(two.length, 1);
   assert.equal(rivals.length, 2);
   assert.equal(two[0].count, 2);
-  assert.ok(one[0].triangles.length > 0);
-  assert.ok(one[0].lines.length > 0);
-  for (const id of [a, b, CORE_ID, 2610])
-    for (const [x, y] of influenceCell(id)) {
-      assert.ok(Math.abs(x - GALAXY[id].x) <= 42.00001);
-      assert.ok(Math.abs(y - GALAXY[id].y) <= 42.00001);
+  assert.ok(!/[lLhHvV]/.test(two[0].borderPath), 'no polygonal or rectangular cell boundaries');
+  for (const c of two[0].circles) {
+    assert.equal(c.x, GALAXY[c.id].x);
+    assert.equal(c.y, GALAXY[c.id].y);
+    assert.equal(c.height, GALAXY[c.id].height);
+    assert.ok(c.density >= 1);
+    for (const [start, end] of c.exposed) {
+      const angle = (start + end) / 2,
+        x = c.x + c.radius * Math.cos(angle),
+        y = c.y + c.radius * Math.sin(angle);
+      assert.ok(Math.abs(Math.hypot(x - c.x, y - c.y) - INFLUENCE_RADIUS) < 1e-8);
+      for (const other of two[0].circles)
+        if (other.id !== c.id) assert.ok(Math.hypot(x - other.x, y - other.y) >= INFLUENCE_RADIUS - 1e-7);
     }
+  }
   for (const label of two[0].labels) assert.ok([a, b].includes(label.id));
   assert.equal(buildInfluence([{ ...row(a), relation: 'neutral', color: NEUTRAL_COLOR }]).length, 0);
   assert.equal(new Set(PLAYER_COLORS).size, 15);
+});
+test('distant colonies retain separate circles rather than filling a hull between them', () => {
+  const region = buildInfluence([row(0), row(CORE_ID)])[0];
+  assert.equal(region.circles.length, 2);
+  assert.equal(region.labels.length, 2);
+  assert.equal((region.path.match(/M/g) ?? []).length, 2);
+  assert.ok(
+    region.circles.every((c) => c.exposed.length === 1 && Math.abs(c.exposed[0][1] - 2 * Math.PI) < 1e-8),
+  );
 });
 
 test('all owned systems keep their outlines beyond the previous 1000-halo cap with bounded labels', () => {
@@ -102,7 +128,9 @@ test('all owned systems keep their outlines beyond the previous 1000-halo cap wi
     regions.reduce((n, r) => n + r.count, 0),
     1600,
   );
-  assert.ok(regions.every((r) => r.lines.length > 0 && r.labels.length <= 3));
+  assert.ok(
+    regions.every((r) => r.circles.length === r.count && r.borderPath.length > 0 && r.labels.length <= 3),
+  );
 });
 
 test('clock-only snapshots reuse territory geometry; public identity and ownership changes invalidate it', () => {

@@ -126,7 +126,7 @@ function GalaxyMap({
           <span className={styles.mapTitle}>Галактический рубеж</span>
           <small>
             {GALAXY_SIZE} систем · {GALAXY_ARMS} рукавов ·{' '}
-            {fallback ? 'резервная 2D-схема' : 'объёмная карта'} · границы владений
+            {fallback ? 'резервная 2D-схема' : 'объёмная карта'} · сферические зоны влияния
           </small>
         </div>
         <button
@@ -198,8 +198,13 @@ function GalaxyMap({
             </defs>
             <ellipse cx="0" cy="0" rx="580" ry="360" fill="url(#galaxy-core)" transform="rotate(25)" />
             {influence.map((region) => (
-              <g key={`territory${region.color}`} data-owner-color={region.color} pointerEvents="none">
-                <path d={region.path} fill={FACTION_COLORS[region.color]} fillOpacity=".22" />
+              <g
+                key={`territory${region.color}`}
+                data-owner-color={region.color}
+                data-influence-shape="circles"
+                pointerEvents="none"
+              >
+                <path d={region.path} fill={FACTION_COLORS[region.color]} fillOpacity=".16" />
                 <path
                   d={region.borderPath}
                   fill="none"
@@ -392,7 +397,7 @@ function GalaxyMap({
         </button>
         <small className={styles.catalogNote}>
           На обзоре показана галактика; маршруты и соседние системы — при приближении. Названий из каталога:{' '}
-          {Object.keys(names).length}.
+          {Object.keys(names).length}. Сферы показывают влияние, но не захватывают соседние системы.
         </small>
         <details className={styles.catalog}>
           <summary>Навигатор систем · поиск и выбор с клавиатуры</summary>
