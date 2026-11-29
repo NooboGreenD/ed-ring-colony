@@ -1,0 +1,182 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+import { bundleFile } from './helpers/bundle.mjs';
+import { freshEmpire, GALAXY, GALAXY_SAVE_KEY } from '../../src/lib/colonialGalaxy.ts';
+const neutral = () => ({
+  revision: 1,
+  serverTime: Date.now(),
+  events: [],
+  leaderboard: [],
+  sectors: GALAXY.map((s) => ({
+    id: s.id,
+    relation: 'neutral',
+    name: 'Свободная система',
+    color: 6,
+    garrison: 0,
+    shieldUntil: 0,
+    version: 1,
+  })),
+});
+async function harness(options = {}) {
+  const module = await bundleFile({
+    entry: 'src/components/ColonialGame/GalaxyGame.tsx',
+    external: ['react', 'react-dom', 'react-dom/client'],
+    stubs: {
+      'next/dynamic': `export default ()=>()=>null;`,
+      'next/link': `import React from 'react';export default function Link({children,...props}){return React.createElement('a',props,children);}`,
+      '@/lib/supabaseClient': `export const authFetch=(...args)=>globalThis.galaxyFetch(...args);export const supabase={auth:{getSession:async()=>({data:{session:globalThis.galaxyUser?{user:{id:globalThis.galaxyUser}}:null}}),onAuthStateChange:fn=>{globalThis.galaxyAuth=fn;return {data:{subscription:{unsubscribe(){}}}}}}};`,
+    },
+  });
+  const dom = new JSDOM('<div id="root"></div>', {
+    url: 'https://game.test/ColonialGame',
+    pretendToBeVisual: true,
+  });
+  dom.window.confirm = () => true;
+  if (options.raw) dom.window.localStorage.setItem(GALAXY_SAVE_KEY, options.raw);
+  const globals = {};
+  for (const k of ['window', 'document', 'HTMLElement', 'Node', 'localStorage', 'IS_REACT_ACT_ENVIRONMENT']) {
+    globals[k] = globalThis[k];
+    globalThis[k] = k === 'IS_REACT_ACT_ENVIRONMENT' ? true : dom.window[k];
+  }
+  globalThis.galaxyUser = options.user ?? null;
+  const calls = [];
+  const profile = options.profile ?? freshEmpire();
+  globalThis.galaxyFetch = async (url, init) => {
+    const command = init?.body ? JSON.parse(init.body) : null;
+    calls.push({ url, command });
+    const response = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
+    return options.fetch
+      ? options.fetch(command, response)
+      : response({ account: { version: 1, profile }, world: neutral() });
+  };
+  const React = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  const Component = (await import(module)).default;
+  const root = createRoot(dom.window.document.getElementById('root'));
+  const flush = () =>
+    React.act(async () => {
+      await new Promise((r) => setTimeout(r, 5));
+    });
+  await React.act(async () => root.render(React.createElement(Component)));
+  await flush();
+  const find = (text) =>
+    [...dom.window.document.querySelectorAll('button')].find(
+      (b) => b.textContent.trim() === text || b.getAttribute('aria-label') === text,
+    );
+  const click = async (b) => {
+    assert.ok(b);
+    assert.ok(!b.disabled);
+    await React.act(async () => b.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })));
+    await flush();
+  };
+  return {
+    dom,
+    calls,
+    find,
+    click,
+    act: React.act,
+    flush,
+    state: () => JSON.parse(dom.window.localStorage.getItem(GALAXY_SAVE_KEY)),
+    async auth(id) {
+      await React.act(async () =>
+        globalThis.galaxyAuth(id ? 'SIGNED_IN' : 'SIGNED_OUT', id ? { user: { id } } : null),
+      );
+      await flush();
+    },
+    async close() {
+      await React.act(async () => root.unmount());
+      dom.window.close();
+      Object.assign(globalThis, globals);
+      for (const k of ['galaxyUser', 'galaxyFetch', 'galaxyAuth']) delete globalThis[k];
+    },
+  };
+}
+test('guest simulator claims and fortifies locally; never makes galaxy API calls or invents rival players', async () => {
+  const h = await harness();
+  try {
+    await h.click(h.find('Основать форпост'));
+    await h.click(h.find('Укрепить гарнизон'));
+    assert.equal(h.state().sectors[0].garrison, 2);
+    assert.equal(h.calls.length, 0);
+    assert.ok(!h.dom.window.document.body.textContent.includes('Fixture'));
+    assert.ok(h.dom.window.document.querySelector('a[href="/login"]'));
+  } finally {
+    await h.close();
+  }
+});
+test('training save preserves developed territory and its garrison; no import of local resources into account', async () => {
+  const profile = freshEmpire();
+  profile.colony.stock.credits = 99999;
+  const sectors = neutral().sectors;
+  sectors[0] = { ...sectors[0], relation: 'own', development: 3, garrison: 4, color: 0 };
+  const raw = JSON.stringify({ profile, sectors });
+  const guest = await harness({ raw });
+  try {
+    assert.equal(guest.state().sectors[0].development, 3);
+    assert.equal(guest.state().sectors[0].garrison, 4);
+  } finally {
+    await guest.close();
+  }
+  const online = await harness({ raw, user: 'alice' });
+  try {
+    assert.ok(!online.dom.window.document.body.textContent.includes('99999'));
+    assert.equal(online.calls[0].url, '/api/colonial-galaxy');
+    assert.equal(online.calls[0].command, null);
+    assert.equal(online.state().profile.colony.stock.credits, 99999);
+  } finally {
+    await online.close();
+  }
+});
+test('logout invalidates private in-flight results; late old replies never appear in another session', async () => {
+  let release, pending;
+  const p = freshEmpire();
+  p.colony.stock.credits = 98765;
+  const h = await harness({
+    user: 'alice',
+    profile: p,
+    fetch: async (command, response) => {
+      if (!command) return response({ account: { version: 1, profile: p }, world: neutral() });
+      pending = new Promise((resolve) => {
+        release = () =>
+          resolve(response({ account: { version: 2, profile: p }, message: 'private old reply' }));
+      });
+      return pending;
+    },
+  });
+  try {
+    await h.click(h.find('Основать форпост'));
+    await h.auth(null);
+    await h.act(async () => {
+      release();
+      await pending;
+    });
+    await h.flush();
+    assert.ok(!h.dom.window.document.body.textContent.includes('98765'));
+    assert.ok(!h.dom.window.document.body.textContent.includes('private old reply'));
+    assert.ok(h.dom.window.document.querySelector('a[href="/login"]'));
+  } finally {
+    await h.close();
+  }
+});
+test('world CAS conflicts refresh once and never automatically replay the attack/claim', async () => {
+  let writes = 0;
+  const h = await harness({
+    user: 'alice',
+    fetch: async (command, response) => {
+      if (command) {
+        writes++;
+        return response({ error: 'conflict' }, 409);
+      }
+      return response({ account: { version: 1, profile: freshEmpire() }, world: neutral() });
+    },
+  });
+  try {
+    await h.click(h.find('Основать форпост'));
+    assert.equal(writes, 1);
+    assert.ok(h.dom.window.document.body.textContent.includes('Приказ не повторялся'));
+    assert.equal(h.calls.filter((c) => !c.command).length, 2);
+  } finally {
+    await h.close();
+  }
+});

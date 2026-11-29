@@ -1,18 +1,25 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
 import {
   BUILDINGS,
+  CONTRACTS,
   GAME_SAVE_KEY,
   MAX_CYCLES,
+  RESOURCE_NAMES,
+  SCENARIOS,
   SITES,
   actionError,
+  commissionError,
+  idleSites,
+  marketPrice,
   newGame,
   nextEvent,
+  objectives,
   play,
   powerBalance,
   production,
-  relayCount,
   restoreGame,
   status,
   type Action,
@@ -20,17 +27,11 @@ import {
   type GameState,
   type Resource,
 } from '@/lib/colonialGame';
-import styles from './ColonialGame.module.css';
-
-const resourceNames: Record<Resource, string> = {
-  credits: 'Кредиты',
-  alloy: 'Сплавы',
-  supplies: 'Снабжение',
-};
-const resourceUnits: Record<Resource, string> = { credits: 'кр.', alloy: 'сплавов', supplies: 'снабжения' };
-const symbols: Record<Building, string> = { solar: '☼', mine: '⬡', farm: '♧', relay: '⌁' };
-const signed = (n: number) => `${n > 0 ? '+' : ''}${n}`;
-
+import styles from './Strategy.module.css';
+const ColonyScene = dynamic(() => import('./ColonyScene'), {
+  ssr: false,
+  loading: () => <div className={styles.sceneLoading}>Загрузка орбитальной карты…</div>,
+});
 export type OnlineGameSession = {
   state: GameState;
   busy: boolean;
@@ -38,503 +39,406 @@ export type OnlineGameSession = {
   onAction: (action: Action) => void;
   onRestart: () => void;
 };
+const costText = (cost: Partial<Record<Resource, number>>) =>
+  Object.entries(cost)
+    .map(([k, v]) => `${v} ${RESOURCE_NAMES[k as Resource].toLowerCase()}`)
+    .join(' · ');
 export default function ColonialGame({ online }: { online?: OnlineGameSession } = {}) {
-  const [localGame, setGame] = useState<GameState>(() => newGame());
-  const [localReady, setReady] = useState(false);
-  const networked = !!online;
-  const ready = online ? !online.busy : localReady;
-  const game = online?.state ?? localGame;
+  const [local, setLocal] = useState(() => newGame());
+  const [ready, setReady] = useState(false);
   const [selected, setSelected] = useState(0);
   const [notice, setNotice] = useState('');
-  const [saveStatus, setSaveStatus] = useState('Загрузка локального сохранения…');
+  const [saved, setSaved] = useState('');
+  const [map, setMap] = useState(true);
+  const [help, setHelp] = useState(false);
+  const networked = !!online;
+  const game = online?.state ?? local;
+  const locked = online ? online.busy : !ready;
   useEffect(() => {
     if (networked) return;
     try {
       const raw = localStorage.getItem(GAME_SAVE_KEY);
       if (raw) {
-        const restored = restoreGame(raw);
-        if (restored) setGame(restored);
+        const s = restoreGame(raw);
+        if (s) setLocal(s);
         else setNotice('Сохранение повреждено или несовместимо. Начата новая миссия.');
-      }
+      } else if (localStorage.getItem('edrc-colonial-game-v1'))
+        setNotice(
+          'Старое сохранение v1 оставлено в браузере. Для новой экономики начата отдельная экспедиция v2.',
+        );
     } catch {
-      setNotice('Хранилище браузера недоступно. Играть можно, но прогресс может не сохраниться.');
+      setNotice('Хранилище недоступно. Прогресс может не сохраниться.');
     }
     setReady(true);
   }, [networked]);
   useEffect(() => {
-    if (!ready || networked) return;
+    if (networked || !ready) return;
     try {
-      localStorage.setItem(GAME_SAVE_KEY, JSON.stringify(game));
-      setSaveStatus('Прогресс сохранён на этом устройстве');
+      localStorage.setItem(GAME_SAVE_KEY, JSON.stringify(local));
+      setSaved('Прогресс сохранён на этом устройстве');
     } catch {
-      setSaveStatus('Не удалось сохранить прогресс. Не закрывайте вкладку.');
+      setSaved('Не удалось сохранить прогресс. Не закрывайте вкладку.');
     }
-  }, [game, ready, networked]);
-  const outcome = status(game);
-  const relays = relayCount(game);
-  const power = powerBalance(game);
-  const delta = production(game);
-  const forecast = nextEvent(game);
-  const current = game.sites[selected];
-  const options: Building[] = SITES[selected].role === 'relay' ? ['relay'] : ['solar', 'mine', 'farm'];
-  const command = (action: Action) => {
-    if (!ready) return;
-    if (online) {
-      online.onAction(action);
+  }, [networked, ready, local]);
+  const send = (a: Action) => {
+    if (locked) return;
+    const error = actionError(game, a);
+    if (error) {
+      setNotice(error);
       return;
     }
-    setGame((previous) => {
-      const result = play(previous, action);
-      return result.state;
-    });
+    if (
+      a.type === 'advance' &&
+      game.cycle === MAX_CYCLES &&
+      !window.confirm(
+        'Смена 36 — последняя. Завершить экспедицию поражением без приёмки? Для победы выполните цели и нажмите «Провести приёмку».',
+      )
+    )
+      return;
     setNotice('');
+    if (online) online.onAction(a);
+    else setLocal((s) => play(s, a).state);
   };
   const restart = () => {
     if (
-      window.confirm(
-        online
-          ? 'Начать новую экспедицию? Текущая миссия будет заменена без награды за финал. Уровень и улучшения сохранятся.'
-          : 'Начать новую экспедицию? Текущий прогресс будет заменён.',
-      )
+      window.confirm('Начать новую экспедицию? Текущая миссия будет заменена. Карьера аккаунта сохранится.')
     ) {
-      if (online) {
-        online.onRestart();
-        return;
-      }
-      setGame(newGame(Date.now()));
-      setSelected(0);
+      if (online) online.onRestart();
+      else setLocal(newGame());
       setNotice('');
     }
   };
-  const reason = (action: Action) => (!ready ? 'Загрузка…' : actionError(game, action));
+  const over = status(game) !== 'playing';
+  const b = game.sites[selected];
+  const queue = game.construction.find((q) => q.site === selected);
+  const delta = production(game);
+  const goal = SCENARIOS[game.scenario];
+  const event = nextEvent(game);
+  const idle = idleSites(game);
+  const acceptance = commissionError(game);
+  const button = (label: string, a: Action, primary = false) => {
+    const reason = actionError(game, a);
+    return (
+      <div className={styles.command} key={label}>
+        <button
+          type="button"
+          disabled={locked || !!reason}
+          title={reason ?? label}
+          onClick={() => send(a)}
+          className={primary ? styles.primary : undefined}
+        >
+          {label}
+        </button>
+        {reason && !over && <small>{reason}</small>}
+      </div>
+    );
+  };
   return (
-    <section className={styles.game} aria-label="ColonialGame — Рубеж кольца">
-      <header className={styles.header}>
+    <section className={styles.strategy} aria-label="ColonialGame — Рубеж кольца">
+      <header className={styles.heading}>
         <div>
-          <div className={styles.eyebrow}>
-            <span className={styles.liveDot} /> COLONIALGAME{' '}
-            <span className={styles.badge}>СКРЫТЫЙ ПРОТОТИП · RU</span>
-          </div>
-          <h1>
-            Рубеж <em>кольца</em>
-          </h1>
-          <p>Новая колония. Один корабль. Начало большой экспедиции.</p>
+          <span className={styles.kicker}>РУБЕЖ КОЛЬЦА / ЭКОНОМИЧЕСКАЯ СТРАТЕГИЯ · V2</span>
+          <h1>{goal.name}</h1>
+          <p>{goal.description}</p>
         </div>
-        <div className={styles.cycle}>
-          <span>ДО ПРИБЫТИЯ ЭКСПЕДИЦИИ</span>
+        <div className={styles.shift}>
           <strong>
-            {Math.max(0, MAX_CYCLES - game.cycle + 1)
-              .toString()
-              .padStart(2, '0')}{' '}
-            <small>циклов</small>
+            {Math.min(game.cycle, MAX_CYCLES)}
+            <small> / {MAX_CYCLES}</small>
           </strong>
-          <div>
-            Цикл {Math.min(game.cycle, MAX_CYCLES)} / {MAX_CYCLES}
-          </div>
+          <span>СМЕНА ЭКСПЕДИЦИИ</span>
         </div>
       </header>
-      <section className={styles.resources} aria-label="Ресурсы колонии">
-        {(Object.keys(resourceNames) as Resource[]).map((key, i) => (
-          <div className={styles.resource} key={key}>
-            <span className={styles.resourceIcon} aria-hidden="true">
-              {['◈', '⬡', '▣'][i]}
-            </span>
-            <div>
-              <span>{resourceNames[key]}</span>
-              <strong>{game.stock[key]}</strong>
-            </div>
-            <small className={delta[key] < 0 ? styles.warning : ''}>
-              {signed(delta[key])}
-              <br />
-              за цикл
+      <div className={styles.toolbar}>
+        <span>
+          Распоряжения: <b>{game.actions} / 4</b>
+        </span>
+        <span>
+          Энергия: <b className={powerBalance(game) < 0 ? styles.bad : styles.good}>{powerBalance(game)}</b>
+        </span>
+        <span>
+          Целостность: <b>{game.integrity}%</b>
+        </span>
+        <button type="button" onClick={() => setHelp(!help)} aria-expanded={help}>
+          Как играть
+        </button>
+        <button type="button" disabled={locked} onClick={restart}>
+          Новая экспедиция ↗
+        </button>
+      </div>
+      {help && (
+        <article className={styles.help}>
+          <h2>От посадочного корабля до самостоятельной колонии</h2>
+          <ol>
+            <li>
+              Начните с солнечного массива, добычи, металлургии и гидропоники. Стройка занимает 1–3 смены;
+              ресурсы списываются при заказе.
+            </li>
+            <li>
+              Цепочка: руда → сплавы → компоненты → исследования. Объекты обрабатываются в этом порядке за
+              одну смену. При нехватке сырья объект простаивает целиком.
+            </li>
+            <li>
+              Баланс энергии может стать отрицательным: всё потребляющее производство остановится, но
+              обслуживание сохранится. Консервация отключает и потребление, и содержание.
+            </li>
+            <li>
+              Рынок торгует партиями по 10 единиц. Четыре грузовых слота, доставка за 2 смены (1 с
+              терминалом). Цена фиксируется при отправке. Продавайте излишки и выполняйте контракты.
+            </li>
+            <li>
+              Улучшайте объекты до уровня 3: растут выпуск, расход сырья, энергии и содержание. Демонтаж
+              возвращает половину базовой стоимости в сплавах.
+            </li>
+            <li>
+              Подготовьте 3 маяка, выполните 2 контракта и остальные цели. Нужны 3 устойчивые смены подряд:
+              без простоя и дефицита, с неотрицательным доходом и снабжением.
+            </li>
+            <li>
+              Победа не автоматическая: нажмите «Провести приёмку» со смены 18 по 36 включительно. После
+              завершения смены 36 — поражение. Время идёт только по вашей команде; закрытие вкладки ничего не
+              отнимает.
+            </li>
+          </ol>
+        </article>
+      )}
+      <div className={styles.resources}>
+        {(Object.keys(RESOURCE_NAMES) as Resource[]).map((k) => (
+          <div key={k}>
+            <span>{RESOURCE_NAMES[k]}</span>
+            <strong>{game.stock[k]}</strong>
+            <small className={delta[k] < 0 ? styles.bad : styles.good}>
+              {delta[k] >= 0 ? '+' : ''}
+              {delta[k]} / смену
             </small>
           </div>
         ))}
-        <div className={styles.resource}>
-          <span className={styles.resourceIcon} aria-hidden="true">
-            ϟ
-          </span>
-          <div>
-            <span>Энергия · резерв</span>
-            <strong>
-              {power}
-              <small> МВт</small>
-            </strong>
-          </div>
-          <small>
-            База +4
-            <br />
-            без накопления
-          </small>
+      </div>
+      {notice && (
+        <p role="status" className={styles.notice}>
+          {notice}
+        </p>
+      )}
+      {over && (
+        <div className={game.outcome === 'won' ? styles.victory : styles.defeat} role="status">
+          <h2>{game.outcome === 'won' ? 'Колония принята.' : 'Экспедиция завершена.'}</h2>
+          <p>{game.reason}</p>
+          <p>Для продолжения начните новую экспедицию. Завершённая миссия больше не принимает команды.</p>
         </div>
-      </section>
+      )}
       <div className={styles.layout}>
-        <section className={styles.mapPanel} aria-labelledby="colony-map-title">
-          <div className={styles.panelTitle}>
-            <div>
-              <span className={styles.eyebrow}>СИСТЕМА PIONEER / СЕКТОР 07</span>
-              <h2 id="colony-map-title">Орбита колонии</h2>
-            </div>
-            <span className={styles.mapTag}>ТАКТИЧЕСКАЯ СХЕМА</span>
-          </div>
-          <div className={styles.orbitMap}>
-            <svg viewBox="0 0 620 595" className={styles.mapSvg} aria-hidden="true">
-              <defs>
-                <radialGradient id="colonial-planet">
-                  <stop stopColor="#357b87" />
-                  <stop offset=".55" stopColor="#174754" />
-                  <stop offset="1" stopColor="#071d30" />
-                </radialGradient>
-                <radialGradient id="colonial-glow">
-                  <stop stopColor="#2babc2" stopOpacity=".12" />
-                  <stop offset="1" stopColor="#2babc2" stopOpacity="0" />
-                </radialGradient>
-                <pattern id="colonial-grid" width="32" height="32" patternUnits="userSpaceOnUse">
-                  <path d="M32 0H0V32" fill="none" stroke="#88afc3" strokeOpacity=".055" />
-                </pattern>
-              </defs>
-              <rect width="620" height="595" fill="url(#colonial-grid)" />
-              {Array.from({ length: 44 }, (_, i) => (
-                <circle
-                  key={i}
-                  cx={(i * 139 + 27) % 610}
-                  cy={(i * 97 + 35) % 585}
-                  r={i % 5 ? 0.8 : 1.5}
-                  fill="#a9ccdc"
-                  opacity={0.15 + (i % 4) * 0.1}
-                />
-              ))}
-              <circle cx="310" cy="297" r="260" fill="url(#colonial-glow)" />
-              <circle cx="310" cy="297" r="211" className={styles.orbit} />
-              <circle cx="310" cy="297" r="150" className={styles.innerOrbit} />
-              <circle cx="310" cy="297" r="263" className={styles.innerOrbit} />
-              {SITES.map((site, i) => (
-                <line
-                  key={site.name}
-                  x1="310"
-                  y1="297"
-                  x2={site.x}
-                  y2={site.y}
-                  className={game.sites[i] ? styles.activeLink : styles.link}
-                />
-              ))}
-              {[1, 3, 5].map((i, k, indices) => {
-                const end = SITES[indices[(k + 1) % 3]];
-                return (
-                  <line
-                    key={i}
-                    x1={SITES[i].x}
-                    y1={SITES[i].y}
-                    x2={end.x}
-                    y2={end.y}
-                    className={
-                      game.sites[i] === 'relay' && game.sites[indices[(k + 1) % 3]] === 'relay'
-                        ? styles.relayLinkActive
-                        : styles.relayLink
-                    }
-                  />
-                );
-              })}
-              <circle
-                cx="310"
-                cy="297"
-                r="60"
-                fill="#e8944c"
-                fillOpacity=".035"
-                stroke="#6bcbd4"
-                strokeOpacity=".2"
-              />
-              <circle
-                cx="310"
-                cy="297"
-                r="43"
-                fill="url(#colonial-planet)"
-                stroke="#70c8d7"
-                strokeOpacity=".45"
-              />
-              <path
-                d="M279 283Q306 266 334 287M274 298Q309 279 347 301M281 313Q309 296 341 316"
-                fill="none"
-                stroke="#7bc9c0"
-                strokeOpacity=".22"
-                strokeWidth="5"
-              />
-              <text x="310" y="382" textAnchor="middle" className={styles.planetLabel}>
-                PIONEER PRIME
-              </text>
-              <text x="310" y="399" textAnchor="middle" className={styles.planetSub}>
-                ОПОРНАЯ КОЛОНИЯ
-              </text>
-            </svg>
-            {SITES.map((site, i) => (
-              <button
-                key={site.name}
-                type="button"
-                className={`${styles.site} ${selected === i ? styles.selectedSite : ''} ${game.sites[i] ? styles.builtSite : ''}`}
-                style={{ left: `${(site.x / 620) * 100}%`, top: `${(site.y / 595) * 100}%` }}
-                onClick={() => {
-                  setSelected(i);
-                  setNotice('');
-                }}
-                aria-pressed={selected === i}
-                aria-label={`${site.name}: ${game.sites[i] ? BUILDINGS[game.sites[i]!].name : 'свободный сектор'}`}
-              >
-                <span className={styles.siteSymbol} aria-hidden="true">
-                  {game.sites[i] ? symbols[game.sites[i]!] : site.role === 'relay' ? '⌁' : '+'}
-                </span>
-                <span>{site.name}</span>
-                <small>
-                  {game.sites[i]
-                    ? BUILDINGS[game.sites[i]!].short
-                    : site.role === 'relay'
-                      ? 'РЕТРАНСЛЯТОР'
-                      : 'СВОБОДНЫЙ СЕКТОР'}
-                </small>
+        <div className={styles.main}>
+          <section className={styles.panel}>
+            <div className={styles.panelTitle}>
+              <h2>Орбитальный сектор</h2>
+              <button type="button" aria-pressed={map} onClick={() => setMap(!map)}>
+                {map ? 'Выключить 3D' : 'Включить 3D'}
               </button>
-            ))}
-          </div>
-          <div className={styles.mapFooter}>
-            <span>
-              <i className={styles.legendDot} /> Действующий объект
-            </span>
-            <span>
-              <i className={styles.legendEmpty} /> Выберите сектор для постройки
-            </span>
-          </div>
-        </section>
-        <aside className={styles.sidebar}>
-          <section className={styles.objective} aria-labelledby="mission-title">
-            <span className={styles.eyebrow}>МИССИЯ 01 / ПЕРВЫЙ КОНТАКТ</span>
-            <h2 id="mission-title">Зажечь кольцо</h2>
-            <p>Подготовьте безопасный коридор для прибывающей экспедиции.</p>
-            <div className={styles.milestone}>
-              <span>Ретрансляторы</span>
-              <strong>
-                {relays} <small>/ 3</small>
-              </strong>
             </div>
-            <div
-              className={styles.progressTrack}
-              role="progressbar"
-              aria-label="Ретрансляторы"
-              aria-valuenow={relays}
-              aria-valuemin={0}
-              aria-valuemax={3}
-            >
-              <span style={{ width: `${(relays / 3) * 100}%` }} />
-            </div>
-            <div className={styles.conditions}>
-              <span className={game.stock.supplies >= 8 ? styles.met : ''}>◦ Снабжение ≥ 8</span>
-              <span className={game.integrity >= 50 ? styles.met : ''}>◦ Целостность ≥ 50%</span>
+            {map && <ColonyScene game={game} selected={selected} onSelect={setSelected} />}
+            <div className={styles.sectors} aria-label="Тактическая схема">
+              {SITES.map((site, i) => (
+                <button
+                  type="button"
+                  key={site.name}
+                  onClick={() => setSelected(i)}
+                  aria-pressed={selected === i}
+                  className={selected === i ? styles.selected : undefined}
+                  aria-label={`${site.name}: ${game.sites[i] ? BUILDINGS[game.sites[i]!].name : game.construction.some((q) => q.site === i) ? 'строительство' : 'свободный сектор'}`}
+                >
+                  <span>
+                    {String(i + 1).padStart(2, '0')} / {site.name}
+                  </span>
+                  <b>
+                    {game.sites[i]
+                      ? `${BUILDINGS[game.sites[i]!].short} · ${game.levels[i]}`
+                      : game.construction.some((q) => q.site === i)
+                        ? 'В строительстве'
+                        : site.role === 'relay'
+                          ? 'Позиция маяка'
+                          : 'Свободный сектор'}
+                  </b>
+                  {game.sites[i] && (
+                    <small>
+                      {!game.enabled[i] ? 'Консервация' : idle.includes(i) ? 'Простой' : 'Работает'}
+                    </small>
+                  )}
+                </button>
+              ))}
             </div>
           </section>
-          <section className={styles.sector} aria-labelledby="selected-sector">
-            <div className={styles.sectorHeading}>
-              <div>
-                <span className={styles.eyebrow}>ВЫБРАННЫЙ СЕКТОР</span>
-                <h2 id="selected-sector">{SITES[selected].name}</h2>
-              </div>
-              <span className={styles.sectorNumber}>0{selected + 1}</span>
+          <section className={styles.panel}>
+            <h2>Рынок и грузовые линии</h2>
+            <p>Партия: 10 единиц. Цены меняются каждые 3 смены. Деньги от продажи приходят с рейсом.</p>
+            <div className={styles.market}>
+              {(['ore', 'alloy', 'parts', 'supplies'] as const).map((cargo) => (
+                <div key={cargo}>
+                  <b>{RESOURCE_NAMES[cargo]}</b>
+                  {button(`Купить · ${10 * marketPrice(game, cargo, 'buy')} кр.`, {
+                    type: 'trade',
+                    cargo,
+                    direction: 'buy',
+                  })}
+                  {button(`Продать · ${10 * marketPrice(game, cargo, 'sell')} кр.`, {
+                    type: 'trade',
+                    cargo,
+                    direction: 'sell',
+                  })}
+                </div>
+              ))}
             </div>
-            {current ? (
-              <div className={styles.installed}>
-                <span aria-hidden="true">{symbols[current]}</span>
-                <h3>{BUILDINGS[current].name}</h3>
-                <p>{BUILDINGS[current].description}</p>
-                <small>ОБЪЕКТ ВВЕДЁН В СТРОЙ</small>
-              </div>
+            <h3>В полёте: {game.freight.length} / 4</h3>
+            {game.freight.length ? (
+              game.freight.map((f, i) => (
+                <p key={i}>
+                  {RESOURCE_NAMES[f.cargo]}: {f.quantity} · прибытие через {f.eta} смен.
+                </p>
+              ))
             ) : (
-              <div className={styles.buildOptions}>
-                {options.map((building) => {
-                  const action: Action = { type: 'build', site: selected, building };
-                  const error = reason(action);
-                  return (
-                    <div key={building} className={styles.buildCard}>
-                      <h3>
-                        <span aria-hidden="true">{symbols[building]}</span> {BUILDINGS[building].name}
-                      </h3>
-                      <p>{BUILDINGS[building].description}</p>
-                      <div className={styles.cost}>
-                        {(Object.entries(BUILDINGS[building].cost) as [Resource, number][]).map(
-                          ([key, value]) => (
-                            <span key={key} className={game.stock[key] < value ? styles.warning : ''}>
-                              {value} {resourceUnits[key]}
-                            </span>
-                          ),
-                        )}
-                      </div>
-                      <button
-                        className={styles.buildButton}
-                        type="button"
-                        disabled={!!error}
-                        onClick={() => command(action)}
-                      >
-                        Построить <span>1 команда ↗</span>
-                      </button>
-                      {error && <small className={styles.disabledReason}>{error}</small>}
-                    </div>
-                  );
+              <p>Грузовые слоты свободны.</p>
+            )}
+          </section>
+          <section className={styles.panel}>
+            <h2>Контракты экспедиции</h2>
+            <div className={styles.contracts}>
+              {CONTRACTS.map((c, i) => (
+                <article key={c.name}>
+                  <h3>{c.name}</h3>
+                  <p>
+                    {c.quantity} {RESOURCE_NAMES[c.cargo].toLowerCase()} → {c.reward} кредитов
+                  </p>
+                  {game.contracts.includes(i) ? (
+                    <span className={styles.good}>Выполнен</span>
+                  ) : (
+                    button('Передать груз', { type: 'contract', contract: i })
+                  )}
+                </article>
+              ))}
+            </div>
+          </section>
+          <section className={styles.panel}>
+            <h2>Журнал диспетчера</h2>
+            <div className={styles.journal}>
+              {game.journal.map((entry, i) => (
+                <p key={i}>
+                  <span>СМЕНА {entry.cycle}</span>
+                  {entry.text}
+                </p>
+              ))}
+            </div>
+          </section>
+        </div>
+        <aside className={styles.sidebar}>
+          <section className={styles.panel}>
+            <span className={styles.kicker}>ВЫБРАННЫЙ СЕКТОР {selected + 1}</span>
+            <h2>{SITES[selected].name}</h2>
+            {queue ? (
+              <p role="status">
+                {BUILDINGS[queue.building].name}: до ввода {queue.eta} смен.
+              </p>
+            ) : b ? (
+              <>
+                <h3>
+                  {BUILDINGS[b].name} · ур. {game.levels[selected]}
+                </h3>
+                <p>{BUILDINGS[b].description}</p>
+                {button('Улучшить объект', { type: 'upgrade', site: selected })}
+                <small>
+                  Цена:{' '}
+                  {costText(
+                    Object.fromEntries(
+                      Object.entries(BUILDINGS[b].cost).map(([k, v]) => [k, v * game.levels[selected]]),
+                    ),
+                  )}
+                </small>
+                {button(game.enabled[selected] ? 'Законсервировать' : 'Запустить объект', {
+                  type: 'toggle',
+                  site: selected,
                 })}
+                <button
+                  type="button"
+                  disabled={locked || over}
+                  onClick={() => {
+                    if (window.confirm('Демонтировать объект? Вернётся половина базовых сплавов.'))
+                      send({ type: 'demolish', site: selected });
+                  }}
+                >
+                  Демонтировать
+                </button>
+              </>
+            ) : (
+              <div className={styles.buildList}>
+                {(Object.keys(BUILDINGS) as Building[])
+                  .filter((key) => (key === 'relay') === (SITES[selected].role === 'relay'))
+                  .map((key) => (
+                    <article key={key}>
+                      <h3>{BUILDINGS[key].name}</h3>
+                      <p>{BUILDINGS[key].description}</p>
+                      <small>
+                        {costText(BUILDINGS[key].cost)} · {BUILDINGS[key].turns} смен.
+                      </small>
+                      {button(`Заложить: ${BUILDINGS[key].short}`, {
+                        type: 'build',
+                        site: selected,
+                        building: key,
+                      })}
+                    </article>
+                  ))}
               </div>
             )}
-            {!current && (
-              <p className={styles.buildHint}>
-                Постройка занимает сектор до конца миссии. Демонтажа пока нет.
+          </section>
+          <section className={styles.panel}>
+            <h2>Приёмка колонии</h2>
+            <p>Все пункты должны выполняться одновременно. Приёмка — отдельная команда.</p>
+            <ul className={styles.goals}>
+              {objectives(game).map((g) => (
+                <li key={g.id} className={g.met ? styles.good : undefined}>
+                  <span>
+                    {g.met ? '✓' : '○'} {g.label}
+                  </span>
+                  <b>
+                    {g.value} / {g.target}
+                  </b>
+                </li>
+              ))}
+            </ul>
+            {button('Провести приёмку', { type: 'commission' }, true)}
+            {!acceptance && !over && (
+              <p className={styles.good}>Все условия выполнены. Колония готова к приёмке.</p>
+            )}
+          </section>
+          <section className={styles.panel}>
+            <h2>Следующая смена</h2>
+            <h3>{event.title}</h3>
+            <p>{event.description}</p>
+            <p>
+              Показанный выпуск рассчитан до события, доставки и ввода новых объектов. Простой: {idle.length}.
+            </p>
+            {game.construction.map((q) => (
+              <p key={q.site}>
+                {SITES[q.site].name}: стройка, {q.eta} смен.
               </p>
+            ))}
+            {button('Ремонт · 20 кр. / 6 сплавов', { type: 'repair' })}
+            {button(
+              game.cycle === 36 ? 'Завершить срок экспедиции' : 'Завершить смену →',
+              { type: 'advance' },
+              true,
+            )}
+            {game.cycle === 36 && !over && (
+              <p className={styles.bad}>Последняя смена! Завершение смены без приёмки означает поражение.</p>
             )}
           </section>
         </aside>
       </div>
-      <section className={styles.turnBar} aria-label="Управление циклом">
-        <div className={styles.commandCount}>
-          <span className={styles.eyebrow}>КОМАНДЫ</span>
-          <strong>
-            {game.actions}
-            <small> / 2</small>
-          </strong>
-          <span>на текущий цикл</span>
-        </div>
-        <div className={styles.integrity}>
-          <span>
-            Целостность колонии <strong>{game.integrity}%</strong>
-          </span>
-          <meter
-            min={0}
-            max={100}
-            low={50}
-            optimum={100}
-            value={game.integrity}
-            aria-label="Целостность колонии"
-          />
-          <button
-            type="button"
-            disabled={!!reason({ type: 'repair' })}
-            title={reason({ type: 'repair' }) ?? 'Восстановить 20 целостности'}
-            onClick={() => command({ type: 'repair' })}
-          >
-            Ремонт +20 · 15 кр. / 5 сплавов · 1 команда
-          </button>
-        </div>
-        <button
-          className={styles.advanceButton}
-          type="button"
-          disabled={!!reason({ type: 'advance' })}
-          onClick={() => command({ type: 'advance' })}
-        >
-          Завершить цикл <span>→</span>
-          <small>
-            {game.actions ? `Неиспользованных команд: ${game.actions}` : 'Производство · снабжение · событие'}
-          </small>
-        </button>
-      </section>
-      {notice && (
-        <p className={styles.notice} role="status">
-          {notice}
-        </p>
-      )}
-      {outcome !== 'playing' && (
-        <section className={`${styles.result} ${outcome === 'won' ? styles.victory : ''}`} role="status">
-          <span className={styles.eyebrow}>МИССИЯ ЗАВЕРШЕНА</span>
-          <h2>{outcome === 'won' ? 'Кольцо на связи.' : 'Экспедиция не дождалась.'}</h2>
-          <p>
-            {outcome === 'won'
-              ? 'Три маяка работают. Коридор готов, а у колонии есть запас для встречи новых пилотов.'
-              : game.integrity <= 0
-                ? 'Критические повреждения колонии. Поддерживайте снабжение и используйте ремонтные дроны.'
-                : 'Время вышло. Попробуйте раньше развернуть добычу и заранее заказать снабжение.'}
-          </p>
-          <button type="button" onClick={restart}>
-            Новая экспедиция ↗
-          </button>
-        </section>
-      )}
-      <div className={styles.bottomGrid}>
-        <section className={styles.support}>
-          <span className={styles.eyebrow}>ГРУЗОВАЯ ЛИНИЯ / PIONEER</span>
-          <h2>Запросить конвой</h2>
-          <p>Груз прибывает сразу. Каждый рейс: 20 кредитов и 1 команда.</p>
-          <div className={styles.convoys}>
-            {(['alloy', 'supplies'] as const).map((cargo) => {
-              const action: Action = { type: 'convoy', cargo };
-              const error = reason(action);
-              return (
-                <div key={cargo}>
-                  <button type="button" disabled={!!error} onClick={() => command(action)}>
-                    +{cargo === 'alloy' ? 18 : 20} {resourceUnits[cargo]} <span>↗</span>
-                  </button>
-                  {error && <small>{error}</small>}
-                </div>
-              );
-            })}
-          </div>
-          <div className={styles.forecast}>
-            <span>ПРОГНОЗ НА КОНЕЦ ЦИКЛА</span>
-            <h3>{forecast.title}</h3>
-            <p>{forecast.description}</p>
-          </div>
-        </section>
-        <section className={styles.journal}>
-          <span className={styles.eyebrow}>БОРТОВОЙ ЖУРНАЛ</span>
-          <h2>Хроника колонии</h2>
-          <ol aria-label="Бортовой журнал">
-            {game.journal.slice(0, 5).map((entry, i) => (
-              <li key={`${game.journal.length}-${i}`}>
-                <span>{String(entry.cycle).padStart(2, '0')}</span>
-                <p>{entry.text}</p>
-              </li>
-            ))}
-          </ol>
-        </section>
-      </div>
-      <details className={styles.rules}>
-        <summary>Как играть · правила миссии</summary>
-        <div>
-          <p>
-            <strong>Цель:</strong> до конца 12-го цикла постройте три ретранслятора в секторах «Маяк»,
-            сохраните минимум 8 снабжения и 50% целостности.
-          </p>
-          <p>
-            В каждом цикле — две команды. Постройка, конвой или ремонт расходуют одну. Выберите узел на схеме;
-            в промышленных секторах доступны энергия, добыча и гидропоника. Демонтажа пока нет — планируйте
-            три промышленные площадки заранее.
-          </p>
-          <p>
-            База даёт 4 энергии; её резерв не накапливается. Постройка с дефицитом энергии невозможна.
-            Производство ресурсов и обслуживание происходят только по кнопке «Завершить цикл»;
-            неиспользованные команды сгорают.
-          </p>
-          <p>
-            База каждый цикл даёт 12 кредитов, 2 сплава, 2 снабжения и расходует 4 снабжения. Каждый маяк
-            расходует ещё 1. За каждую недостающую единицу снабжения колония теряет 4 целостности. Событие из
-            прогноза применяется в конце цикла.
-          </p>
-          <p>
-            <strong>Совет:</strong> начните с солнечного массива и добывающего комплекса. Проверяйте резерв
-            энергии перед постройкой маяков и запас снабжения перед завершением цикла.
-          </p>
-        </div>
-      </details>
-      <footer className={styles.footer}>
-        <div>
-          <strong>
-            {online
-              ? online.mode === 'ranked'
-                ? 'Рейтинговая экспедиция · без бонусов'
-                : 'Кампания · улучшения активны'
-              : 'Локальная одиночная миссия · тренировка без наград'}
-          </strong>
-          <span role="status">
-            {online
-              ? online.busy
-                ? 'Сервер подтверждает команду…'
-                : 'Прогресс сохранён в аккаунте проекта'
-              : saveStatus}
-          </span>
-          <span>Никакой связи с реальными ресурсами и Helper.</span>
-        </div>
-        <button type="button" onClick={restart} disabled={!ready}>
-          Начать заново
-        </button>
+      <footer>
+        {online ? 'Прогресс сохранён в аккаунте проекта' : saved} ·{' '}
+        {online?.mode === 'ranked'
+          ? 'Рейтинг v2 · единый сценарий'
+          : online
+            ? 'Кампания'
+            : 'Тренировка без наград'}{' '}
+        · Без фоновых таймеров
       </footer>
     </section>
   );

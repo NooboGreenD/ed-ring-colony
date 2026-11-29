@@ -12,183 +12,283 @@ import {
   restoreGame,
   GAME_SAVE_KEY,
   SITES,
+  BUILDINGS,
+  objectives,
+  commissionError,
+  marketPrice,
+  idleSites,
 } from '../../src/lib/colonialGame.ts';
-
-const build = (site, building) => ({ type: 'build', site, building });
+import { completedColony, strategy } from './helpers/colonialStrategy.mjs';
 const advance = { type: 'advance' };
-function run(state, action) {
-  const before = JSON.stringify(state);
-  const result = play(state, action);
-  assert.equal(result.error, null, `${JSON.stringify(action)}: ${result.error}`);
-  assert.equal(JSON.stringify(state), before, 'input state is immutable');
-  assert.notEqual(result.state, state);
-  assert.ok(restoreGame(JSON.stringify(result.state)), 'every reachable state is restorable');
-  return result.state;
+function run(s, a) {
+  const before = JSON.stringify(s);
+  const r = play(s, a);
+  assert.equal(r.error, null, JSON.stringify(a) + ': ' + r.error);
+  assert.equal(JSON.stringify(s), before);
+  assert.ok(restoreGame(JSON.stringify(r.state)), 'reachable save must restore');
+  return r.state;
 }
-
-test('new mission has isolated resources, two commands and six empty sectors', () => {
-  const a = newGame();
-  const b = newGame();
+test('v2 starts with twelve sectors, four orders, six resources and independent immutable state', () => {
+  const a = newGame(),
+    b = newGame();
   assert.deepEqual(a, b);
-  a.stock.alloy = 0;
-  a.sites[0] = 'solar';
-  assert.equal(b.stock.alloy, 44);
-  assert.equal(b.sites[0], null);
-  assert.equal(b.actions, 2);
-  assert.equal(SITES.length, 6);
+  assert.equal(SITES.length, 12);
+  assert.equal(a.actions, 4);
+  assert.equal(a.schema, 2);
+  assert.equal(GAME_SAVE_KEY, 'edrc-colonial-game-v2');
+  a.stock.ore = 0;
+  assert.equal(b.stock.ore, 30);
+  assert.deepEqual(production(b), { credits: 35, ore: 0, alloy: 0, parts: 0, supplies: -6, data: 0 });
   assert.equal(status(b), 'playing');
-  assert.deepEqual(production(b), { credits: 12, alloy: 2, supplies: -2 });
 });
-
-test('construction consumes the exact cost and one command; power applies immediately', () => {
-  let s = run(newGame(), build(0, 'solar'));
-  assert.deepEqual(s.stock, { credits: 95, alloy: 34, supplies: 32 });
-  assert.equal(s.actions, 1);
-  assert.equal(powerBalance(s), 9);
-  s = run(s, build(2, 'mine'));
-  assert.equal(s.actions, 0);
-  assert.equal(powerBalance(s), 7);
-  assert.deepEqual(production(s), { credits: 12, alloy: 11, supplies: -2 });
-  assert.match(actionError(s, { type: 'convoy', cargo: 'alloy' }), /Лимит/);
+test('construction charges once, reserves the sector and only produces after commissioning shift', () => {
+  let s = run(newGame(), { type: 'build', site: 1, building: 'mine' });
+  assert.equal(s.stock.alloy, 61);
+  assert.equal(s.sites[1], null);
+  assert.equal(s.construction[0].eta, 2);
+  assert.equal(s.actions, 3);
+  assert.match(actionError(s, { type: 'build', site: 1, building: 'mine' }), /занят/);
   s = run(s, advance);
-  assert.equal(s.actions, 2);
-  assert.equal(s.cycle, 2);
-  assert.equal(s.stock.alloy, 33);
+  assert.equal(s.stock.ore, 30);
+  assert.equal(s.construction[0].eta, 1);
+  s = run(s, advance);
+  assert.equal(s.sites[1], 'mine');
+  assert.equal(s.stock.ore, 30);
+  s = run(s, advance);
+  assert.equal(s.stock.ore, 38);
 });
-
-test('invalid, unaffordable, occupied and unpowered builds are atomic no-ops', () => {
-  const poor = newGame();
-  poor.stock.credits = 0;
-  const occupied = run(newGame(), build(0, 'solar'));
-  const power = run(newGame(), build(1, 'relay'));
-  for (const [state, action] of [
-    [newGame(), build(-1, 'mine')],
-    [newGame(), build(1.5, 'solar')],
-    [newGame(), build(0, 'relay')],
-    [newGame(), build(1, 'solar')],
-    [newGame(), build(0, 'bogus')],
-    [newGame(), build(0, '__proto__')],
-    [newGame(), build(0, 'constructor')],
-    [poor, build(0, 'solar')],
-    [occupied, build(0, 'solar')],
-    [power, build(3, 'relay')],
-    [newGame(), { type: 'convoy', cargo: 'token' }],
-    [newGame(), { type: 'bogus' }],
-  ]) {
-    const before = JSON.stringify(state);
-    const result = play(state, action);
-    assert.ok(result.error);
-    assert.equal(result.state, state);
-    assert.equal(JSON.stringify(state), before);
-  }
-});
-
-test('convoys arrive immediately, cost credits and use a command, not real carrier stock', () => {
-  const s = run(newGame(), { type: 'convoy', cargo: 'supplies' });
-  assert.equal(s.stock.credits, 100);
-  assert.equal(s.stock.supplies, 52);
-  assert.equal(s.actions, 1);
-  const a = run(s, { type: 'convoy', cargo: 'alloy' });
-  assert.equal(a.stock.alloy, 62);
-  assert.equal(a.actions, 0);
-});
-
-test('forecast is deterministic and end-cycle production applies exactly once', () => {
-  for (let seed = 0; seed < 30; seed++) {
-    const s = newGame(seed);
-    const event = nextEvent(s);
-    assert.deepEqual(nextEvent(newGame(seed)), event);
-    const n = run(s, advance);
-    assert.equal(n.stock.credits, s.stock.credits + 12 + (event.stock.credits ?? 0));
-    assert.equal(n.stock.alloy, s.stock.alloy + 2 + (event.stock.alloy ?? 0));
-    assert.equal(n.stock.supplies, s.stock.supplies - 2 + (event.stock.supplies ?? 0));
-    assert.equal(n.integrity, Math.min(100, 100 + event.integrity));
-  }
-});
-
-test('starvation cannot make resources negative; repair is paid and capped', () => {
-  const s = newGame();
-  s.stock.supplies = 0;
-  const n = run(s, advance);
-  const shortage = Math.max(0, 2 - (nextEvent(s).stock.supplies ?? 0));
-  assert.equal(n.stock.supplies, 0);
-  assert.equal(n.integrity, Math.max(0, 100 + nextEvent(s).integrity - shortage * 4));
-  const repaired = run(n, { type: 'repair' });
-  assert.equal(repaired.integrity, Math.min(100, n.integrity + 20));
-  assert.equal(repaired.stock.credits, n.stock.credits - 15);
-  assert.equal(repaired.stock.alloy, n.stock.alloy - 5);
-  assert.ok(actionError(newGame(), { type: 'repair' }));
-});
-
-test('deadline and failed colony freeze commands; no rewards leak into the project', () => {
+test('ordered production consumes actual ore and alloy; a missing input idles the entire facility', () => {
   let s = newGame();
-  for (let c = 0; c < 12; c++) s = run(s, advance);
-  assert.equal(status(s), 'lost');
-  assert.equal(s.cycle, 13);
-  assert.equal(play(s, advance).state, s);
-  const dead = newGame();
-  dead.integrity = 0;
-  assert.equal(status(dead), 'lost');
-  assert.ok(actionError(dead, { type: 'repair' }));
+  s.sites[0] = 'solar';
+  s.sites[1] = 'mine';
+  s.sites[2] = 'refinery';
+  s.sites[3] = 'factory';
+  s.stock.ore = 0;
+  s.stock.alloy = 0;
+  const d = production(s);
+  assert.equal(d.ore, 2);
+  assert.equal(d.alloy, 2);
+  assert.equal(d.parts, 3);
+  assert.deepEqual(idleSites(s), []);
+  s.sites[1] = null;
+  assert.deepEqual(idleSites(s), [2, 3]);
+  assert.equal(production(s).parts, 0);
+  assert.equal(production(s).alloy, 0);
 });
-
-test('default mission is winnable with an actual logistics strategy before the deadline', () => {
-  let s = run(run(newGame(), build(0, 'solar')), build(2, 'mine'));
+test('blackouts stop consumers, upkeep remains; conservation and demolition can recover a deadlock', () => {
+  let s = newGame();
+  s.sites[0] = 'refinery';
+  s.sites[1] = 'factory';
+  s.sites[2] = 'mine';
+  s.sites[3] = 'lab';
+  assert.equal(powerBalance(s), -2);
+  assert.equal(production(s).data, 0);
+  assert.equal(production(s).credits, 20);
+  s = run(s, { type: 'toggle', site: 0 });
+  assert.equal(powerBalance(s), 1);
+  assert.ok(production(s).ore > 0);
+  s = run(s, { type: 'demolish', site: 1 });
+  assert.equal(s.sites[1], null);
+  assert.equal(s.stock.alloy, 84);
+});
+test('upgrades scale cost, power, output, inputs and upkeep; cannot exceed rank three', () => {
+  let s = newGame();
+  s.sites[1] = 'mine';
+  s = run(s, { type: 'upgrade', site: 1 });
+  assert.equal(s.levels[1], 2);
+  assert.equal(production(s).ore, 16);
+  assert.equal(powerBalance(s), 4);
+  assert.equal(s.stock.alloy, 61);
+  s = run(s, { type: 'upgrade', site: 1 });
+  assert.equal(s.stock.alloy, 33);
+  assert.equal(production(s).ore, 24);
+  assert.match(actionError(s, { type: 'upgrade', site: 1 }), /Максимальный/);
+});
+test('trade is delayed, price locked, capacity bounded; terminal only affects newly dispatched flights', () => {
+  let s = newGame();
+  const credits = s.stock.credits;
+  const cost = marketPrice(s, 'parts', 'buy') * 10;
+  s = run(s, { type: 'trade', cargo: 'parts', direction: 'buy' });
+  assert.equal(s.stock.parts, 20);
+  assert.equal(s.stock.credits, credits - cost);
+  assert.equal(s.freight[0].eta, 2);
+  s.sites[0] = 'port';
   s = run(s, advance);
-  while (s.cycle <= 12 && status(s) === 'playing') {
-    const relay = [1, 3, 5].find((i) => !s.sites[i]);
-    // First prioritise a winning build; otherwise order supplies before starvation.
-    if (relay !== undefined && !actionError(s, build(relay, 'relay')) && s.stock.supplies >= 16)
-      s = run(s, build(relay, 'relay'));
-    if (status(s) !== 'playing') break;
-    if (s.stock.supplies < 15 && !actionError(s, { type: 'convoy', cargo: 'supplies' }))
-      s = run(s, { type: 'convoy', cargo: 'supplies' });
-    if (powerBalance(s) < 3 && !s.sites[4] && !actionError(s, build(4, 'solar')))
-      s = run(s, build(4, 'solar'));
-    if (status(s) === 'playing') s = run(s, advance);
-  }
-  assert.equal(status(s), 'won', JSON.stringify(s));
-  assert.ok(s.cycle <= 12);
-  assert.ok(s.stock.supplies >= 8 && s.integrity >= 50);
-  assert.ok(actionError(s, advance));
+  assert.equal(s.stock.parts, 20);
+  assert.equal(s.freight[0].eta, 1);
+  s = run(s, advance);
+  assert.equal(s.stock.parts, 30);
+  s = run(s, { type: 'trade', cargo: 'parts', direction: 'sell' });
+  assert.equal(s.stock.parts, 20);
+  assert.equal(s.freight[0].eta, 1);
+  const payment = s.freight[0].quantity;
+  const cash = s.stock.credits;
+  const income = production(s).credits;
+  const event = nextEvent(s);
+  s = run(s, advance);
+  assert.equal(s.stock.credits, cash + income + event.credits + payment);
+  s.freight = Array.from({ length: 4 }, () => ({ cargo: 'ore', quantity: 10, eta: 2 }));
+  assert.match(actionError(s, { type: 'trade', cargo: 'ore', direction: 'buy' }), /слота/);
 });
-
-test('save parser rejects corrupt, oversized, incompatible or structurally invalid data', () => {
-  assert.ok(restoreGame(JSON.stringify(newGame())));
-  for (const raw of [
-    '',
-    'null',
-    '[]',
-    '{',
-    'x'.repeat(30001),
-    ...[
-      { schema: 9 },
-      { cycle: 0 },
-      { cycle: 14 },
-      { actions: -1 },
-      { actions: 3 },
-      { seed: -1 },
-      { integrity: 101 },
-      { stock: { credits: -1, alloy: 4, supplies: 3 } },
-      { sites: ['relay', null, null, null, null, null] },
-      { sites: ['bogus'] },
-      { sites: [['solar'], null, null, null, null, null] },
-      { journal: [{ cycle: 1, text: 'x'.repeat(601) }] },
-      { sites: [null, 'relay', null, 'relay', null, null] },
-    ].map((patch) => JSON.stringify({ ...newGame(), ...patch })),
+test('contracts consume cargo exactly once and never mint duplicate rewards', () => {
+  let s = newGame();
+  s.stock.ore = 36;
+  const cash = s.stock.credits;
+  s = run(s, { type: 'contract', contract: 0 });
+  assert.equal(s.stock.ore, 0);
+  assert.equal(s.stock.credits, cash + 100);
+  assert.deepEqual(s.contracts, [0]);
+  const r = play(s, { type: 'contract', contract: 0 });
+  assert.ok(r.error);
+  assert.equal(r.state, s);
+});
+test('orders are limited, waiting is explicit and the forecast is deterministic', () => {
+  let s = newGame();
+  for (let i = 0; i < 4; i++) s = run(s, { type: 'trade', cargo: 'ore', direction: 'buy' });
+  assert.equal(s.actions, 0);
+  assert.ok(actionError(s, { type: 'build', site: 0, building: 'solar' }));
+  const e = nextEvent(s);
+  assert.deepEqual(e, nextEvent(structuredClone(s)));
+  s = run(s, advance);
+  assert.equal(s.actions, 4);
+  assert.equal(s.cycle, 2);
+});
+test('stable shifts count only completed sustainable production, starvation resets the streak', () => {
+  let s = newGame();
+  s.sites[0] = 'farm';
+  s = run(s, advance);
+  assert.equal(s.stability, 1);
+  s = run(s, advance);
+  assert.equal(s.stability, 2);
+  s.sites[1] = 'factory';
+  s.stock.alloy = 0;
+  s = run(s, advance);
+  assert.equal(s.stability, 0);
+  s.stock.supplies = 0;
+  s.sites[0] = null;
+  s = run(s, advance);
+  assert.ok(s.integrity < 100);
+  assert.ok(s.stock.supplies >= 0);
+});
+test('a real production strategy wins after a longer expedition in every scenario', () => {
+  for (const seed of [731, 732, 733, 0, 1, 2, 456, 999]) {
+    const s = completedColony(seed);
+    assert.equal(status(s), 'won');
+    assert.ok(s.cycle >= 18 && s.cycle <= 36);
+    assert.ok(objectives(s).every((g) => g.met));
+    assert.equal(s.construction.length, 0);
+    assert.ok(restoreGame(JSON.stringify(s)));
+    assert.equal(s.contracts.length, 2);
+    assert.ok(s.stock.data > 0);
+  }
+});
+test('completion is explicit; on final shift commissioning succeeds but advancing expires the mission', () => {
+  const s = completedColony();
+  s.outcome = 'playing';
+  s.reason = '';
+  s.cycle = 36;
+  s.actions = 0;
+  assert.equal(commissionError(s), null);
+  assert.equal(status(s), 'playing');
+  assert.equal(run(s, { type: 'commission' }).outcome, 'won');
+  const expired = run(s, advance);
+  assert.equal(expired.outcome, 'lost');
+  assert.equal(expired.cycle, 37);
+  assert.match(expired.reason, /Срок истёк/);
+  assert.equal(play(expired, { type: 'commission' }).state, expired);
+});
+test('every objective blocks acceptance independently; no premature, unpowered, unfinished or posthumous wins', () => {
+  const good = completedColony();
+  good.outcome = 'playing';
+  good.reason = '';
+  for (const mutate of [
+    (s) => (s.cycle = 17),
+    (s) => (s.sites[9] = null),
+    (s) => (s.enabled[9] = false),
+    (s) => (s.contracts = []),
+    (s) => (s.stock.data = 0),
+    (s) => (s.stock.parts = 0),
+    (s) => (s.stock.supplies = 0),
+    (s) => (s.integrity = 59),
+    (s) => (s.stability = 2),
+    (s) => (s.enabled[0] = false),
+  ]) {
+    const s = structuredClone(good);
+    mutate(s);
+    assert.ok(actionError(s, { type: 'commission' }));
+    assert.equal(play(s, { type: 'commission' }).state, s);
+  }
+  const pending = structuredClone(good);
+  pending.sites[11] = null;
+  pending.construction = [{ site: 11, building: 'relay', eta: 1 }];
+  assert.match(commissionError(pending), /строительства/);
+  const dead = structuredClone(good);
+  dead.integrity = 0;
+  assert.ok(actionError(dead, { type: 'commission' }));
+  assert.equal(restoreGame(JSON.stringify(dead)), null);
+});
+test('terminal states reject ALL further commands, never leave a won colony editable', () => {
+  for (const s of [completedColony(), { ...newGame(), outcome: 'lost', cycle: 37, reason: 'deadline' }])
+    for (const a of [
+      { type: 'advance' },
+      { type: 'commission' },
+      { type: 'repair' },
+      { type: 'toggle', site: 0 },
+      { type: 'trade', cargo: 'ore', direction: 'buy' },
+    ]) {
+      const r = play(s, a);
+      assert.ok(r.error);
+      assert.equal(r.state, s);
+    }
+});
+test('save validation rejects v1, forged terminal outcome, duplicate queues and malformed nested fields', () => {
+  const s = newGame();
+  assert.ok(restoreGame(JSON.stringify(s)));
+  for (const patch of [
+    { schema: 1 },
+    { seed: -1 },
+    { cycle: 38 },
+    { actions: 5 },
+    { stock: { ...s.stock, data: Infinity } },
+    { outcome: 'won' },
+    {
+      construction: [
+        { site: 0, building: 'solar', eta: 1 },
+        { site: 0, building: 'solar', eta: 1 },
+      ],
+    },
+    { sites: Array(12).fill('__proto__') },
+    { enabled: [] },
+    { levels: Array(12).fill(4) },
+    { contracts: [0, 0] },
+    { freight: [{ cargo: 'data', quantity: 2, eta: 1 }] },
+    { journal: [{ cycle: 37, text: 'future' }] },
   ])
-    assert.equal(restoreGame(raw), null, raw.slice(0, 150));
+    assert.equal(restoreGame(JSON.stringify({ ...s, ...patch })), null, JSON.stringify(patch));
+  for (const raw of ['null', '{}', '[]', 'broken', 'x'.repeat(50001)]) assert.equal(restoreGame(raw), null);
+});
+test('unlisted page stays hidden and noindex, engine stays isolated from project economy', () => {
+  assert.match(readFileSync('src/app/ColonialGame/page.tsx', 'utf8'), /index: false/);
+  for (const file of ['src/components/Sidebar.tsx', 'src/components/MobileNav.tsx']) {
+    try {
+      assert.ok(!readFileSync(file, 'utf8').includes('/ColonialGame'));
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e;
+    }
+  }
+  assert.ok(!readFileSync('src/lib/colonialGame.ts', 'utf8').includes('supabase'));
 });
 
-test('route is noindex and unlisted; simulation is free of project APIs and credentials', () => {
-  const page = readFileSync('src/app/ColonialGame/page.tsx', 'utf8');
-  assert.match(page, /index: false, follow: false/);
-  for (const path of ['src/components/Sidebar.tsx', 'src/components/MobileNav.tsx']) {
-    assert.ok(!readFileSync(path, 'utf8').includes('/ColonialGame'));
-  }
-  const source =
-    readFileSync('src/lib/colonialGame.ts', 'utf8') +
-    readFileSync('src/components/ColonialGame/ColonialGame.tsx', 'utf8');
-  assert.ok(!/\bfetch\s*\(|supabase|setInterval|requestAnimationFrame/.test(source));
-  assert.equal(GAME_SAVE_KEY, 'edrc-colonial-game-v1');
+test('an unpowered or conserved terminal cannot accelerate newly dispatched freight', () => {
+  let s = newGame();
+  s.sites[0] = 'port';
+  s.sites[1] = 'factory';
+  s.levels[1] = 3;
+  assert.ok(powerBalance(s) < 0);
+  s = run(s, { type: 'trade', cargo: 'ore', direction: 'buy' });
+  assert.equal(s.freight[0].eta, 2);
+  s = run(s, { type: 'toggle', site: 1 });
+  s = run(s, { type: 'toggle', site: 0 });
+  s = run(s, { type: 'trade', cargo: 'ore', direction: 'buy' });
+  assert.equal(s.freight[1].eta, 2);
 });

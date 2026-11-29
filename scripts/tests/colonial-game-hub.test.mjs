@@ -10,6 +10,7 @@ async function harness(options = {}) {
     entry: 'src/components/ColonialGame/ColonialGameHub.tsx',
     external: ['react', 'react-dom', 'react-dom/client'],
     stubs: {
+      'next/dynamic': `export default ()=>()=>null;`,
       'next/link': `import React from 'react';export default function Link({href,children,...props}){return React.createElement('a',{href,...props},children)}`,
       '@/lib/supabaseClient': `export const authFetch=(...args)=>globalThis.cgHubFetch(...args);export const supabase={auth:{getSession:async()=>({data:{session:globalThis.cgHubUser?{user:{id:globalThis.cgHubUser}}:null}}),onAuthStateChange:fn=>{globalThis.cgHubAuth=fn;return {data:{subscription:{unsubscribe(){}}}}}}};`,
     },
@@ -111,9 +112,9 @@ test('hub: authenticated commands send intent and version, never forged local pr
   const h = await harness();
   try {
     await h.click(h.find('Рейтинговый старт'));
-    assert.equal(h.state().profile.run.state.stock.credits, 120);
+    assert.equal(h.state().profile.run.state.stock.credits, 260);
     const build = [...h.dom.window.document.querySelectorAll('button')].find((b) =>
-      b.textContent.startsWith('Построить'),
+      b.textContent.startsWith('Заложить:'),
     );
     await h.click(build);
     const sent = h.calls.filter((c) => c.command).map((c) => c.command);
@@ -124,8 +125,9 @@ test('hub: authenticated commands send intent and version, never forged local pr
       runId,
       action: { type: 'build', site: 0, building: 'solar' },
     });
-    assert.equal(h.state().profile.run.state.stock.credits, 95);
+    assert.equal(h.state().profile.run.state.stock.credits, 225);
     assert.equal(JSON.parse(h.dom.window.localStorage.getItem(GAME_SAVE_KEY)).stock.credits, 9999);
+    await h.click(h.find('Завершить смену'));
     await h.click(h.find('Ачивки'));
     assert.ok(h.dom.window.document.body.textContent.includes('Первый фундамент'));
     assert.ok(h.dom.window.document.body.textContent.includes('ОТКРЫТО'));

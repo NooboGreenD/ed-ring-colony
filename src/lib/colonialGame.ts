@@ -1,237 +1,598 @@
-/** Standalone, deterministic single-player simulation. Never reads project data. */
-export const GAME_SAVE_KEY = 'edrc-colonial-game-v1';
-export const MAX_CYCLES = 12;
-export type Resource = 'credits' | 'alloy' | 'supplies';
-export type Building = 'solar' | 'mine' | 'farm' | 'relay';
+/** Rules v2: deterministic economic simulation, shared by server and training. */
+export const GAME_SAVE_KEY = 'edrc-colonial-game-v2';
+export const MAX_CYCLES = 36;
+export const MIN_COMMISSION_CYCLE = 18;
+export const RESOURCE_NAMES = {
+  credits: 'Кредиты',
+  ore: 'Руда',
+  alloy: 'Сплавы',
+  parts: 'Компоненты',
+  supplies: 'Снабжение',
+  data: 'Исследования',
+} as const;
+export type Resource = keyof typeof RESOURCE_NAMES;
 export type Stock = Record<Resource, number>;
+export type Building = 'solar' | 'mine' | 'refinery' | 'factory' | 'farm' | 'lab' | 'port' | 'relay';
+export const SITES = Array.from({ length: 12 }, (_, i) => ({
+  name: [
+    'Гелиос',
+    'Феррум',
+    'Литейная',
+    'Вердант',
+    'Кузница',
+    'Кеплер',
+    'Гавань',
+    'Горизонт',
+    'Эгида',
+    'Маяк I',
+    'Маяк II',
+    'Маяк III',
+  ][i],
+  role: i >= 9 ? 'relay' : 'industry',
+  x: Math.round(310 + 235 * Math.sin((i * Math.PI) / 6)),
+  y: Math.round(300 - 235 * Math.cos((i * Math.PI) / 6)),
+}));
+type Facility = {
+  name: string;
+  short: string;
+  description: string;
+  cost: Partial<Stock>;
+  power: number;
+  turns: number;
+  upkeep: number;
+  input: Partial<Stock>;
+  output: Partial<Stock>;
+};
+export const BUILDINGS: Record<Building, Facility> = {
+  solar: {
+    name: 'Солнечный массив',
+    short: 'Энергия',
+    description: '+10 энергии, обслуживание 1 кредит.',
+    cost: { credits: 35, alloy: 12 },
+    power: 10,
+    turns: 1,
+    upkeep: 1,
+    input: {},
+    output: {},
+  },
+  mine: {
+    name: 'Добывающий комплекс',
+    short: 'Руда',
+    description: '+8 руды за смену, −2 энергии.',
+    cost: { credits: 40, alloy: 14 },
+    power: -2,
+    turns: 2,
+    upkeep: 3,
+    input: {},
+    output: { ore: 8 },
+  },
+  refinery: {
+    name: 'Металлургический завод',
+    short: 'Сплавы',
+    description: '6 руды → 5 сплавов за смену, −3 энергии.',
+    cost: { credits: 45, alloy: 16 },
+    power: -3,
+    turns: 2,
+    upkeep: 4,
+    input: { ore: 6 },
+    output: { alloy: 5 },
+  },
+  factory: {
+    name: 'Орбитальная верфь',
+    short: 'Компоненты',
+    description: '3 сплава → 3 компонента за смену, −3 энергии.',
+    cost: { credits: 55, alloy: 18, parts: 4 },
+    power: -3,
+    turns: 3,
+    upkeep: 4,
+    input: { alloy: 3 },
+    output: { parts: 3 },
+  },
+  farm: {
+    name: 'Гидропонный купол',
+    short: 'Снабжение',
+    description: '+12 снабжения за смену, −2 энергии.',
+    cost: { credits: 35, alloy: 12 },
+    power: -2,
+    turns: 2,
+    upkeep: 3,
+    input: {},
+    output: { supplies: 12 },
+  },
+  lab: {
+    name: 'Исследовательский центр',
+    short: 'Наука',
+    description: '1 компонент → 3 исследования за смену, −2 энергии.',
+    cost: { credits: 50, alloy: 15, parts: 4 },
+    power: -2,
+    turns: 2,
+    upkeep: 4,
+    input: { parts: 1 },
+    output: { data: 3 },
+  },
+  port: {
+    name: 'Торговый терминал',
+    short: 'Доход',
+    description: '+12 кредитов за смену, −1 энергия. Ускоряет новые грузовые рейсы.',
+    cost: { credits: 50, alloy: 15, parts: 3 },
+    power: -1,
+    turns: 2,
+    upkeep: 2,
+    input: {},
+    output: { credits: 12 },
+  },
+  relay: {
+    name: 'Ретранслятор',
+    short: 'Кольцо',
+    description: 'Узел кольца: −4 энергии, −1 снабжения за смену.',
+    cost: { credits: 55, alloy: 24, parts: 8 },
+    power: -4,
+    turns: 3,
+    upkeep: 2,
+    input: { supplies: 1 },
+    output: {},
+  },
+};
+export const SCENARIOS = {
+  industry: {
+    name: 'Промышленный рубеж',
+    description: 'Запустите промышленный пояс и накопите компоненты.',
+    data: 30,
+    parts: 18,
+    supplies: 24,
+  },
+  science: {
+    name: 'Научный форпост',
+    description: 'Создайте исследовательский узел дальнего космоса.',
+    data: 60,
+    parts: 10,
+    supplies: 24,
+  },
+  haven: {
+    name: 'Тихая гавань',
+    description: 'Подготовьте устойчивую базу снабжения экспедиций.',
+    data: 24,
+    parts: 12,
+    supplies: 65,
+  },
+} as const;
+export type Scenario = keyof typeof SCENARIOS;
+export const CONTRACTS = [
+  { name: 'Рудный резерв', cargo: 'ore', quantity: 36, reward: 100 },
+  { name: 'Помощь переселенцам', cargo: 'supplies', quantity: 40, reward: 110 },
+  { name: 'Заказ экспедиционного флота', cargo: 'parts', quantity: 18, reward: 160 },
+] as const;
+export type Freight = { cargo: Resource; quantity: number; eta: number };
 export type GameState = {
-  schema: 1;
+  schema: 2;
+  endless?: true;
   seed: number;
+  scenario: Scenario;
   cycle: number;
   actions: number;
   stock: Stock;
   integrity: number;
   sites: (Building | null)[];
+  levels: number[];
+  enabled: boolean[];
+  construction: { site: number; building: Building; eta: number }[];
+  freight: Freight[];
+  contracts: number[];
+  stability: number;
+  outcome: 'playing' | 'won' | 'lost';
+  reason: string;
   journal: { cycle: number; text: string }[];
 };
-export const SITES = [
-  { name: 'Гелиос', role: 'industry', x: 310, y: 86 },
-  { name: 'Маяк I', role: 'relay', x: 493, y: 191 },
-  { name: 'Феррум', role: 'industry', x: 493, y: 403 },
-  { name: 'Маяк II', role: 'relay', x: 310, y: 508 },
-  { name: 'Вердант', role: 'industry', x: 127, y: 403 },
-  { name: 'Маяк III', role: 'relay', x: 127, y: 191 },
-] as const;
-export const BUILDINGS: Record<
-  Building,
-  { name: string; short: string; description: string; cost: Partial<Stock>; power: number }
-> = {
-  solar: {
-    name: 'Солнечный массив',
-    short: 'Энергия',
-    description: '+5 энергии. Работает сразу после постройки.',
-    cost: { credits: 25, alloy: 10 },
-    power: 5,
-  },
-  mine: {
-    name: 'Добывающий комплекс',
-    short: 'Добыча',
-    description: '+9 сплавов каждый цикл. Потребляет 2 энергии.',
-    cost: { credits: 30, alloy: 12 },
-    power: -2,
-  },
-  farm: {
-    name: 'Гидропонный купол',
-    short: 'Снабжение',
-    description: '+7 снабжения каждый цикл. Потребляет 1 энергию.',
-    cost: { credits: 25, alloy: 10 },
-    power: -1,
-  },
-  relay: {
-    name: 'Ретранслятор',
-    short: 'Маяк',
-    description: 'Часть кольца. Потребляет 3 энергии и 1 снабжения за цикл.',
-    cost: { credits: 40, alloy: 28, supplies: 8 },
-    power: -3,
-  },
-};
-export const EVENTS = [
-  {
-    title: 'Попутный транспорт',
-    description: 'Независимый пилот передаст 5 сплавов.',
-    stock: { alloy: 5 },
-    integrity: 0,
-  },
-  {
-    title: 'Пылевой фронт',
-    description: 'Микрометеориты повредят обшивку: −8 целостности.',
-    stock: {},
-    integrity: -8,
-  },
-  {
-    title: 'Субсидия экспедиции',
-    description: 'Штаб перечислит 8 кредитов на развитие.',
-    stock: { credits: 8 },
-    integrity: 0,
-  },
-  {
-    title: 'Гуманитарный рейс',
-    description: 'Грузовой корабль доставит 6 снабжения.',
-    stock: { supplies: 6 },
-    integrity: 0,
-  },
-  { title: 'Техническое окно', description: 'Дроны восстановят 6 целостности.', stock: {}, integrity: 6 },
-  {
-    title: 'Задержка поставок',
-    description: 'Резервный склад потеряет 3 снабжения.',
-    stock: { supplies: -3 },
-    integrity: 0,
-  },
-] as const;
 export type Action =
   | { type: 'build'; site: number; building: Building }
+  | { type: 'upgrade'; site: number }
+  | { type: 'toggle'; site: number }
+  | { type: 'demolish'; site: number }
+  | { type: 'trade'; cargo: 'ore' | 'alloy' | 'parts' | 'supplies'; direction: 'buy' | 'sell' }
+  | { type: 'contract'; contract: number }
   | { type: 'convoy'; cargo: 'alloy' | 'supplies' }
   | { type: 'repair' }
-  | { type: 'advance' };
+  | { type: 'advance' }
+  | { type: 'commission' };
+export const emptyStock = (): Stock => ({ credits: 0, ore: 0, alloy: 0, parts: 0, supplies: 0, data: 0 });
 export function newGame(seed = 731): GameState {
   return {
-    schema: 1,
+    schema: 2,
     seed: seed >>> 0,
+    scenario: (['industry', 'science', 'haven'] as Scenario[])[(seed >>> 0) % 3],
     cycle: 1,
-    actions: 2,
-    stock: { credits: 120, alloy: 44, supplies: 32 },
+    actions: 4,
+    stock: { credits: 260, ore: 30, alloy: 75, parts: 20, supplies: 65, data: 0 },
     integrity: 100,
     sites: SITES.map(() => null),
-    journal: [{ cycle: 1, text: 'Корабль «Пионер» на позиции. Начинаем развёртывание колонии.' }],
+    levels: SITES.map(() => 1),
+    enabled: SITES.map(() => true),
+    construction: [],
+    freight: [],
+    contracts: [],
+    stability: 0,
+    outcome: 'playing',
+    reason: '',
+    journal: [
+      {
+        cycle: 1,
+        text: 'Экспедиция прибыла. Разверните энергетику, добычу и производство. Приёмка кольца — вручную, не раньше смены 18.',
+      },
+    ],
   };
 }
-export const relayCount = (s: GameState) => s.sites.filter((b) => b === 'relay').length;
+export const status = (s: GameState) => s.outcome;
+export const relayCount = (s: GameState) => s.sites.filter((b, i) => b === 'relay' && s.enabled[i]).length;
 export const powerBalance = (s: GameState) =>
-  4 + s.sites.reduce((n, b) => n + (b ? BUILDINGS[b].power : 0), 0);
-export function production(s: GameState): Stock {
-  return {
-    credits: 12,
-    alloy: 2 + s.sites.filter((b) => b === 'mine').length * 9,
-    supplies: 2 + s.sites.filter((b) => b === 'farm').length * 7 - 4 - relayCount(s),
-  };
-}
-export function status(s: GameState): 'playing' | 'won' | 'lost' {
-  if (s.integrity <= 0) return 'lost';
-  if (relayCount(s) === 3 && s.stock.supplies >= 8 && s.integrity >= 50) return 'won';
-  return s.cycle > MAX_CYCLES ? 'lost' : 'playing';
-}
-/** Forecast is exact and visible. No unannounced random penalty after a click. */
-export function nextEvent(s: GameState) {
-  let n = (s.seed ^ Math.imul(s.cycle, 0x45d9f3b)) >>> 0;
-  n = Math.imul(n ^ (n >>> 16), 0x45d9f3b) >>> 0;
-  return EVENTS[n % EVENTS.length];
-}
+  8 + s.sites.reduce((sum, b, i) => sum + (b && s.enabled[i] ? BUILDINGS[b].power * s.levels[i] : 0), 0);
 const afford = (s: GameState, cost: Partial<Stock>) =>
   (Object.keys(cost) as Resource[]).every((k) => s.stock[k] >= (cost[k] ?? 0));
+function spend(s: GameState, cost: Partial<Stock>, factor = 1) {
+  for (const k of Object.keys(cost) as Resource[]) s.stock[k] -= (cost[k] ?? 0) * factor;
+}
+export function nextEvent(s: GameState) {
+  const events = [
+    { title: 'Спокойный сектор', description: 'Изменений нет.', credits: 0, supplies: 0, integrity: 0 },
+    { title: 'Пылевой фронт', description: '−7 целостности.', credits: 0, supplies: 0, integrity: -7 },
+    { title: 'Торговый караван', description: '+16 кредитов.', credits: 16, supplies: 0, integrity: 0 },
+    { title: 'Гуманитарный рейс', description: '+8 снабжения.', credits: 0, supplies: 8, integrity: 0 },
+    { title: 'Техническое окно', description: '+5 целостности.', credits: 0, supplies: 0, integrity: 5 },
+    { title: 'Рост потребления', description: '−5 снабжения.', credits: 0, supplies: -5, integrity: 0 },
+  ];
+  let n = (s.seed ^ Math.imul(s.cycle, 0x45d9f3b)) >>> 0;
+  n = Math.imul(n ^ (n >>> 16), 0x45d9f3b) >>> 0;
+  return events[n % events.length];
+}
+/** Ordered processing: mine → refinery → factory → farm → lab → commerce → relay.
+ * Short input or blackout idles a whole facility, never creates free outputs. */
+function settle(s: GameState) {
+  const stock = { ...s.stock };
+  stock.credits += 35;
+  stock.supplies -= 6;
+  const idle: number[] = [];
+  const powered = powerBalance(s) >= 0;
+  for (const kind of ['solar', 'mine', 'refinery', 'factory', 'farm', 'lab', 'port', 'relay'] as Building[]) {
+    s.sites.forEach((b, i) => {
+      if (b !== kind || !s.enabled[i]) return;
+      const f = BUILDINGS[b];
+      const level = s.levels[i];
+      stock.credits -= f.upkeep * level;
+      const input = Object.fromEntries(
+        Object.entries(f.input).map(([k, v]) => [k, v * level]),
+      ) as Partial<Stock>;
+      if (
+        (!powered && f.power < 0) ||
+        !(Object.keys(input) as Resource[]).every((k) => stock[k] >= (input[k] ?? 0))
+      ) {
+        idle.push(i);
+        return;
+      }
+      for (const k of Object.keys(input) as Resource[]) stock[k] -= input[k] ?? 0;
+      for (const k of Object.keys(f.output) as Resource[]) stock[k] += (f.output[k] ?? 0) * level;
+    });
+  }
+  return { stock, idle };
+}
+export function production(s: GameState): Stock {
+  const p = settle(s).stock;
+  return Object.fromEntries((Object.keys(p) as Resource[]).map((k) => [k, p[k] - s.stock[k]])) as Stock;
+}
+export const idleSites = (s: GameState) => settle(s).idle;
+export function objectives(s: GameState) {
+  const g = SCENARIOS[s.scenario];
+  return [
+    {
+      id: 'time',
+      label: 'Развитие колонии: не раньше смены 18',
+      value: Math.min(s.cycle, 18),
+      target: 18,
+      met: s.cycle >= 18,
+    },
+    {
+      id: 'relays',
+      label: 'Действующие ретрансляторы',
+      value: relayCount(s),
+      target: 3,
+      met: relayCount(s) >= 3 && powerBalance(s) >= 0,
+    },
+    {
+      id: 'contracts',
+      label: 'Выполненные контракты',
+      value: s.contracts.length,
+      target: 2,
+      met: s.contracts.length >= 2,
+    },
+    { id: 'data', label: 'Исследования', value: s.stock.data, target: g.data, met: s.stock.data >= g.data },
+    {
+      id: 'parts',
+      label: 'Резерв компонентов',
+      value: s.stock.parts,
+      target: g.parts,
+      met: s.stock.parts >= g.parts,
+    },
+    {
+      id: 'supplies',
+      label: 'Резерв снабжения',
+      value: s.stock.supplies,
+      target: g.supplies,
+      met: s.stock.supplies >= g.supplies,
+    },
+    { id: 'integrity', label: 'Целостность колонии', value: s.integrity, target: 60, met: s.integrity >= 60 },
+    {
+      id: 'stability',
+      label: 'Устойчивые смены подряд',
+      value: s.stability,
+      target: 3,
+      met: s.stability >= 3 && sustainable(s),
+    },
+  ];
+}
+export function sustainable(s: GameState) {
+  const d = production(s);
+  return (
+    powerBalance(s) >= 0 &&
+    d.credits >= 0 &&
+    d.supplies >= 0 &&
+    idleSites(s).length === 0 &&
+    s.integrity >= 60
+  );
+}
+export function commissionError(s: GameState) {
+  if (s.cycle > MAX_CYCLES) return 'Срок экспедиции истёк.';
+  const unmet = objectives(s).filter((g) => !g.met);
+  if (s.construction.length) return 'Дождитесь завершения строительства.';
+  return unmet.length ? `Не выполнено: ${unmet.map((g) => g.label).join('; ')}.` : null;
+}
+export function marketPrice(
+  s: GameState,
+  cargo: 'ore' | 'alloy' | 'parts' | 'supplies',
+  direction: 'buy' | 'sell',
+) {
+  const base = { ore: 2, alloy: 4, parts: 7, supplies: 3 }[cargo];
+  const wave = ((s.seed + Math.floor((s.cycle - 1) / 3)) % 3) - 1;
+  return Math.max(1, base + wave + (direction === 'buy' ? 1 : -1));
+}
 export function actionError(s: GameState, a: Action): string | null {
   if (status(s) !== 'playing') return 'Миссия завершена. Начните новую экспедицию.';
   if (a.type === 'advance') return null;
-  if (s.actions < 1) return 'Лимит команд исчерпан. Завершите цикл.';
+  if (a.type === 'commission') return commissionError(s);
+  if (s.actions < 1) return 'Лимит распоряжений исчерпан. Завершите смену.';
   if (a.type === 'build') {
     if (!Number.isInteger(a.site) || !SITES[a.site] || !Object.hasOwn(BUILDINGS, a.building))
       return 'Неизвестный сектор или объект.';
-    if (s.sites[a.site]) return 'В секторе уже есть объект.';
+    if (s.sites[a.site] || s.construction.some((q) => q.site === a.site)) return 'Сектор занят.';
     if ((SITES[a.site].role === 'relay') !== (a.building === 'relay'))
       return 'Этот объект не подходит для сектора.';
     if (!afford(s, BUILDINGS[a.building].cost)) return 'Недостаточно ресурсов для постройки.';
-    if (powerBalance(s) + BUILDINGS[a.building].power < 0)
-      return 'Не хватает энергии. Постройте солнечный массив.';
-  } else if (a.type === 'convoy') {
-    if (a.cargo !== 'alloy' && a.cargo !== 'supplies') return 'Неизвестный груз.';
-    if (s.stock.credits < 20) return 'Для конвоя нужно 20 кредитов.';
+  } else if (a.type === 'upgrade' || a.type === 'toggle' || a.type === 'demolish') {
+    if (!Number.isInteger(a.site) || !s.sites[a.site]) return 'В секторе нет объекта.';
+    if (a.type === 'upgrade') {
+      if (s.levels[a.site] >= 3) return 'Максимальный уровень.';
+      const f = BUILDINGS[s.sites[a.site]!];
+      if (!afford(s, Object.fromEntries(Object.entries(f.cost).map(([k, v]) => [k, v * s.levels[a.site]]))))
+        return 'Недостаточно ресурсов для улучшения.';
+    }
+  } else if (a.type === 'contract') {
+    if (!Number.isInteger(a.contract) || !CONTRACTS[a.contract]) return 'Неизвестный контракт.';
+    if (s.contracts.includes(a.contract)) return 'Контракт уже выполнен.';
+    const c = CONTRACTS[a.contract];
+    if (s.stock[c.cargo] < c.quantity) return 'Не хватает груза для контракта.';
+  } else if (a.type === 'trade' || a.type === 'convoy') {
+    const cargo = a.cargo;
+    if (!['ore', 'alloy', 'parts', 'supplies'].includes(cargo)) return 'Неизвестный груз.';
+    if (a.type === 'trade' && a.direction !== 'buy' && a.direction !== 'sell') return 'Неизвестная сделка.';
+    const direction = a.type === 'convoy' ? 'buy' : a.direction;
+    if (s.freight.length >= 4) return 'Все четыре грузовых слота заняты.';
+    if (direction === 'buy' && s.stock.credits < marketPrice(s, cargo, direction) * 10)
+      return 'Недостаточно кредитов.';
+    if (direction === 'sell' && s.stock[cargo] < 10) return 'Для продажи нужно 10 единиц груза.';
   } else if (a.type === 'repair') {
-    if (s.integrity === 100) return 'Обшивка не нуждается в ремонте.';
-    if (!afford(s, { credits: 15, alloy: 5 })) return 'Для ремонта нужно 15 кредитов и 5 сплавов.';
+    if (s.integrity >= 100) return 'Обшивка не нуждается в ремонте.';
+    if (!afford(s, { credits: 20, alloy: 6 })) return 'Для ремонта нужно 20 кредитов и 6 сплавов.';
   } else return 'Неизвестная команда.';
   return null;
 }
 export function play(s: GameState, a: Action): { state: GameState; error: string | null } {
   const error = actionError(s, a);
   if (error) return { state: s, error };
-  const n: GameState = { ...s, stock: { ...s.stock }, sites: [...s.sites], journal: [...s.journal] };
+  const n = structuredClone(s);
   const log = (text: string) => {
     n.journal = [{ cycle: s.cycle, text }, ...n.journal].slice(0, 48);
   };
-  const spend = (cost: Partial<Stock>) => {
-    for (const key of Object.keys(cost) as Resource[]) n.stock[key] -= cost[key] ?? 0;
-  };
-  if (a.type === 'build') {
-    spend(BUILDINGS[a.building].cost);
-    n.sites[a.site] = a.building;
-    n.actions--;
-    log(`${SITES[a.site].name}: объект «${BUILDINGS[a.building].name}» введён в строй.`);
-  } else if (a.type === 'convoy') {
-    n.stock.credits -= 20;
-    n.stock[a.cargo] += a.cargo === 'alloy' ? 18 : 20;
-    n.actions--;
-    log(a.cargo === 'alloy' ? 'Конвой доставил 18 сплавов.' : 'Конвой доставил 20 снабжения.');
-  } else if (a.type === 'repair') {
-    spend({ credits: 15, alloy: 5 });
-    n.integrity = Math.min(100, n.integrity + 20);
-    n.actions--;
-    log('Ремонтные дроны восстановили 20 целостности.');
-  } else {
-    const delta = production(s);
-    for (const key of Object.keys(delta) as Resource[]) n.stock[key] += delta[key];
-    const event = nextEvent(s);
-    for (const key of Object.keys(event.stock) as Resource[])
-      n.stock[key] += (event.stock as Partial<Stock>)[key] ?? 0;
-    const shortage = Math.max(0, -n.stock.supplies);
-    n.stock.supplies = Math.max(0, n.stock.supplies);
-    n.integrity = Math.max(0, Math.min(100, n.integrity + event.integrity - shortage * 4));
-    n.cycle++;
-    n.actions = 2;
-    log(
-      `${event.title}. ${event.description}${shortage ? ` Дефицит снабжения: −${shortage * 4} целостности.` : ''}`,
-    );
+  if (a.type === 'commission') {
+    n.outcome = 'won';
+    n.reason = 'Приёмка пройдена: кольцо работает, экономика устойчива, контракты выполнены.';
+    log(n.reason);
+    return { state: n, error: null };
   }
+  if (a.type === 'build') {
+    const b = BUILDINGS[a.building];
+    spend(n, b.cost);
+    n.construction.push({ site: a.site, building: a.building, eta: b.turns });
+    log(`${SITES[a.site].name}: заложен ${b.name}, срок ${b.turns} смен.`);
+  } else if (a.type === 'upgrade') {
+    const b = n.sites[a.site]!;
+    spend(n, BUILDINGS[b].cost, n.levels[a.site]);
+    n.levels[a.site]++;
+    log(`${SITES[a.site].name}: уровень ${n.levels[a.site]}.`);
+  } else if (a.type === 'toggle') {
+    n.enabled[a.site] = !n.enabled[a.site];
+    log(`${SITES[a.site].name}: ${n.enabled[a.site] ? 'запуск' : 'консервация'}.`);
+  } else if (a.type === 'demolish') {
+    const b = n.sites[a.site]!;
+    n.stock.alloy += Math.floor((BUILDINGS[b].cost.alloy ?? 0) / 2);
+    n.sites[a.site] = null;
+    n.levels[a.site] = 1;
+    n.enabled[a.site] = true;
+    log(`${SITES[a.site].name}: демонтаж. Возвращена половина базовых сплавов.`);
+  } else if (a.type === 'contract') {
+    const c = CONTRACTS[a.contract];
+    n.stock[c.cargo] -= c.quantity;
+    n.stock.credits += c.reward;
+    n.contracts.push(a.contract);
+    log(`Контракт «${c.name}» выполнен: +${c.reward} кредитов.`);
+  } else if (a.type === 'trade' || a.type === 'convoy') {
+    const direction = a.type === 'convoy' ? 'buy' : a.direction;
+    const price = marketPrice(s, a.cargo, direction) * 10;
+    if (direction === 'buy') n.stock.credits -= price;
+    else n.stock[a.cargo] -= 10;
+    n.freight.push({
+      cargo: direction === 'buy' ? a.cargo : 'credits',
+      quantity: direction === 'buy' ? 10 : price,
+      eta: powerBalance(n) >= 0 && n.sites.some((b, i) => b === 'port' && n.enabled[i]) ? 1 : 2,
+    });
+    log(
+      `${direction === 'buy' ? 'Закупка' : 'Продажа'}: 10 ед. ${RESOURCE_NAMES[a.cargo]}, ${price} кредитов. Рейс отправлен.`,
+    );
+  } else if (a.type === 'repair') {
+    spend(n, { credits: 20, alloy: 6 });
+    n.integrity = Math.min(100, n.integrity + 25);
+    log('Ремонт: +25 целостности.');
+  } else {
+    const d = settle(s);
+    n.stock = d.stock;
+    const e = nextEvent(s);
+    n.stock.credits += e.credits;
+    n.stock.supplies += e.supplies;
+    // Production uses facilities active at the START of this shift. Deliveries
+    // arrive before shortage penalties; new facilities start next shift.
+    n.freight = n.freight.flatMap((f) => {
+      if (f.eta <= 1) {
+        n.stock[f.cargo] += f.quantity;
+        return [];
+      }
+      return [{ ...f, eta: f.eta - 1 }];
+    });
+    n.construction = n.construction.flatMap((q) => {
+      if (q.eta <= 1) {
+        n.sites[q.site] = q.building;
+        return [];
+      }
+      return [{ ...q, eta: q.eta - 1 }];
+    });
+    const deficit = Math.max(0, -n.stock.supplies) * 3 + Math.max(0, -n.stock.credits);
+    n.stock.supplies = Math.max(0, n.stock.supplies);
+    n.stock.credits = Math.max(0, n.stock.credits);
+    n.integrity = Math.max(0, Math.min(100, n.integrity + e.integrity - deficit));
+    // Only an actually sustainable completed shift counts, not newly built output.
+    n.stability = sustainable(s) && n.integrity >= 60 && !deficit ? s.stability + 1 : 0;
+    n.cycle++;
+    n.actions = 4;
+    log(
+      `${e.title}: ${e.description}${d.idle.length ? ` Простой объектов: ${d.idle.length}.` : ''}${deficit ? ` Дефицит: −${deficit} целостности.` : ''}`,
+    );
+    if (!n.endless && n.integrity <= 0) {
+      n.outcome = 'lost';
+      n.reason = 'Колония потеряна: целостность достигла нуля.';
+    } else if (!n.endless && n.cycle > MAX_CYCLES) {
+      n.outcome = 'lost';
+      n.reason = 'Срок истёк: приёмка не проведена до конца смены 36.';
+    }
+    return { state: n, error: null };
+  }
+  n.actions--;
   return { state: n, error: null };
 }
-/** Versioned, bounded local-only save. Reject corrupt or incompatible data. */
+/** Strict bounded save validation. Never import v1 or trust training for account rewards. */
 export function restoreGame(raw: string): GameState | null {
   try {
-    if (raw.length > 30000) return null;
+    if (raw.length > 50000) return null;
     const s = JSON.parse(raw) as GameState;
     const int = (v: unknown, max: number) =>
       typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= max;
     if (
       !s ||
-      s.schema !== 1 ||
+      s.schema !== 2 ||
+      (s.endless !== undefined && s.endless !== true) ||
       !int(s.seed, 0xffffffff) ||
-      !int(s.cycle, 13) ||
+      typeof s.scenario !== 'string' ||
+      !Object.hasOwn(SCENARIOS, s.scenario) ||
+      !int(s.cycle, s.endless ? 1000000000 : 37) ||
       s.cycle < 1 ||
-      !int(s.actions, 2) ||
-      !int(s.integrity, 100)
+      !int(s.actions, 4) ||
+      !int(s.integrity, 100) ||
+      !int(s.stability, s.endless ? 1000000000 : 36)
     )
       return null;
-    if (!s.stock || !(['credits', 'alloy', 'supplies'] as Resource[]).every((k) => int(s.stock[k], 10000)))
+    if (!s.stock || !(Object.keys(RESOURCE_NAMES) as Resource[]).every((k) => int(s.stock[k], 100000)))
       return null;
     if (
       !Array.isArray(s.sites) ||
-      s.sites.length !== SITES.length ||
+      s.sites.length !== 12 ||
       !s.sites.every(
         (b, i) =>
-          b === null ||
-          (typeof b === 'string' &&
-            Object.hasOwn(BUILDINGS, b) &&
-            (b === 'relay') === (SITES[i].role === 'relay')),
+          b === null || (typeof b === 'string' && Object.hasOwn(BUILDINGS, b) && (b === 'relay') === i >= 9),
       )
     )
       return null;
+    if (
+      !Array.isArray(s.levels) ||
+      s.levels.length !== 12 ||
+      !s.levels.every((x) => int(x, 3) && x >= 1) ||
+      !Array.isArray(s.enabled) ||
+      s.enabled.length !== 12 ||
+      !s.enabled.every((x) => typeof x === 'boolean')
+    )
+      return null;
+    if (
+      !Array.isArray(s.construction) ||
+      s.construction.length > 12 ||
+      !s.construction.every(
+        (q) =>
+          q &&
+          int(q.site, 11) &&
+          s.sites[q.site] === null &&
+          typeof q.building === 'string' &&
+          Object.hasOwn(BUILDINGS, q.building) &&
+          (q.building === 'relay') === q.site >= 9 &&
+          int(q.eta, 3) &&
+          q.eta >= 1,
+      ) ||
+      new Set(s.construction.map((q) => q.site)).size !== s.construction.length
+    )
+      return null;
+    if (
+      !Array.isArray(s.freight) ||
+      s.freight.length > 4 ||
+      !s.freight.every(
+        (f) =>
+          f &&
+          ['credits', 'ore', 'alloy', 'parts', 'supplies'].includes(f.cargo) &&
+          int(f.quantity, 1000) &&
+          f.quantity > 0 &&
+          int(f.eta, 2) &&
+          f.eta >= 1,
+      )
+    )
+      return null;
+    if (
+      !Array.isArray(s.contracts) ||
+      !s.contracts.every((i) => int(i, 2)) ||
+      new Set(s.contracts).size !== s.contracts.length
+    )
+      return null;
+    if (
+      !['playing', 'won', 'lost'].includes(s.outcome) ||
+      typeof s.reason !== 'string' ||
+      s.reason.length > 500
+    )
+      return null;
+    if (s.outcome === 'won' && (s.integrity <= 0 || commissionError(s))) return null;
+    if (!s.endless && s.outcome === 'playing' && (s.integrity <= 0 || s.cycle > 36)) return null;
+    if (s.outcome === 'lost' && s.integrity > 0 && s.cycle <= 36) return null;
     if (
       !Array.isArray(s.journal) ||
       s.journal.length > 48 ||
       !s.journal.every(
-        (e) => e && int(e.cycle, 12) && e.cycle >= 1 && typeof e.text === 'string' && e.text.length <= 600,
+        (e) =>
+          e &&
+          int(e.cycle, s.endless ? s.cycle : Math.min(36, s.cycle)) &&
+          e.cycle >= 1 &&
+          typeof e.text === 'string' &&
+          e.text.length <= 1000,
       )
     )
       return null;
-    if (powerBalance(s) < 0) return null;
     return s;
   } catch {
     return null;
