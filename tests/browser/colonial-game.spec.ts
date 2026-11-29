@@ -692,7 +692,7 @@ test('Catalogue name and frontier filters navigate all 26110 systems without a g
 });
 
 for (const width of [390, 1440])
-  test(`Spherical influence shows 15 distinct players, names and borders at ${width}px`, async ({
+  test(`Organic territory shows 15 distinct players, names and borders at ${width}px`, async ({
     page,
     baseURL,
   }) => {
@@ -732,13 +732,13 @@ for (const width of [390, 1440])
     expect(
       await page.getByRole('combobox', { name: 'Зеркало мира' }).locator('option:checked').textContent(),
     ).toContain('15/15 пилотов');
+    await page.clock.runFor(3200);
     if (width === 1440) {
-      await page.clock.runFor(1000);
       await page.screenshot({ path: '.cache/galaxy-territories-3d.png', fullPage: true });
       await page.getByRole('button', { name: '2D-схема', exact: true }).click();
     }
     const svg = page.getByRole('img', { name: 'Резервная схема галактики' });
-    await expect(svg.locator('g[data-owner-color][data-influence-shape="circles"]')).toHaveCount(15);
+    await expect(svg.locator('g[data-owner-color][data-influence-shape="organic"]')).toHaveCount(15);
     const colors = await svg
       .locator('g[data-owner-color]>path:first-child')
       .evaluateAll((paths) => paths.map((p) => p.getAttribute('fill')));
@@ -747,9 +747,7 @@ for (const width of [390, 1440])
       await svg
         .locator('g[data-owner-color]>path:first-child')
         .evaluateAll((paths) =>
-          paths.every(
-            (p) => /a42,42/.test(p.getAttribute('d') ?? '') && !/[lLhHvV]/.test(p.getAttribute('d') ?? ''),
-          ),
+          paths.every((p) => /Q/.test(p.getAttribute('d') ?? '') && !/[aA]/.test(p.getAttribute('d') ?? '')),
         ),
     ).toBe(true);
     expect(
@@ -793,12 +791,10 @@ test('Sphere around a colony remains usable while orbiting and zooming into its 
   await page.getByRole('button', { name: '2D-схема', exact: true }).click();
   const zone = page
     .getByRole('img', { name: 'Резервная схема галактики' })
-    .locator('g[data-influence-shape="circles"]>path:first-child');
+    .locator('g[data-influence-shape="organic"]>path:first-child');
   await expect(zone).toHaveCount(1);
-  await expect(zone).toHaveAttribute(
-    'd',
-    `M${(GALAXY[0].x + 42).toFixed(4)},${GALAXY[0].y.toFixed(4)}a42,42 0 1 0 -84,0a42,42 0 1 0 84,0Z`,
-  );
+  await page.clock.runFor(3200);
+  await expect(zone).toHaveAttribute('d', /M.+Q.+Z/);
   expect(f.worlds.get(1)!.account).toEqual(before);
   expect(errors).toEqual([]);
 });
@@ -838,5 +834,97 @@ for (const noWebgl of [true, false]) {
       path: `.cache/galaxy-special-icons-${noWebgl ? '2d' : '3d'}.png`,
       fullPage: true,
     });
+  });
+}
+
+test('New colony inflates the shared territory gradually and polling does not restart growth', async ({
+  page,
+  baseURL,
+}) => {
+  const f = await fixture(page, baseURL!, { noWebgl: true });
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1000));
+  await page.getByRole('button', { name: 'Основать форпост', exact: true }).click();
+  const territory = page
+    .getByRole('img', { name: 'Резервная схема галактики' })
+    .locator('g[data-influence-shape="organic"]>path:first-child');
+  await expect(territory).toHaveCount(1);
+  await expect(territory).toHaveAttribute('d', '');
+  await page.clock.runFor(1400);
+  const middle = await territory.getAttribute('d');
+  expect(middle).toMatch(/Q/);
+  await page.getByRole('button', { name: 'Обновить галактику' }).click();
+  expect(await territory.getAttribute('d')).toBe(middle);
+  await page.clock.runFor(1600);
+  const full = await territory.getAttribute('d');
+  expect(full).not.toBe(middle);
+  await page.clock.runFor(4000);
+  expect(await territory.getAttribute('d')).toBe(full);
+  const w = f.worlds.get(1)!;
+  const next = GALAXY_NEIGHBORS[0].find((id) => !GALAXY[id].gateway)!;
+  w.rows[next].owner = f.user;
+  w.rows[next].garrison = 1;
+  await page.getByRole('button', { name: 'Обновить галактику' }).click();
+  expect(await territory.getAttribute('d'), 'established territory stays intact at the start').toBe(full);
+  await page.clock.runFor(1400);
+  const growing = await territory.getAttribute('d');
+  expect(growing).not.toBe(full);
+  await page.clock.runFor(1600);
+  expect(await territory.getAttribute('d')).not.toBe(growing);
+  await page.getByRole('button', { name: 'К моим владениям', exact: true }).click();
+  expect(f.writes).toBe(1);
+});
+
+for (const width of [390, 1440]) {
+  test(`Computer administration researches, builds a data center and develops owned infrastructure at ${width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    const p = freshEmpire();
+    p.colony.sites[1] = 'solar';
+    p.colony.levels[1] = 2;
+    p.colony.sites[2] = 'farm';
+    p.colony.stock = { credits: 5000, ore: 1000, alloy: 1000, parts: 1000, supplies: 1000, data: 100 };
+    const f = await fixture(page, baseURL!, { profile: p, noWebgl: width === 390 });
+    const w = f.worlds.get(1)!;
+    w.rows[0].owner = f.user;
+    w.rows[0].garrison = 1;
+    await page.getByRole('button', { name: 'Обновить галактику' }).click();
+    await page.getByRole('button', { name: 'Колония', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Строить: Дата-центр', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Технологии', exact: true }).click();
+    const research = page
+      .locator('article')
+      .filter({ has: page.getByRole('heading', { name: 'Компьютерное администрирование', exact: true }) });
+    await expect(research).toContainText('240');
+    await expect(research).toContainText('60');
+    await research.getByRole('button', { name: 'Исследовать', exact: true }).click();
+    await expect.poll(() => w.account!.profile.tech.administration).toBe(1);
+    const panel = page.getByRole('region', { name: 'Компьютерный администратор' });
+    await expect(panel).toContainText('Постройте дата-центр');
+    await page.getByRole('button', { name: 'Колония', exact: true }).click();
+    await page.getByRole('button', { name: 'Строить: Дата-центр', exact: true }).click();
+    await expect.poll(() => w.account!.profile.colony.construction[0]?.building).toBe('dataCenter');
+    await page.clock.fastForward(3 * 600000 + 1000);
+    await page.getByRole('button', { name: 'Обновить галактику' }).click();
+    await expect.poll(() => w.account!.profile.colony.sites[0]).toBe('dataCenter');
+    await page.getByRole('button', { name: 'Технологии', exact: true }).click();
+    await expect(panel).toContainText('0 / 6');
+    await expect(panel).toContainText('10 энергии');
+    await page.clock.fastForward(6 * 600000 + 1000);
+    await page.getByRole('button', { name: 'Обновить галактику' }).click();
+    await expect.poll(() => w.rows[0].development).toBe(2);
+    await expect(panel).toContainText('2 → 3/3');
+    await panel.getByRole('button', { name: 'Отключить дата-центр', exact: true }).click();
+    await expect.poll(() => w.account!.profile.colony.enabled[0]).toBe(false);
+    await page.clock.fastForward(6 * 600000 + 1000);
+    await page.getByRole('button', { name: 'Обновить галактику' }).click();
+    expect(w.rows[0].development).toBe(2);
+    await expect(panel).toContainText('Дата-центр отключён');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    expect(f.writes).toBe(3);
+    expect(
+      f.commands.every((c) => !('document' in c || 'administrationProgress' in c || 'development' in c)),
+    ).toBe(true);
   });
 }

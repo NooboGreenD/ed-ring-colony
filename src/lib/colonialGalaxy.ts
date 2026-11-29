@@ -50,6 +50,7 @@ export const SHIFT_MS = 10 * 60 * 1000;
 export const EXPEDITION_MS = 60000;
 export const SHIELD_MS = 10 * 60000;
 export const MAX_TERRITORIES = 8;
+export const ADMINISTRATION_SHIFTS = 6;
 export const TECH = {
   economy: { name: 'Экономика', description: '+5 кредитов за смену и ранг.', max: 10 },
   fleet: { name: 'Экспедиционный флот', description: '+1 к доступной силе атаки.', max: 5 },
@@ -73,6 +74,12 @@ export const TECH = {
   },
   weapons: { name: 'Корабельное вооружение', description: '+8% ударной мощи за уровень.', max: 10 },
   armor: { name: 'Композитная броня', description: '+8% защиты и стойкости за уровень.', max: 10 },
+  administration: {
+    name: 'Компьютерное администрирование',
+    description:
+      'Создаёт администратора. Нужен дата-центр: раз в 6 рабочих смен улучшает инфраструктуру своего форпоста до III за обычную стоимость. Начинает с наименее развитых.',
+    max: 1,
+  },
 } as const;
 export type Technology = keyof typeof TECH;
 export const BADGES = {
@@ -105,6 +112,7 @@ export type Empire = {
   reliefAt: number;
   captures: number;
   fleet?: Fleet;
+  administrationProgress?: number;
   expansionProgress?: number;
   expansionUnlocked?: boolean;
   expansionPaused?: boolean;
@@ -183,7 +191,17 @@ export function freshEmpire(xp = 0, visible = false): Empire {
     bestScore: 0,
     visible,
     colony,
-    tech: { economy: 0, fleet: 0, logistics: 0, expansion: 0, dyson: 0, shipyard: 0, weapons: 0, armor: 0 },
+    tech: {
+      administration: 0,
+      economy: 0,
+      fleet: 0,
+      logistics: 0,
+      expansion: 0,
+      dyson: 0,
+      shipyard: 0,
+      weapons: 0,
+      armor: 0,
+    },
     badges: [],
     legacyBadges: [],
     lastAdvanceAt: 0,
@@ -218,7 +236,7 @@ export function restoreEmpire(raw: unknown): Empire | null {
       return null;
     if (p.tech) {
       const tech = { ...p.tech };
-      for (const k of ['expansion', 'dyson', 'shipyard', 'weapons', 'armor'])
+      for (const k of ['expansion', 'dyson', 'shipyard', 'weapons', 'armor', 'administration'])
         if (!Object.hasOwn(tech, k)) tech[k] = 0;
       p = { ...p, tech };
     }
@@ -226,6 +244,13 @@ export function restoreEmpire(raw: unknown): Empire | null {
     if (
       p.expansionProgress !== undefined &&
       (!Number.isInteger(p.expansionProgress) || p.expansionProgress < 0 || p.expansionProgress > 6)
+    )
+      return null;
+    if (
+      p.administrationProgress !== undefined &&
+      (!Number.isInteger(p.administrationProgress) ||
+        p.administrationProgress < 0 ||
+        p.administrationProgress > ADMINISTRATION_SHIFTS)
     )
       return null;
     if (p.expansionPaused !== undefined && typeof p.expansionPaused !== 'boolean') return null;
@@ -343,6 +368,37 @@ export function empireProduction(p: Empire, owned: Pick<SectorState, 'id' | 'dev
   }
   return { ...home, income, net, bonus };
 }
+export function technologyCost(tech: Technology, rank: number) {
+  const factor = (tech === 'administration' ? 3 : 1) * (rank + 1);
+  return { data: 20 * factor, credits: 80 * factor };
+}
+export function administratorStatus(p: Empire, owned: Pick<SectorState, 'id' | 'development'>[]) {
+  const site = p.colony.sites.indexOf('dataCenter');
+  const target = [...owned]
+    .filter((s) => (s.development ?? 1) < 3)
+    .sort((a, b) => (a.development ?? 1) - (b.development ?? 1) || a.id - b.id)[0];
+  const report = productionReport(p.colony);
+  let reason = '';
+  if (!p.tech.administration) reason = 'Требуется компьютерное администрирование';
+  else if (site < 0) reason = 'Постройте дата-центр';
+  else if (!p.colony.enabled[site]) reason = 'Дата-центр отключён';
+  else if (report.idle.includes(site)) reason = 'Простой: не хватает энергии или снабжения';
+  else if (p.colony.integrity < 40) reason = 'Нужна целостность домашней колонии от 40%';
+  else if (!target) reason = 'Все собственные форпосты развиты до III или владений нет';
+  const cost = target
+    ? sectorCost({ op: 'sector', mode: 'develop', sector: target.id, strength: 1 }, target)
+    : {};
+  const affordable = (Object.keys(cost) as Resource[]).every((k) => p.colony.stock[k] >= (cost[k] ?? 0));
+  return {
+    running: !reason,
+    reason,
+    site,
+    target,
+    cost,
+    affordable,
+    progress: p.administrationProgress ?? 0,
+  };
+}
 export function applyEmpire(
   p: Empire,
   c: EmpireCommand,
@@ -363,6 +419,8 @@ export function applyEmpire(
     }
   };
   if (c.op === 'action') {
+    if (c.action.type === 'build' && c.action.building === 'dataCenter' && !n.tech.administration)
+      throw Error('Сначала исследуйте компьютерное администрирование.');
     if (['commission', 'convoy', 'contract'].includes(c.action.type))
       throw Error('Миссионные команды закрыты. Используйте рынок и общую карту.');
     if (c.action.type === 'advance' && !context.training && now - p.lastAdvanceAt < SHIFT_MS)
@@ -478,11 +536,11 @@ export function applyEmpire(
       throw Error('Нужны все пять производственных зданий уровня 5.');
     const rank = n.tech[c.tech];
     if (rank >= TECH[c.tech].max) throw Error('Максимальный уровень технологии.');
-    const cost = rank + 1;
-    if (n.colony.stock.data < 20 * cost || n.colony.stock.credits < 80 * cost)
-      throw Error(`Нужно ${20 * cost} исследований и ${80 * cost} кредитов.`);
-    n.colony.stock.data -= 20 * cost;
-    n.colony.stock.credits -= 80 * cost;
+    const cost = technologyCost(c.tech, rank);
+    if (n.colony.stock.data < cost.data || n.colony.stock.credits < cost.credits)
+      throw Error(`Нужно ${cost.data} исследований и ${cost.credits} кредитов.`);
+    n.colony.stock.data -= cost.data;
+    n.colony.stock.credits -= cost.credits;
     n.tech[c.tech]++;
     n.xp += 40;
     award('scientist', true);
@@ -571,11 +629,40 @@ export function advanceDueEmpire(
   let rows = context.sectors.map((s) => ({ ...s }));
   const changes = new Map<number, SectorState>();
   while (next <= now && shifts < limit) {
+    const administrator = administratorStatus(
+      p,
+      rows.filter((s) => s.owner === context.user),
+    );
     p = applyEmpire(
       p,
       { op: 'action', action: { type: 'advance' } },
       { ...context, sectors: rows, now: next, training: true },
     ).profile;
+    if (administrator.running) {
+      p.administrationProgress = Math.min(ADMINISTRATION_SHIFTS, (p.administrationProgress ?? 0) + 1);
+      if (p.administrationProgress === ADMINISTRATION_SHIFTS && administrator.target) {
+        const cost = administrator.cost;
+        if ((Object.keys(cost) as Resource[]).every((k) => p.colony.stock[k] >= (cost[k] ?? 0))) {
+          for (const k of Object.keys(cost) as Resource[]) p.colony.stock[k] -= cost[k] ?? 0;
+          const target = rows[administrator.target.id];
+          const changed = {
+            ...target,
+            development: (target.development ?? 1) + 1,
+            version: target.version + 1,
+          };
+          rows[target.id] = changed;
+          changes.set(target.id, changed);
+          p.administrationProgress = 0;
+          p.colony.journal = [
+            {
+              cycle: p.colony.cycle,
+              text: `Администратор: ${GALAXY[target.id].name}, инфраструктура ${changed.development}/3. Материалы списаны.`,
+            },
+            ...p.colony.journal,
+          ].slice(0, 48);
+        }
+      }
+    } else if (p.tech.administration && !administrator.target) p.administrationProgress = 0;
     if (p.tech.expansion && !p.expansionPaused) {
       p = { ...p, expansionProgress: Math.min(6, (p.expansionProgress ?? 0) + 1) };
       if ((p.expansionProgress ?? 0) >= 6) {

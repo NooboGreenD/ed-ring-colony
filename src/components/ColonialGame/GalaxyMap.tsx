@@ -12,7 +12,7 @@ import {
   type PublicSector,
 } from '@/lib/colonialGalaxy';
 import { ARM_PATHS, CORE_PATH, flatDetails, localRoutePath } from '@/lib/colonialGalaxyRender';
-import { buildInfluence } from '@/lib/colonialGalaxyInfluence';
+import { useGrowingInfluence } from './useGrowingInfluence';
 import type { MapCommand } from './GalaxyScene';
 import { FACTION_COLORS, NEUTRAL_COLOR, PLAYER_COLORS } from './galaxyPalette';
 import styles from './Galaxy.module.css';
@@ -28,7 +28,9 @@ function GalaxyMap({
   selected,
   onSelect,
   names = {},
+  worldId,
 }: {
+  worldId: number;
   sectors: PublicSector[];
   names?: Record<number, string>;
   selected: number;
@@ -87,7 +89,7 @@ function GalaxyMap({
   }, [query, index, filter, sectors, frontier]);
   const details = useMemo(() => flatDetails(selected, owned, pan, zoom), [selected, owned, pan, zoom]);
   const routes = useMemo(() => localRoutePath(selected, details, zoom), [selected, details, zoom]);
-  const influence = useMemo(() => buildInfluence(sectors), [sectors]);
+  const influence = useGrowingInfluence(sectors, worldId);
   const colored = useMemo(
     () =>
       Array.from({ length: PLAYER_COLORS.length }, (_, color) =>
@@ -163,7 +165,7 @@ function GalaxyMap({
           <span className={styles.mapTitle}>Галактический рубеж</span>
           <small>
             {GALAXY_SIZE} систем · {GALAXY_ARMS} рукавов ·{' '}
-            {fallback ? 'резервная 2D-схема' : 'объёмная карта'} · сферические зоны влияния
+            {fallback ? 'резервная 2D-схема' : 'объёмная карта'} · округлые территории
           </small>
         </div>
         <button
@@ -181,6 +183,7 @@ function GalaxyMap({
         ) : !fallback ? (
           <Scene
             sectors={sectors}
+            influence={influence}
             names={names}
             selected={selected}
             onSelect={onSelect}
@@ -239,10 +242,15 @@ function GalaxyMap({
               <g
                 key={`territory${region.color}`}
                 data-owner-color={region.color}
-                data-influence-shape="circles"
+                data-influence-shape="organic"
                 pointerEvents="none"
               >
-                <path d={region.path} fill={FACTION_COLORS[region.color]} fillOpacity=".16" />
+                <path
+                  d={region.path}
+                  fill={FACTION_COLORS[region.color]}
+                  fillOpacity=".16"
+                  fillRule="evenodd"
+                />
                 <path
                   d={region.borderPath}
                   fill="none"
@@ -507,7 +515,7 @@ function GalaxyMap({
         </button>
         <small className={styles.catalogNote}>
           На обзоре показана галактика; маршруты и соседние системы — при приближении. Названий из каталога:{' '}
-          {Object.keys(names).length}. Сферы показывают влияние, но не захватывают соседние системы.
+          {Object.keys(names).length}. Территория показывает влияние, но не захватывает соседние системы.
         </small>
         <details className={styles.catalog}>
           <summary>Навигатор систем · поиск и выбор с клавиатуры</summary>

@@ -14,15 +14,7 @@ export const RESOURCE_NAMES = {
 export type Resource = keyof typeof RESOURCE_NAMES;
 export type Stock = Record<Resource, number>;
 export type Building =
-  | 'solar'
-  | 'mine'
-  | 'refinery'
-  | 'factory'
-  | 'farm'
-  | 'lab'
-  | 'port'
-  | 'relay'
-  | 'repairDock';
+  'solar' | 'mine' | 'refinery' | 'factory' | 'farm' | 'lab' | 'port' | 'relay' | 'repairDock' | 'dataCenter';
 export const SITES = Array.from({ length: 12 }, (_, i) => ({
   name: [
     'Гелиос',
@@ -131,6 +123,18 @@ export const BUILDINGS: Record<Building, Facility> = {
     upkeep: 2,
     input: {},
     output: { credits: 12 },
+  },
+  dataCenter: {
+    name: 'Дата-центр',
+    short: 'Дата-центр',
+    description:
+      'Требует компьютерного администрирования. Один на домашнюю колонию, без уровней. Для администратора: −10 энергии, −1 снабжения и 4 кредита в смену, в том числе при ожидании. Каждые 6 рабочих смен улучшает один свой форпост за обычные материалы. Можно отключить.',
+    cost: { credits: 180, alloy: 60, parts: 20 },
+    power: -10,
+    turns: 3,
+    upkeep: 4,
+    input: { supplies: 1 },
+    output: {},
   },
   repairDock: {
     name: 'Ремонтный док',
@@ -291,6 +295,7 @@ function settle(s: GameState) {
     'port',
     'relay',
     'repairDock',
+    'dataCenter',
   ] as Building[]) {
     s.sites.forEach((b, i) => {
       if (b !== kind || !s.enabled[i]) return;
@@ -420,6 +425,13 @@ export function actionError(s: GameState, a: Action): string | null {
   if (a.type === 'build') {
     if (!Number.isInteger(a.site) || !SITES[a.site] || !Object.hasOwn(BUILDINGS, a.building))
       return 'Неизвестный сектор или объект.';
+    if (
+      a.building === 'dataCenter' &&
+      (!s.endless ||
+        s.sites.includes('dataCenter') ||
+        s.construction.some((q) => q.building === 'dataCenter'))
+    )
+      return 'Доступен один дата-центр в постоянной галактике.';
     if (s.sites[a.site] || s.construction.some((q) => q.site === a.site)) return 'Сектор занят.';
     if ((SITES[a.site].role === 'relay') !== (a.building === 'relay'))
       return 'Этот объект не подходит для сектора.';
@@ -427,6 +439,7 @@ export function actionError(s: GameState, a: Action): string | null {
   } else if (a.type === 'upgrade' || a.type === 'toggle' || a.type === 'demolish') {
     if (!Number.isInteger(a.site) || !s.sites[a.site]) return 'В секторе нет объекта.';
     if (a.type === 'upgrade') {
+      if (s.sites[a.site] === 'dataCenter') return 'Дата-центр не требует улучшения: максимум один уровень.';
       if (s.levels[a.site] >= (s.endless ? 5 : 3)) return 'Максимальный уровень.';
       const f = BUILDINGS[s.sites[a.site]!];
       if (!afford(s, Object.fromEntries(Object.entries(f.cost).map(([k, v]) => [k, v * s.levels[a.site]]))))
@@ -612,6 +625,14 @@ export function restoreGame(raw: string): GameState | null {
           q.eta >= 1,
       ) ||
       new Set(s.construction.map((q) => q.site)).size !== s.construction.length
+    )
+      return null;
+    if (
+      s.sites.filter((b) => b === 'dataCenter').length +
+        s.construction.filter((q) => q.building === 'dataCenter').length >
+        1 ||
+      s.sites.some((b, i) => b === 'dataCenter' && (!s.endless || s.levels[i] !== 1)) ||
+      (!s.endless && s.construction.some((q) => q.building === 'dataCenter'))
     )
       return null;
     if (

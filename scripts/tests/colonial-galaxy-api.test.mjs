@@ -32,6 +32,7 @@ await db.exec(readFileSync('supabase/migrations/20261206090000_colonial_galaxy_w
 await db.exec(readFileSync('supabase/migrations/20261207090000_colonial_fleet_battles.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261208090000_colonial_dense_galaxy.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261209090000_colonial_world_palette.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261210090000_colonial_administration.sql', 'utf8'));
 const state = { db, userId: alice, log: [] };
 globalThis.cgService = pgliteClient(state);
 globalThis.cgUser = alice;

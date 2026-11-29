@@ -68,7 +68,7 @@ test('every arm has just two corridors to each neighbor and all connect through 
 function row(id, color = 0, name = 'Pilot') {
   return { id, color, name, relation: 'rival', garrison: 1, development: 1, shieldUntil: 0, version: 1 };
 }
-test('influence is circular around each colony, with exposed arcs instead of Voronoi cell edges', () => {
+test('nearby colonies create one organic contour and a single finite 3D outer surface', () => {
   const a = 0,
     b = GALAXY.filter((s) => s.id !== a).reduce(
       (best, s) =>
@@ -81,43 +81,39 @@ test('influence is circular around each colony, with exposed arcs instead of Vor
   const one = buildInfluence([row(a)]),
     two = buildInfluence([row(a), row(b)]),
     rivals = buildInfluence([row(a), row(b, 1, 'Other')]);
-  const arcLength = (regions) =>
-    regions.flatMap((r) => r.circles).reduce((n, c) => n + c.exposed.reduce((n, [a, b]) => n + b - a, 0), 0);
-  assert.equal(one[0].circles.length, 1);
-  assert.equal(one[0].circles[0].radius, INFLUENCE_RADIUS);
-  assert.equal(INFLUENCE_WORLD_RADIUS, INFLUENCE_RADIUS / 14);
-  assert.ok(Math.abs(arcLength(one) - 2 * Math.PI) < 1e-8);
-  assert.ok(arcLength(two) < arcLength(rivals), 'overlap inside the same owner must not draw internal rings');
   assert.equal(two.length, 1);
   assert.equal(rivals.length, 2);
   assert.equal(two[0].count, 2);
-  assert.ok(!/[lLhHvV]/.test(two[0].borderPath), 'no polygonal or rectangular cell boundaries');
-  for (const c of two[0].circles) {
-    assert.equal(c.x, GALAXY[c.id].x);
-    assert.equal(c.y, GALAXY[c.id].y);
-    assert.equal(c.height, GALAXY[c.id].height);
-    assert.ok(c.density >= 1);
-    for (const [start, end] of c.exposed) {
-      const angle = (start + end) / 2,
-        x = c.x + c.radius * Math.cos(angle),
-        y = c.y + c.radius * Math.sin(angle);
-      assert.ok(Math.abs(Math.hypot(x - c.x, y - c.y) - INFLUENCE_RADIUS) < 1e-8);
-      for (const other of two[0].circles)
-        if (other.id !== c.id) assert.ok(Math.hypot(x - other.x, y - other.y) >= INFLUENCE_RADIUS - 1e-7);
-    }
-  }
+  assert.equal(two[0].circles[0].radius, INFLUENCE_RADIUS);
+  assert.equal(INFLUENCE_WORLD_RADIUS, INFLUENCE_RADIUS / 14);
+  assert.equal((two[0].path.match(/M/g) ?? []).length, 1, 'one merged boundary, not two colony circles');
+  assert.ok(two[0].path.includes('Q'), 'smooth rounded contour');
+  assert.notEqual(two[0].path, one[0].path);
+  assert.equal(two[0].path, two[0].borderPath);
+  assert.ok(two[0].vertices.length > 0 && two[0].vertices.length % 9 === 0);
+  assert.ok(two[0].vertices.every(Number.isFinite));
   for (const label of two[0].labels) assert.ok([a, b].includes(label.id));
   assert.equal(buildInfluence([{ ...row(a), relation: 'neutral', color: NEUTRAL_COLOR }]).length, 0);
   assert.equal(new Set(PLAYER_COLORS).size, 15);
 });
-test('distant colonies retain separate circles rather than filling a hull between them', () => {
+test('distant colonies retain separate rounded areas rather than filling a hull between them', () => {
   const region = buildInfluence([row(0), row(CORE_ID)])[0];
   assert.equal(region.circles.length, 2);
   assert.equal(region.labels.length, 2);
   assert.equal((region.path.match(/M/g) ?? []).length, 2);
-  assert.ok(
-    region.circles.every((c) => c.exposed.length === 1 && Math.abs(c.exposed[0][1] - 2 * Math.PI) < 1e-8),
-  );
+});
+test('growing a new colony deforms the shared area without restarting established colonies', () => {
+  const full = buildInfluence([row(0)]),
+    zero = buildInfluence([row(0)], new Map([[0, 0]])),
+    half = buildInfluence([row(0)], new Map([[0, 0.5]]));
+  assert.equal(zero[0].path, '');
+  assert.equal(zero[0].vertices.length, 0);
+  assert.ok(half[0].vertices.length > 0);
+  assert.notEqual(half[0].path, full[0].path);
+  assert.equal(half[0].circles[0].radius, INFLUENCE_RADIUS / 2);
+  const a = buildInfluence([row(0), row(CORE_ID, 1, 'Other')]);
+  const b = buildInfluence([row(0), row(CORE_ID, 1, 'Other')], new Map([[0, 0.4]]));
+  assert.equal(a[1], b[1], 'unchanged owners reuse geometry during animation');
 });
 
 test('all owned systems keep their outlines beyond the previous 1000-halo cap with bounded labels', () => {
