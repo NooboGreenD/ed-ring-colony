@@ -31,6 +31,11 @@ export {
   GALAXY,
   GALAXY_SIZE,
   GALAXY_RADIUS,
+  GALAXY_ARMS,
+  CORE_ID,
+  CORE_ROUTES,
+  ARM_CROSSINGS,
+  systemName,
   GALAXY_ROUTES,
   GALAXY_NEIGHBORS,
   STARTER_IDS,
@@ -153,7 +158,12 @@ export type EmpireCommand =
   | { op: 'visibility'; visible: boolean }
   | { op: 'relief' }
   | { op: 'expansion'; paused: boolean }
-  | { op: 'sector'; sector: number; mode: 'claim' | 'attack' | 'fortify' | 'develop'; strength: number };
+  | {
+      op: 'sector';
+      sector: number;
+      mode: 'claim' | 'attack' | 'fortify' | 'develop' | 'abandon';
+      strength: number;
+    };
 export function freshEmpire(xp = 0, visible = false): Empire {
   const colony = newGame(731);
   colony.endless = true;
@@ -251,6 +261,7 @@ export function sectorCost(
   c: Extract<EmpireCommand, { op: 'sector' }>,
   sector?: { development?: number },
 ): Partial<Stock> {
+  if (c.mode === 'abandon') return {};
   if (c.mode === 'develop') {
     const level = sector?.development ?? 1;
     return { credits: 100 * level, alloy: 25 * level, parts: 8 * level };
@@ -271,6 +282,12 @@ export function sectorError(
   const sector = GALAXY[c.sector],
     target = sectors.find((s) => s.id === c.sector);
   if (!sector || !target) return 'Неизвестная система.';
+  if (c.mode === 'abandon')
+    return target.owner !== user
+      ? 'Отказаться можно только от своего форпоста.'
+      : c.strength !== 1
+        ? 'Для этой операции сила должна быть равна 1.'
+        : null;
   if (now < p.expeditionReadyAt) return 'Экспедиционный флот возвращается. Дождитесь готовности.';
   const owned = sectors.filter((s) => s.owner === user);
   const domestic = c.mode === 'fortify' || c.mode === 'develop';
@@ -492,7 +509,12 @@ export function applyEmpire(
     for (const [k, v] of Object.entries(sectorCost(c, target))) n.colony.stock[k as Resource] -= v!;
     changed = { ...target, development: target.development ?? 1, version: target.version + 1 };
     n.expeditionReadyAt = now + EXPEDITION_MS;
-    if (c.mode === 'develop') {
+    if (c.mode === 'abandon') {
+      changed = { ...changed, owner: null, development: 1, garrison: 0, shieldUntil: 0 };
+      n.expansionPaused = true;
+      n.expeditionReadyAt = p.expeditionReadyAt;
+      message = `${GALAXY[c.sector].name}: форпост оставлен без возврата ресурсов. Автоэкспансия приостановлена. Домашняя колония сохранена.`;
+    } else if (c.mode === 'develop') {
       changed.development = (changed.development ?? 1) + 1;
       message = `${GALAXY[c.sector].name}: инфраструктура уровня ${changed.development}. Доход форпоста вырос.`;
     } else if (c.mode === 'fortify') {
@@ -552,12 +574,7 @@ export function advanceDueEmpire(
     p = applyEmpire(
       p,
       { op: 'action', action: { type: 'advance' } },
-      {
-        ...context,
-        sectors: rows,
-        now: next,
-        training: true,
-      },
+      { ...context, sectors: rows, now: next, training: true },
     ).profile;
     if (p.tech.expansion && !p.expansionPaused) {
       p = { ...p, expansionProgress: Math.min(6, (p.expansionProgress ?? 0) + 1) };

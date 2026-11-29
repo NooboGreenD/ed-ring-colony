@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server';
 import { authFromRequest } from '@/lib/requestUser';
 import { createServiceClient } from '@/lib/supabaseServer';
 import { checkRateLimit } from '@/lib/rateLimit';
+import { NEUTRAL_COLOR } from '@/lib/colonialGalaxyPalette';
 import { publicOrigin } from '@/lib/siteUrl';
-import { freshEmpire, applyEmpire, type GalaxyWorld } from '@/lib/colonialGalaxy';
+import { GALAXY_SIZE, freshEmpire, applyEmpire, type GalaxyWorld } from '@/lib/colonialGalaxy';
 import { galaxySnapshot as snapshot, settleEmpireClock } from '@/lib/colonialGalaxyClock';
 import { parseGalaxyCommand } from '@/lib/colonialGalaxyProtocol';
 export const dynamic = 'force-dynamic';
@@ -14,19 +15,26 @@ const json = (data: unknown, status = 200) =>
     headers: { 'Cache-Control': 'private, no-store', Vary: 'Authorization, Cookie' },
   });
 type Service = ReturnType<typeof createServiceClient>;
-async function overview(svc: Service, user: string | null, worldId = 1): Promise<GalaxyWorld> {
+async function overview(
+  svc: Service,
+  user: string | null,
+  worldId = 1,
+  compact = false,
+): Promise<GalaxyWorld & { size: number }> {
   const snap = await snapshot(svc, worldId);
   const owners = [...new Set(snap.sectors.flatMap((s) => (s.owner ? [s.owner] : [])))];
   const names = new Map<string, string>();
+  const palette = new Map<string, number>();
   // Keep PostgREST URLs below proxy request-line limits as the world grows.
   for (let start = 0; start < owners.length; start += 80) {
     const batch = owners.slice(start, start + 80);
     const flags = await svc
       .from('colonial_world_profiles')
-      .select('user_id,visible')
+      .select('user_id,visible,palette_slot')
       .eq('world_id', worldId)
       .in('user_id', batch);
     if (flags.error) throw flags.error;
+    for (const p of flags.data ?? []) palette.set(p.user_id, p.palette_slot);
     const visible = (flags.data ?? []).filter((p) => p.visible).map((p) => p.user_id);
     if (visible.length) {
       const people = await svc.from('public_profiles').select('id,cmdr_name').in('id', visible);
@@ -43,24 +51,26 @@ async function overview(svc: Service, user: string | null, worldId = 1): Promise
     .order('id', { ascending: false })
     .limit(12);
   if (events.error) throw events.error;
-  // Stable palette only; never expose owner IDs or private profile/stock.
-  const color = (id: string) => Array.from(id).reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 0) % 6;
+  // Public slots are unique in this world, stable on joins, and reveal no UUIDs.
   return {
     revision: snap.revision,
-    sectors: snap.sectors.map((s) => ({
-      id: s.id,
-      relation: !s.owner ? 'neutral' : s.owner === user ? 'own' : 'rival',
-      name: !s.owner
-        ? 'Свободная система'
-        : s.owner === user
-          ? 'Ваше владение'
-          : (names.get(s.owner) ?? 'Закрытый позывной'),
-      color: s.owner === user ? 0 : s.owner ? 1 + (color(s.owner) % 5) : 6,
-      garrison: s.owner ? s.garrison : 0,
-      development: s.owner ? (s.development ?? 1) : 0,
-      shieldUntil: s.owner ? s.shieldUntil : 0,
-      version: s.version,
-    })),
+    size: GALAXY_SIZE,
+    sectors: snap.sectors
+      .filter((s) => !compact || s.owner || s.version !== 1)
+      .map((s) => ({
+        id: s.id,
+        relation: !s.owner ? 'neutral' : s.owner === user ? 'own' : 'rival',
+        name: !s.owner
+          ? 'Свободная система'
+          : s.owner === user
+            ? 'Ваше владение'
+            : (names.get(s.owner) ?? `Закрытый пилот ${1 + (palette.get(s.owner) ?? 0)}`),
+        color: s.owner ? palette.get(s.owner)! : NEUTRAL_COLOR,
+        garrison: s.owner ? s.garrison : 0,
+        development: s.owner ? (s.development ?? 1) : 0,
+        shieldUntil: s.owner ? s.shieldUntil : 0,
+        version: s.version,
+      })),
     leaderboard: rank.data ?? [],
     events: (events.data ?? []).map((e) => ({ sector: e.sector, kind: e.kind, at: e.created_at })),
     serverTime: Date.now(),
@@ -115,7 +125,12 @@ export async function GET(request: Request) {
       worldId,
       worlds: listed.data,
       account: settled?.account ?? null,
-      world: await overview(svc, user?.id ?? null, worldId),
+      world: await overview(
+        svc,
+        user?.id ?? null,
+        worldId,
+        new URL(request.url).searchParams.get('compact') === '1',
+      ),
     });
   } catch {
     return json(

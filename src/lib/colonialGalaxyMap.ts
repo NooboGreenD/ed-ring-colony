@@ -1,6 +1,10 @@
 /** Stable IDs, new spiral-arm route topology. Axial coordinates are legacy metadata only. */
-export const GALAXY_RADIUS = 29;
-export const GALAXY_SIZE = 2611;
+export const GALAXY_RADIUS = 93;
+export const GALAXY_SIZE = 26110;
+export const GALAXY_ARMS = 10;
+export const GALAXY_LANES = 30;
+export const GALAXY_ROWS = Math.ceil(GALAXY_SIZE / GALAXY_ARMS / GALAXY_LANES);
+export const LEGACY_STARTERS = [0, 1, 2, 3, ...Array.from({ length: 16 }, (_, i) => 2595 + i)];
 export const MAX_WORLD_PLAYERS = 15;
 export const SPECIAL_POINTS = {
   trade: { name: 'Торговый узел', description: '+15 кредитов за смену', resource: 'credits', amount: 15 },
@@ -26,6 +30,7 @@ export type Sector = {
   x: number;
   y: number;
   height: number;
+  radial: number;
 };
 const names = [
   'Сол',
@@ -100,30 +105,94 @@ for (let ring = 5; ring <= GALAXY_RADIUS; ring++)
   for (let q = -ring; q <= ring; q++)
     for (let r = -ring; r <= ring; r++)
       if (Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) === ring) coords.push([q, r]);
+// Stable IDs are assigned to a wider, densely populated ten-arm grid. Reserve
+// existing starting IDs on the rim; neither ownership nor economic metadata move IDs.
+const slots = new Array<number>(GALAXY_SIZE).fill(-1);
+const physical: number[] = new Array(GALAXY_SIZE);
 const indexToId = new Map<string, number>();
-const physical: number[] = [];
-for (let id = 0; id < GALAXY_SIZE; id++) {
-  const arm = id % 4,
-    local = Math.floor(id / 4),
-    length = Math.floor((GALAXY_SIZE - 1 - arm) / 4) + 1;
-  let index = local;
-  // Leave four far-edge slots on each arm to appended IDs for new arrivals.
-  // A bijective swap keeps the early, potentially occupied IDs on ordinary routes.
-  [2, 4, 6, 7].forEach((slot, i) => {
-    if (local === slot) index = length - 1 - i;
-    else if (local === length - 1 - i) index = slot;
-  });
+function place(id: number, arm: number, index: number) {
+  slots[index * GALAXY_ARMS + arm] = id;
   physical[id] = index;
   indexToId.set(`${arm}/${index}`, id);
 }
-export const GALAXY: Sector[] = coords.map(([q, r], id) => {
-  const arm = id % 4,
+export const CORE_ID = GALAXY_SIZE - 1;
+function slotPoint(arm: number, index: number) {
+  const radial = 1 - Math.floor(index / GALAXY_LANES) / (GALAXY_ROWS - 1);
+  const radius = 12 + 154 * radial;
+  const angle =
+    (arm * Math.PI * 2) / GALAXY_ARMS +
+    3.8 * Math.pow(radial, 0.65) +
+    ((index % GALAXY_LANES) / (GALAXY_LANES - 1) - 0.5) * 0.44;
+  return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius, radial };
+}
+// Maximin sampling on the actual spiral disk, not ID modulo or a rim ring.
+// Two starts per arm, large physical separation; special IDs keep their income type.
+const candidates = Array.from({ length: GALAXY_SIZE }, (_, slot) => {
+  const arm = slot % GALAXY_ARMS,
+    index = Math.floor(slot / GALAXY_ARMS);
+  return { slot, arm, index, ...slotPoint(arm, index) };
+}).filter(
+  (c) =>
+    c.index % 3 === 0 && Math.floor(c.index / GALAXY_LANES) >= 5 && Math.floor(c.index / GALAXY_LANES) <= 80,
+);
+function spread(ids: number[], maxPerArm: number, seed: { x: number; y: number }) {
+  const distances = new Float64Array(candidates.length).fill(Infinity),
+    counts = new Array<number>(GALAXY_ARMS).fill(0);
+  let last = seed;
+  for (const id of ids) {
+    let best = -1,
+      score = -1;
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      distances[i] = Math.min(distances[i], (c.x - last.x) ** 2 + (c.y - last.y) ** 2);
+      if (slots[c.slot] === -1 && counts[c.arm] < maxPerArm && distances[i] > score) {
+        score = distances[i];
+        best = i;
+      }
+    }
+    if (best < 0) throw Error('Map distribution exhausted');
+    const c = candidates[best];
+    place(id, c.arm, c.index);
+    counts[c.arm]++;
+    last = c;
+    if (id === ids[0]) distances.fill(Infinity);
+  }
+}
+place(CORE_ID, 0, (GALAXY_ROWS - 1) * GALAXY_LANES);
+// A central seed encourages starts throughout the disk, including inner regions.
+spread(LEGACY_STARTERS, 2, { x: 0, y: 0 });
+const startIndex = physical[0],
+  startArm = Array.from(indexToId.entries())
+    .find(([, id]) => id === 0)![0]
+    .split('/')[0];
+place(4, Number(startArm), startIndex + 1); // Stable first expansion 0 → 4.
+const specialIds = Array.from({ length: GALAXY_SIZE }, (_, id) => id).filter(
+  (id) => !LEGACY_STARTERS.includes(id) && id % 89 === 40,
+);
+spread(specialIds, Math.ceil(specialIds.length / GALAXY_ARMS), { x: 0, y: 0 });
+let cursor = 0;
+for (let id = 0; id < GALAXY_SIZE; id++) {
+  if (physical[id] !== undefined) continue;
+  while (slots[cursor] !== -1) cursor++;
+  place(id, cursor % GALAXY_ARMS, Math.floor(cursor / GALAXY_ARMS));
+  cursor++;
+}
+const arms = new Array<number>(GALAXY_SIZE);
+for (let i = 0; i < slots.length; i++) arms[slots[i]] = i % GALAXY_ARMS;
+export const GALAXY: Sector[] = coords.slice(0, GALAXY_SIZE).map(([q, r], id) => {
+  const arm = arms[id],
     index = physical[id],
-    row = 93 - Math.floor(index / 7),
-    lane = index % 7;
-  const radius = 18 + row * 1.6,
-    angle = (arm * Math.PI) / 2 + 0.82 * Math.log(1 + row / 18) + ((lane - 3) * 1.35) / radius;
-  const gateway = [0, 2, 4, 6, 7].includes(index);
+    row = Math.floor(index / GALAXY_LANES),
+    lane = index % GALAXY_LANES;
+  const radial = 1 - row / (GALAXY_ROWS - 1);
+  const jitter = Math.sin(id * 127.1 + 31.7);
+  const radius = 12 + 154 * radial + jitter * 0.65;
+  const angle =
+    (arm * Math.PI * 2) / GALAXY_ARMS +
+    3.8 * Math.pow(radial, 0.65) +
+    (lane / (GALAXY_LANES - 1) - 0.5) * 0.44 +
+    Math.cos(id * 91.17) * 0.004;
+  const gateway = LEGACY_STARTERS.includes(id);
   const special =
     !gateway && id % 89 === 40
       ? (['trade', 'archive', 'forge', 'garden'] as const)[Math.floor(id / 89) % 4]
@@ -138,27 +207,34 @@ export const GALAXY: Sector[] = coords.map(([q, r], id) => {
     gateway,
     arm,
     special,
-    x: Math.cos(angle) * radius * 14,
-    y: Math.sin(angle) * radius * 14,
-    height: Math.sin(id * 12.9898) * 2.2,
+    radial,
+    x: id === CORE_ID ? 0 : Math.cos(angle) * radius * 14,
+    y: id === CORE_ID ? 0 : Math.sin(angle) * radius * 14,
+    height: Math.sin(id * 12.9898) * (0.25 + radial * 0.45),
   };
 });
 export const STARTER_IDS = GALAXY.filter((s) => s.gateway).map((s) => s.id);
 export const GALAXY_ROUTES: [number, number][] = [];
 for (const s of GALAXY) {
   const i = physical[s.id];
-  for (const next of [i % 7 < 6 ? i + 1 : -1, i + 7]) {
+  for (const next of [i % GALAXY_LANES < GALAXY_LANES - 1 ? i + 1 : -1, i + GALAXY_LANES]) {
     const b = indexToId.get(`${s.arm}/${next}`);
     if (b !== undefined) GALAXY_ROUTES.push([s.id, b]);
   }
 }
-// Only three crossing corridors between neighboring arms, not invisible hex adjacency.
-for (const row of [10, 45, 80])
-  for (let arm = 0; arm < 4; arm++) {
-    const a = indexToId.get(`${arm}/${row * 7 + 3}`),
-      b = indexToId.get(`${(arm + 1) % 4}/${row * 7 + 3}`);
-    if (a !== undefined && b !== undefined) GALAXY_ROUTES.push([a, b]);
+// Sparse, undirected corridors between each neighboring arm, plus a real
+// central system joining all ten. All are authoritative expansion routes.
+export const ARM_CROSSINGS: [number, number][] = [];
+for (const row of [28, 58])
+  for (let arm = 0; arm < GALAXY_ARMS; arm++) {
+    const a = indexToId.get(`${arm}/${row * GALAXY_LANES + GALAXY_LANES - 1}`)!,
+      b = indexToId.get(`${(arm + 1) % GALAXY_ARMS}/${row * GALAXY_LANES}`)!;
+    ARM_CROSSINGS.push([a, b]);
   }
+export const CORE_ROUTES: [number, number][] = [];
+for (let arm = 1; arm < GALAXY_ARMS; arm++)
+  CORE_ROUTES.push([CORE_ID, indexToId.get(`${arm}/${(GALAXY_ROWS - 1) * GALAXY_LANES}`)!]);
+GALAXY_ROUTES.push(...ARM_CROSSINGS, ...CORE_ROUTES);
 export const GALAXY_NEIGHBORS: number[][] = Array.from({ length: GALAXY_SIZE }, () => []);
 for (const [a, b] of GALAXY_ROUTES) {
   GALAXY_NEIGHBORS[a].push(b);
@@ -168,4 +244,8 @@ export const adjacent = (a: number, b: number) => GALAXY_NEIGHBORS[a]?.includes(
 export function systemPosition(id: number): [number, number, number] {
   const s = GALAXY[id];
   return [s.x / 14, s.height, s.y / 14];
+}
+
+export function systemName(id: number, catalog: Record<number, string> = {}) {
+  return catalog[id] ?? GALAXY[id]?.name ?? `Система ${id + 1}`;
 }

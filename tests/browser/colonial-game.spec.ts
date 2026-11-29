@@ -1,6 +1,8 @@
 import type { Resource } from '../../src/lib/colonialGame';
 import { freshFleet } from '../../src/lib/colonialFleet';
 import { DYSON_REQUIRED, DYSON_STAGES } from '../../src/lib/colonialMegastructures';
+import { NEUTRAL_COLOR } from '../../src/lib/colonialGalaxyPalette';
+import { GALAXY_NEIGHBORS, STARTER_IDS } from '../../src/lib/colonialGalaxyMap';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { test, expect, type Page } from '@playwright/test';
 import {
@@ -35,24 +37,26 @@ async function session(page: Page, baseURL: string) {
     ).toString('base64url'),
     'fixture-not-valid-signature',
   ].join('.');
-  await page.context().addCookies([
-    {
-      name: 'sb-edrc-auth-token',
-      value:
-        'base64-' +
-        Buffer.from(
-          JSON.stringify({
-            access_token: token,
-            refresh_token: 'fixture',
-            token_type: 'bearer',
-            expires_at: expires,
-            expires_in: 3600,
-            user,
-          }),
-        ).toString('base64url'),
-      url: baseURL,
-    },
-  ]);
+  await page
+    .context()
+    .addCookies([
+      {
+        name: 'sb-edrc-auth-token',
+        value:
+          'base64-' +
+          Buffer.from(
+            JSON.stringify({
+              access_token: token,
+              refresh_token: 'fixture',
+              token_type: 'bearer',
+              expires_at: expires,
+              expires_in: 3600,
+              user,
+            }),
+          ).toString('base64url'),
+        url: baseURL,
+      },
+    ]);
   await page.route('**/api/**', (r) => r.fulfill({ json: {} }));
   await page.route('**/auth/v1/**', (r) => r.fulfill({ json: user }));
   return userId;
@@ -69,6 +73,7 @@ async function fixture(
     profile?: ReturnType<typeof freshEmpire>;
     noWebgl?: boolean;
     defender?: ReturnType<typeof freshEmpire>;
+    names?: Record<number, string>;
   } = {},
 ) {
   await page.clock.install();
@@ -110,17 +115,33 @@ async function fixture(
     conflict = false,
     available = true;
   const commands: Record<string, unknown>[] = [];
-  const publicWorld = (id: number): GalaxyWorld => {
+  const palettes = new Map<number, Map<string, number>>();
+  const palette = (world: number, owner: string) => {
+    const slots = palettes.get(world) ?? new Map([[user, 0]]);
+    palettes.set(world, slots);
+    if (!slots.has(owner)) slots.set(owner, slots.size);
+    return slots.get(owner)!;
+  };
+  const publicWorld = (id: number): GalaxyWorld & { size: number } => {
     const w = worlds.get(id)!;
     return {
       revision: w.revision,
+      size: GALAXY_SIZE,
       serverTime: Date.now(),
-      sectors: w.rows.map((s) => ({
-        ...s,
-        relation: !s.owner ? 'neutral' : s.owner === user ? 'own' : 'rival',
-        name: !s.owner ? 'Свободная система' : s.owner === user ? 'Ваше владение' : 'Пилот другого мира',
-        color: s.owner === user ? 0 : s.owner ? 2 : 6,
-      })),
+      sectors: w.rows
+        .filter((s) => s.owner || s.version !== 1)
+        .map((s) => ({
+          ...s,
+          relation: !s.owner ? 'neutral' : s.owner === user ? 'own' : 'rival',
+          name: !s.owner
+            ? 'Свободная система'
+            : s.owner === user
+              ? 'Ваше владение'
+              : s.owner.startsWith('pilot-')
+                ? `Тестовый пилот ${s.owner.slice(6)}`
+                : 'Пилот другого мира',
+          color: s.owner ? palette(id, s.owner) : NEUTRAL_COLOR,
+        })),
       leaderboard:
         id === 2
           ? [
@@ -219,6 +240,9 @@ async function fixture(
       return route.fulfill({ status: 400, json: { error: String(e) } });
     }
   });
+  await page.route('**/api/colonial-galaxy/names', (r) =>
+    r.fulfill({ json: { names: options.names ?? {} } }),
+  );
   await page.goto('/ColonialGame');
   await expect(page.getByRole('group', { name: 'Стратегическая карта галактики' })).toBeVisible();
   return {
@@ -243,7 +267,7 @@ const selectSystem = async (page: Page, id: number) => {
   const details = page.locator('details').filter({ has: page.locator('input[aria-label="Поиск системы"]') });
   if (!(await details.evaluate((el) => el.hasAttribute('open')))) await details.locator('summary').click();
   await page.getByRole('searchbox', { name: 'Поиск системы' }).fill(GALAXY[id].name);
-  await details.getByRole('button', { name: new RegExp(GALAXY[id].name) }).click();
+  await details.getByRole('button', { name: new RegExp(`^${String(id + 1).padStart(3, '0')} · `) }).click();
 };
 
 for (const width of [360, 390, 1440])
@@ -251,7 +275,7 @@ for (const width of [360, 390, 1440])
     await page.setViewportSize({ width, height: 1000 });
     const f = await fixture(page, baseURL!, { guest: true });
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
-    await expect(page.getByText('2611 систем · 4 рукава', { exact: false })).toBeVisible();
+    await expect(page.getByText('26110 систем · 10 рукавов', { exact: false })).toBeVisible();
     await expect(page.locator('canvas')).toBeVisible();
     if (width === 1440) {
       await page.clock.runFor(1500);
@@ -259,7 +283,7 @@ for (const width of [360, 390, 1440])
     }
     await expect(page.getByRole('button', { name: 'Основать форпост', exact: true })).toHaveCount(0);
     await page.getByRole('combobox', { name: 'Зеркало мира' }).selectOption('2');
-    await expect(page.getByText('Пилот другого мира', { exact: true })).toBeVisible();
+    await expect(page.locator('aside').getByText('Пилот другого мира', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Влияние', exact: true }).click();
     await expect(page.getByText(/Пилот другого мира · влияние 900/)).toBeVisible();
     expect(f.writes).toBe(0);
@@ -302,7 +326,9 @@ test('Connected conquest rejects remote gateways and exposes bonus sites in 2D a
   await expect(page.getByText(/Торговый узел: \+15 кредитов/)).toBeVisible();
   await page.getByRole('button', { name: '2D-схема', exact: true }).click();
   await expect(page.getByRole('img', { name: 'Резервная схема галактики' })).toBeVisible();
-  expect(await page.locator('svg[aria-label="Резервная схема галактики"] g title').count()).toBe(GALAXY_SIZE);
+  expect(await page.locator('svg[aria-label="Резервная схема галактики"] g title').count()).toBeLessThan(
+    1000,
+  );
 });
 
 test('Conquest, research and public influence are intent-only requests scoped to the selected world', async ({
@@ -452,7 +478,7 @@ test('Legacy local saves are neither played nor imported by spectators', async (
   expect(f.writes).toBe(0);
 });
 
-test('Expanded spiral: clicking an instanced star selects its real sector', async ({ page, baseURL }) => {
+test('Expanded spiral: clicking a point-cloud star selects its real sector', async ({ page, baseURL }) => {
   await fixture(page, baseURL!);
   const canvas = page.locator('canvas');
   await expect(canvas).toBeVisible();
@@ -464,7 +490,7 @@ test('Expanded spiral: clicking an instanced star selects its real sector', asyn
   const box = (await canvas.boundingBox())!;
   const camera = new PerspectiveCamera(50, box.width / box.height, 0.1, 3000),
     fit = 1 / Math.min(1, box.width / box.height);
-  camera.position.set(0, 310 * fit, 380 * fit);
+  camera.position.set(0, 430 * fit, 150 * fit);
   camera.lookAt(0, 0, 0);
   camera.updateMatrixWorld();
   const point = new Vector3(...systemPosition(30)).project(camera);
@@ -478,6 +504,8 @@ test('Actual WebGL context loss falls back without changing ownership or spendin
 }) => {
   const f = await fixture(page, baseURL!);
   await expect(page.locator('canvas')).toBeVisible();
+  // Canvas visibility precedes R3F scene initialization on a busy renderer.
+  await expect(page.getByText('Сол · ⌂ Старт', { exact: true })).toBeVisible();
   const before = structuredClone(f.worlds.get(1)!.account);
   await page.locator('canvas').evaluate((c) => c.dispatchEvent(new Event('webglcontextlost')));
   await expect(page.getByRole('img', { name: 'Резервная схема галактики' })).toBeVisible();
@@ -609,3 +637,115 @@ test('Real fleet combat UI sends one battle intent and displays actual losses', 
   ).toBeVisible();
   expect(f.commands.filter((c) => c.op === 'battle').length).toBe(1);
 });
+
+for (const width of [390, 1440])
+  test(`Dense map and abandon confirmation preserve the home at ${width}px`, async ({ page, baseURL }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    const f = await fixture(page, baseURL!, { noWebgl: width === 390 });
+    await page.getByRole('button', { name: 'Основать форпост', exact: true }).click();
+    await expect.poll(() => f.worlds.get(1)!.rows[0].owner).toBe(f.user);
+    await page.getByRole('button', { name: 'К моим владениям', exact: true }).click();
+    const before = structuredClone(f.worlds.get(1)!.account!.profile);
+    const writes = f.writes;
+    page.once('dialog', (dialog) => dialog.dismiss());
+    await page.getByRole('button', { name: 'Отказаться от форпоста', exact: true }).click();
+    expect(f.writes).toBe(writes);
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByRole('button', { name: 'Отказаться от форпоста', exact: true }).click();
+    await expect.poll(() => f.worlds.get(1)!.rows[0].owner).toBeNull();
+    await expect(page.getByRole('button', { name: 'Отказаться от форпоста', exact: true })).toHaveCount(0);
+    const after = f.worlds.get(1)!.account!.profile;
+    expect(after.colony.stock).toEqual(before.colony.stock);
+    expect(after.colony.sites).toEqual(before.colony.sites);
+    expect(after.fleet).toEqual(before.fleet);
+    expect(after.expansionPaused).toBe(true);
+    expect(f.commands.at(-1)).toMatchObject({
+      op: 'sector',
+      mode: 'abandon',
+      sector: 0,
+      strength: 1,
+      worldId: 1,
+    });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  });
+
+test('Catalogue name and frontier filters navigate all 26110 systems without a giant SVG tree', async ({
+  page,
+  baseURL,
+}) => {
+  const f = await fixture(page, baseURL!, { noWebgl: true, names: { 26109: 'Каталожная звезда' } });
+  const nav = page.locator('details').filter({ has: page.locator('input[aria-label="Поиск системы"]') });
+  await nav.locator('summary').click();
+  await page.getByRole('searchbox', { name: 'Поиск системы' }).fill('Каталожная звезда');
+  await nav.getByRole('button', { name: /26110 · Каталожная звезда/ }).click();
+  await expect(page.getByRole('heading', { name: 'Каталожная звезда', exact: true })).toBeVisible();
+  expect(await page.locator('svg[aria-label="Резервная схема галактики"] g').count()).toBeLessThan(1000);
+  await page.getByRole('searchbox', { name: 'Поиск системы' }).fill('');
+  await page.getByRole('combobox', { name: 'Фильтр систем' }).selectOption('starts');
+  await nav.getByRole('button', { name: /^001 · Сол/ }).click();
+  await page.getByRole('button', { name: 'Основать форпост', exact: true }).click();
+  await expect.poll(() => f.worlds.get(1)!.rows[0].owner).toBe(f.user);
+  await page.getByRole('combobox', { name: 'Фильтр систем' }).selectOption('frontier');
+  await expect(nav.getByRole('button', { name: /^005 · Эридан/ })).toBeVisible();
+  await nav.getByRole('button', { name: /^005 · Эридан/ }).click();
+  await expect(page.getByRole('heading', { name: 'Эридан', exact: true })).toBeVisible();
+});
+
+for (const width of [390, 1440])
+  test(`Precise territories show 15 distinct players, names and borders at ${width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const f = await fixture(page, baseURL!, { noWebgl: width === 390 });
+    const w = f.worlds.get(1)!;
+    for (let i = 0; i < 15; i++) {
+      const queue = [STARTER_IDS[i]],
+        seen = new Set(queue);
+      let claimed = 0;
+      for (let j = 0; j < queue.length && claimed < 100; j++) {
+        const id = queue[j];
+        if (!w.rows[id].owner) {
+          w.rows[id].owner = i === 0 ? f.user : `pilot-${i}`;
+          w.rows[id].garrison = 1;
+          claimed++;
+        }
+        for (const n of GALAXY_NEIGHBORS[id])
+          if (!seen.has(n)) {
+            seen.add(n);
+            queue.push(n);
+          }
+      }
+    }
+    w.players = 15;
+    await page.getByRole('button', { name: 'Обновить галактику' }).click();
+    const legend = page.getByLabel('Владельцы территорий');
+    await expect(legend.locator('[data-owner-color]')).toHaveCount(15);
+    await expect(legend.getByText(/Тестовый пилот 14 · 100 систем/)).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Зеркало мира' })).toHaveValue('1');
+    expect(
+      await page.getByRole('combobox', { name: 'Зеркало мира' }).locator('option:checked').textContent(),
+    ).toContain('15/15 пилотов');
+    if (width === 1440) {
+      await page.clock.runFor(1000);
+      await page.screenshot({ path: '.cache/galaxy-territories-3d.png', fullPage: true });
+      await page.getByRole('button', { name: '2D-схема', exact: true }).click();
+    }
+    const svg = page.getByRole('img', { name: 'Резервная схема галактики' });
+    await expect(svg.locator('g[data-owner-color]')).toHaveCount(15);
+    const colors = await svg
+      .locator('g[data-owner-color]>path:first-child')
+      .evaluateAll((paths) => paths.map((p) => p.getAttribute('fill')));
+    expect(new Set(colors).size).toBe(15);
+    expect(
+      await svg
+        .locator('g[data-owner-color]>path:last-child')
+        .evaluateAll((paths) => paths.every((p) => (p.getAttribute('d')?.length ?? 0) > 0)),
+    ).toBe(true);
+    await page.getByRole('button', { name: 'К моим владениям', exact: true }).click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    expect(errors).toEqual([]);
+    expect(f.writes).toBe(0);
+  });

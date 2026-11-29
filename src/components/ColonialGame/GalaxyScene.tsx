@@ -10,18 +10,22 @@ import {
   type ReactNode,
   type ComponentRef,
 } from 'react';
-import { Canvas, useThree, useFrame, type ThreeEvent } from '@react-three/fiber';
+import { Canvas, useThree, useFrame } from '@react-three/fiber';
 import { OrbitControls, Html } from '@react-three/drei';
-import { Color, Object3D, Vector3, type InstancedMesh } from 'three';
+import { Color, Vector3, DoubleSide, type Intersection } from 'three';
+import { buildInfluence } from '@/lib/colonialGalaxyInfluence';
 import {
   GALAXY,
   GALAXY_ROUTES,
+  CORE_ROUTES,
+  ARM_CROSSINGS,
   GALAXY_SIZE,
+  systemName,
   systemPosition,
   SPECIAL_POINTS,
   type PublicSector,
 } from '@/lib/colonialGalaxy';
-import { FACTION_COLORS } from './galaxyPalette';
+import { FACTION_COLORS, NEUTRAL_COLOR } from './galaxyPalette';
 export type MapCommand = {
   kind: 'in' | 'out' | 'reset' | 'focus' | 'left' | 'right' | 'up' | 'down';
   sequence: number;
@@ -39,6 +43,15 @@ class Boundary extends Component<{ children: ReactNode; onFailure: () => void },
   }
 }
 const POSITIONS = GALAXY.map((s) => systemPosition(s.id));
+function closestPoint(hits: Intersection[]) {
+  return hits.reduce<Intersection | undefined>(
+    (best, hit) =>
+      hit.index !== undefined && (!best || (hit.distanceToRay ?? Infinity) < (best.distanceToRay ?? Infinity))
+        ? hit
+        : best,
+    undefined,
+  )?.index;
+}
 function Systems({
   sectors,
   onSelect,
@@ -48,106 +61,143 @@ function Systems({
   onSelect: (id: number) => void;
   onHover: (id: number | null) => void;
 }) {
-  const mesh = useRef<InstancedMesh>(null);
-  useLayoutEffect(() => {
-    if (!mesh.current) return;
-    const dummy = new Object3D();
-    GALAXY.forEach((s, i) => {
-      dummy.position.set(...POSITIONS[i]);
-      dummy.scale.setScalar(0.19 + s.richness * 0.045);
-      dummy.updateMatrix();
-      mesh.current!.setMatrixAt(i, dummy.matrix);
-      const state = sectors[i];
-      mesh.current!.setColorAt(
-        i,
-        new Color(
-          state?.relation === 'neutral'
-            ? s.gateway
-              ? '#8dbe98'
-              : s.special
-                ? '#b9a1df'
-                : '#d8c6ac'
-            : FACTION_COLORS[state?.color ?? 6],
-        ),
+  const positions = useMemo(() => new Float32Array(POSITIONS.flat()), []);
+  const colors = useMemo(() => {
+    const result = new Float32Array(GALAXY_SIZE * 3);
+    const color = new Color();
+    for (const s of GALAXY) {
+      const state = sectors[s.id];
+      color.set(
+        state?.relation !== 'neutral'
+          ? FACTION_COLORS[state?.color ?? NEUTRAL_COLOR]
+          : s.gateway
+            ? '#9dc9a8'
+            : s.special
+              ? '#b6a2d9'
+              : s.radial < 0.2
+                ? '#f1d3a0'
+                : Math.sin(s.id * 127.1) > 0.65
+                  ? '#83adce'
+                  : Math.sin(s.id * 91.7) > 0.1
+                    ? '#b7c9da'
+                    : '#d9c3a7',
       );
-    });
-    mesh.current.instanceMatrix.needsUpdate = true;
-    if (mesh.current.instanceColor) mesh.current.instanceColor.needsUpdate = true;
-    mesh.current.computeBoundingSphere();
-  }, [sectors]);
-  const pick = (e: ThreeEvent<MouseEvent>) => {
-    if (e.instanceId !== undefined) {
-      e.stopPropagation();
-      onSelect(e.instanceId);
+      color.toArray(result, s.id * 3);
     }
-  };
+    return result;
+  }, [sectors]);
   return (
-    <instancedMesh
-      ref={mesh}
-      args={[undefined, undefined, GALAXY_SIZE]}
-      onClick={pick}
+    <points
+      onClick={(e) => {
+        const id = closestPoint(e.intersections);
+        if (id !== undefined) {
+          e.stopPropagation();
+          onSelect(id);
+        }
+      }}
       onPointerMove={(e) => {
         e.stopPropagation();
-        onHover(e.instanceId ?? null);
+        onHover(closestPoint(e.intersections) ?? null);
       }}
       onPointerOut={() => onHover(null)}
     >
-      <sphereGeometry args={[1, 8, 6]} />
-      <meshBasicMaterial toneMapped={false} />
-    </instancedMesh>
+      <bufferGeometry>
+        <bufferAttribute attach="attributes-position" args={[positions, 3]} />
+        <bufferAttribute attach="attributes-color" args={[colors, 3]} />
+      </bufferGeometry>
+      <pointsMaterial size={0.48} vertexColors sizeAttenuation toneMapped={false} />
+    </points>
   );
 }
-const mistVertex = `varying vec2 vUv; varying vec3 vColor;
-void main(){vUv=uv;
-#ifdef USE_INSTANCING_COLOR
-vColor=instanceColor;
-#else
-vColor=vec3(1.0);
-#endif
-gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.0);}`;
-const mistFragment = `varying vec2 vUv;varying vec3 vColor;void main(){float d=length((vUv-.5)*2.0);float a=exp(-d*d*4.8)*(1.0-smoothstep(.3,1.0,d))*.18;gl_FragColor=vec4(vColor,a);}`;
-function Influence({ sectors }: { sectors: PublicSector[] }) {
-  const mesh = useRef<InstancedMesh>(null);
-  useLayoutEffect(() => {
-    if (!mesh.current) return;
-    const d = new Object3D();
-    let count = 0;
-    for (const s of sectors) {
-      if (s.relation === 'neutral') continue;
-      const p = POSITIONS[s.id];
-      if (!p) continue;
-      d.position.set(p[0], p[1] - 0.5, p[2]);
-      d.rotation.set(-Math.PI / 2, 0, 0);
-      d.scale.setScalar(1 + (s.development ?? 1) * 0.08);
-      d.updateMatrix();
-      mesh.current.setMatrixAt(count, d.matrix);
-      mesh.current.setColorAt(count, new Color(FACTION_COLORS[s.color] ?? FACTION_COLORS[6]));
-      count++;
-    }
-    mesh.current.count = count;
-    mesh.current.instanceMatrix.needsUpdate = true;
-    if (mesh.current.instanceColor) mesh.current.instanceColor.needsUpdate = true;
-    mesh.current.computeBoundingSphere();
-  }, [sectors]);
+function Influence({ sectors, labels }: { sectors: PublicSector[]; labels: boolean }) {
+  const regions = useMemo(() => buildInfluence(sectors), [sectors]);
   return (
-    <instancedMesh ref={mesh} args={[undefined, undefined, GALAXY_SIZE]} raycast={() => null} renderOrder={0}>
-      <planeGeometry args={[15, 15]} />
-      <shaderMaterial
-        vertexShader={mistVertex}
-        fragmentShader={mistFragment}
-        transparent
-        depthWrite={false}
-        toneMapped={false}
-      />
-    </instancedMesh>
+    <>
+      {regions.map((region) => (
+        <group key={region.color}>
+          <mesh raycast={() => null} renderOrder={1}>
+            <bufferGeometry>
+              <bufferAttribute attach="attributes-position" args={[region.triangles, 3]} />
+            </bufferGeometry>
+            <meshBasicMaterial
+              color={FACTION_COLORS[region.color]}
+              transparent
+              opacity={0.23}
+              depthWrite={false}
+              side={DoubleSide}
+            />
+          </mesh>
+          <lineSegments raycast={() => null} renderOrder={2}>
+            <bufferGeometry>
+              <bufferAttribute attach="attributes-position" args={[region.lines, 3]} />
+            </bufferGeometry>
+            <lineBasicMaterial
+              color={FACTION_COLORS[region.color]}
+              transparent
+              opacity={0.95}
+              depthWrite={false}
+            />
+          </lineSegments>
+          {labels &&
+            region.labels.slice(0, 1).map((label) => (
+              <Html
+                key={label.id}
+                position={[label.x / 14, 2, label.y / 14]}
+                center
+                zIndexRange={[2, 0]}
+                style={{ pointerEvents: 'none' }}
+              >
+                <span
+                  style={{
+                    display: 'block',
+                    transform: 'translateY(-20px)',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    color: FACTION_COLORS[label.color],
+                    background: '#141719e8',
+                    border: `1px solid ${FACTION_COLORS[label.color]}`,
+                    padding: '3px 6px',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {label.name} · {region.count} систем
+                </span>
+              </Html>
+            ))}
+        </group>
+      ))}
+    </>
   );
 }
 function Routes({ selected, lanes }: { selected: number; lanes: boolean }) {
-  const all = useMemo(
-    () => new Float32Array(GALAXY_ROUTES.flatMap(([a, b]) => [...POSITIONS[a], ...POSITIONS[b]])),
+  const { camera } = useThree();
+  const [near, setNear] = useState(false);
+  const previous = useRef(false);
+  useFrame(() => {
+    const value = camera.position.distanceToSquared(new Vector3(...POSITIONS[selected])) < 4225;
+    if (value !== previous.current) {
+      previous.current = value;
+      setNear(value);
+    }
+  });
+  const regional = useMemo(() => {
+    const center = POSITIONS[selected];
+    return new Float32Array(
+      GALAXY_ROUTES.filter(([a, b]) =>
+        [a, b].every((id) => (POSITIONS[id][0] - center[0]) ** 2 + (POSITIONS[id][2] - center[2]) ** 2 < 625),
+      )
+        .slice(0, 2400)
+        .flatMap(([a, b]) => [...POSITIONS[a], ...POSITIONS[b]]),
+    );
+  }, [selected]);
+  const core = useMemo(
+    () =>
+      new Float32Array(
+        [...CORE_ROUTES, ...ARM_CROSSINGS].flatMap(([a, b]) => [...POSITIONS[a], ...POSITIONS[b]]),
+      ),
     [],
   );
-  const near = useMemo(
+  const local = useMemo(
     () =>
       new Float32Array(
         GALAXY_ROUTES.filter(([a, b]) => a === selected || b === selected).flatMap(([a, b]) => [
@@ -162,27 +212,38 @@ function Routes({ selected, lanes }: { selected: number; lanes: boolean }) {
       {lanes && (
         <lineSegments raycast={() => null}>
           <bufferGeometry>
-            <bufferAttribute attach="attributes-position" args={[all, 3]} />
+            <bufferAttribute attach="attributes-position" args={[core, 3]} />
           </bufferGeometry>
-          <lineBasicMaterial color="#7d8b94" transparent opacity={0.1} depthWrite={false} />
+          <lineBasicMaterial color="#dac998" transparent opacity={0.7} />
         </lineSegments>
       )}
-      <lineSegments raycast={() => null}>
-        <bufferGeometry>
-          <bufferAttribute attach="attributes-position" args={[near, 3]} />
-        </bufferGeometry>
-        <lineBasicMaterial color="#e6ac70" transparent opacity={0.45} />
-      </lineSegments>
+      {lanes && near && (
+        <lineSegments raycast={() => null}>
+          <bufferGeometry>
+            <bufferAttribute attach="attributes-position" args={[regional, 3]} />
+          </bufferGeometry>
+          <lineBasicMaterial color="#7d8b94" transparent opacity={0.08} depthWrite={false} />
+        </lineSegments>
+      )}
+      {lanes && (
+        <lineSegments raycast={() => null}>
+          <bufferGeometry>
+            <bufferAttribute attach="attributes-position" args={[local, 3]} />
+          </bufferGeometry>
+          <lineBasicMaterial color="#e6ac70" transparent opacity={0.7} />
+        </lineSegments>
+      )}
     </>
   );
 }
 function Background() {
   const positions = useMemo(() => {
     const a = [];
-    for (let i = 0; i < 2800; i++) {
+    for (let i = 0; i < 18000; i++) {
       const angle = i * 2.399963;
-      const r = 15 + Math.sqrt(((i * 73) % 2800) / 2800) * 130;
-      a.push(Math.cos(angle) * r, Math.sin(i * 4.21) * 8, Math.sin(angle) * r);
+      const r =
+        i < 6000 ? Math.pow(((i * 73) % 6000) / 6000, 0.7) * 32 : Math.sqrt(((i * 73) % 18000) / 18000) * 170;
+      a.push(Math.cos(angle) * r, Math.sin(i * 4.21) * (i < 6000 ? 6 : 0.8), Math.sin(angle) * r);
     }
     return new Float32Array(a);
   }, []);
@@ -193,10 +254,10 @@ function Background() {
           <bufferAttribute attach="attributes-position" args={[positions, 3]} />
         </bufferGeometry>
         <pointsMaterial
-          color="#87919c"
-          size={0.14}
+          color="#b1b5c2"
+          size={0.22}
           transparent
-          opacity={0.36}
+          opacity={0.22}
           sizeAttenuation
           depthWrite={false}
         />
@@ -219,7 +280,7 @@ function Camera({ command, selected }: { command: MapCommand; selected: number }
   useEffect(() => {
     if (!controls.current) return;
     const fit = 1 / Math.min(1, size.width / size.height);
-    camera.position.set(0, 310 * fit, 380 * fit);
+    camera.position.set(0, 430 * fit, 150 * fit);
     controls.current.target.set(0, 0, 0);
     controls.current.update();
     invalidate();
@@ -231,13 +292,13 @@ function Camera({ command, selected }: { command: MapCommand; selected: number }
     if (command.kind === 'reset') {
       const fit = 1 / Math.min(1, size.width / size.height);
       c.target.set(0, 0, 0);
-      camera.position.set(0, 310 * fit, 380 * fit);
+      camera.position.set(0, 430 * fit, 150 * fit);
     } else if (command.kind === 'focus') {
       c.target.set(...POSITIONS[selected]);
-      offset.normalize().multiplyScalar(32);
+      offset.normalize().multiplyScalar(18);
       camera.position.copy(c.target).add(offset);
     } else if (command.kind === 'in' || command.kind === 'out') {
-      const distance = Math.max(9, Math.min(1400, offset.length() * (command.kind === 'in' ? 0.75 : 1.3)));
+      const distance = Math.max(3, Math.min(1400, offset.length() * (command.kind === 'in' ? 0.75 : 1.3)));
       camera.position.copy(c.target).add(offset.normalize().multiplyScalar(distance));
     } else {
       const shift = new Vector3(
@@ -257,7 +318,7 @@ function Camera({ command, selected }: { command: MapCommand; selected: number }
       ref={controls}
       makeDefault
       enableDamping={false}
-      minDistance={9}
+      minDistance={3}
       maxDistance={1400}
       minPolarAngle={0.15}
       maxPolarAngle={Math.PI * 0.48}
@@ -265,7 +326,17 @@ function Camera({ command, selected }: { command: MapCommand; selected: number }
     />
   );
 }
-function Labels({ selected, hover, enabled }: { selected: number; hover: number | null; enabled: boolean }) {
+function Labels({
+  selected,
+  hover,
+  enabled,
+  names,
+}: {
+  selected: number;
+  hover: number | null;
+  enabled: boolean;
+  names: Record<number, string>;
+}) {
   const { camera } = useThree();
   const [near, setNear] = useState(false);
   const previous = useRef(false);
@@ -308,7 +379,7 @@ function Labels({ selected, hover, enabled }: { selected: number; hover: number 
               border: id === selected ? '1px solid #e67e2266' : '1px solid #3a3d40',
             }}
           >
-            {GALAXY[id].name}
+            {systemName(id, names)}
             {GALAXY[id].gateway
               ? ' · ⌂ Старт'
               : GALAXY[id].special
@@ -323,7 +394,7 @@ function Labels({ selected, hover, enabled }: { selected: number; hover: number 
 /** Renderer disposal on a deliberate 2D switch is not a hardware failure. */
 function ContextHealth({ onFailure }: { onFailure: () => void }) {
   const { gl } = useThree();
-  useEffect(() => {
+  useLayoutEffect(() => {
     const canvas = gl.domElement;
     canvas.addEventListener('webglcontextlost', onFailure, { once: true });
     return () => canvas.removeEventListener('webglcontextlost', onFailure);
@@ -340,6 +411,7 @@ export default function GalaxyScene({
   labels,
   lanes,
   onFailure,
+  names = {},
 }: {
   sectors: PublicSector[];
   selected: number;
@@ -350,12 +422,16 @@ export default function GalaxyScene({
   labels: boolean;
   lanes: boolean;
   onFailure: () => void;
+  names?: Record<number, string>;
 }) {
   return (
     <Boundary onFailure={onFailure}>
       <Canvas
-        camera={{ position: [0, 310, 380], fov: 50, near: 0.1, far: 3000 }}
+        camera={{ position: [0, 430, 150], fov: 50, near: 0.1, far: 3000 }}
         dpr={[1, 1.5]}
+        raycaster={{
+          params: { Points: { threshold: 0.6 }, Mesh: {}, Line: { threshold: 1 }, LOD: {}, Sprite: {} },
+        }}
         frameloop="demand"
         gl={{ antialias: true, alpha: false }}
         onCreated={({ gl }) => {
@@ -367,13 +443,20 @@ export default function GalaxyScene({
         <Suspense fallback={null}>
           <Background />
           <Routes selected={selected} lanes={lanes} />
-          <Influence sectors={sectors} />
+          <Influence sectors={sectors} labels={labels} />
           <Systems sectors={sectors} onSelect={onSelect} onHover={onHover} />
           <mesh position={POSITIONS[selected]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null}>
             <torusGeometry args={[0.8, 0.05, 6, 32]} />
             <meshBasicMaterial color="#e67e22" toneMapped={false} />
           </mesh>
-          <Labels selected={selected} hover={hover} enabled={labels} />
+          {labels && (
+            <Html position={[0, 2, 0]} center zIndexRange={[2, 0]} style={{ pointerEvents: 'none' }}>
+              <span style={{ color: '#dac998', fontSize: 10, whiteSpace: 'nowrap', background: '#141719dd' }}>
+                Общий центр · 10 рукавов
+              </span>
+            </Html>
+          )}
+          <Labels selected={selected} hover={hover} enabled={labels} names={names} />
           <Camera command={command} selected={selected} />
         </Suspense>
       </Canvas>

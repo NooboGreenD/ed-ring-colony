@@ -24,6 +24,8 @@ await db.query('SELECT colonial_game_commit($1,0,$2)', [alice, JSON.stringify(ol
 const migrationAt = Date.now();
 await db.exec(readFileSync('supabase/migrations/20261205090000_colonial_galaxy_auto_shifts.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261206090000_colonial_galaxy_worlds.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261208090000_colonial_dense_galaxy.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261209090000_colonial_world_palette.sql', 'utf8'));
 const svc = pgliteClient({ db });
 const clock = await import(await bundleFile({ entry: 'src/lib/colonialGalaxyClock.ts' }));
 const now = () => Date.now();
@@ -35,7 +37,7 @@ const tickAt = async (user, tick) =>
   ]);
 async function reset() {
   await db.exec(
-    `TRUNCATE colonial_world_profiles CASCADE;INSERT INTO colonial_world_sectors(world_id,id) SELECT 1,generate_series(0,2610);UPDATE colonial_world_sectors SET owner=NULL,garrison=0,development=1,version=1,shield_until='epoch';UPDATE colonial_worlds SET revision=1;`,
+    `TRUNCATE colonial_world_profiles CASCADE;INSERT INTO colonial_world_sectors(world_id,id) SELECT 1,generate_series(0,26109);UPDATE colonial_world_sectors SET owner=NULL,garrison=0,development=1,version=1,shield_until='epoch';UPDATE colonial_worlds SET revision=1;`,
   );
 }
 async function seed(user, p = freshEmpire()) {
