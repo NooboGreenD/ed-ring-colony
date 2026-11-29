@@ -182,6 +182,7 @@ function drawBucket(target, mask, bucket, opacity, centerX, centerZ, scale, widt
         const tx = Math.min(tileX + ATLAS.size / 2 - 1, Math.floor(tileX + rx * (ATLAS.size / 2)));
         const ty = Math.min(tileY + ATLAS.size / 2 - 1, Math.floor(tileY + ry * (ATLAS.size / 2)));
         const tex = ATLAS.alpha[ty * ATLAS.size + tx];
+        const absorption = 1 - ATLAS.dust[ty * ATLAS.size + tx] * 0.86;
         const a = alpha * tex;
         if (a < 0.0025) continue;
 
@@ -189,17 +190,17 @@ function drawBucket(target, mask, bucket, opacity, centerX, centerZ, scale, widt
         // Буфер газа — RGBA: premultiplied свет + плотность, поэтому шаг 4.
         const index = pixel * 4;
         if (mode === 'add') {
-          target[index] += r * a;
-          target[index + 1] += g * a;
-          target[index + 2] += b * a;
+          target[index] += r * absorption * a;
+          target[index + 1] += g * absorption * a;
+          target[index + 2] += b * absorption * a;
         } else if (mode === 'veil') {
           // «Дымка»: облако непрозрачно для звёзд ровно настолько, насколько
           // плотное; накапливаем premultiplied-цвет и суммарную плотность.
           const k = target[index + 3];
           const over = a * (1 - k);
-          target[index] += r * over;
-          target[index + 1] += g * over;
-          target[index + 2] += b * over;
+          target[index] += r * absorption * over;
+          target[index + 1] += g * absorption * over;
+          target[index + 2] += b * absorption * over;
           target[index + 3] = k + over;
         } else {
           // mask — плотность затемнения, одна компонента на пиксель.

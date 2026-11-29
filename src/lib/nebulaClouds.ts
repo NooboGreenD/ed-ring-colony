@@ -24,11 +24,8 @@ export const EMISSIVE_OPACITY = 1;    // общий множитель свет�
  */
 export const EMISSIVE_ADDITIVE = false;
 export const DARK_OPACITY = 1;         // общий множитель плотности тёмных облаков
-/**
- * Размер клуба (доля диаметра облака) зависит от их числа: маленькая
- * планетарная туманность из полусотни мелких клубов выглядит как «скопление
- * точек», поэтому у компактных объектов клубы крупные и их немного.
- */
+/** Размер мягких клубов диффузного газа; для оболочек ниже используется
+ * отдельный тонкий профиль, чтобы не заполнять полость в центре. */
 export const PUFF_SIZE_MIN = 0.28;
 export const PUFF_SIZE_MAX = 0.8;
 export const PUFF_SIZE_TARGET = 28;    // число клубов, при котором доля диаметра = 0.34
@@ -55,18 +52,15 @@ export const MAX_PUFFS = 340;          // базовых клубов на од�
 export const PUFFS_PER_LY = 1 / 7;     // добавка клубов на световой год диаметра
 export const HALO_MIN_SIZE = 160;      // с какого диаметра добавляется гало
 export const HALO_ALPHA_SCALE = 0.18;  // гало намеренно тусклее обычных клубов
-/**
- * Игровой тон: в Elite Dangerous облако на карте — молочная дымка, а не неон.
- * Каталожные цвета (насыщенная маджента, лайм, оранж) приглушаются по
- * насыщенности, слегка поднимаются по светлоте и подмешиваются к прохладному
- * белому — так у туманности остаётся свой оттенок, но она перестаёт «светиться».
- */
-export const TONE_SATURATION = 0.55;   // множитель насыщенности каталожного цвета
-export const TONE_LIGHT_LIFT = 0.22;   // подъём светлоты к белому: 0…1 от остатка
-export const TONE_WHITE_MIX = 0.18;    // доля прохладного белого в цвете клуба
+/** Фотографический тон: сохраняем оттенок каталога и насыщенность газа.
+ * Минимальная примесь белого не должна превращать весь объект в молочный ком.
+ * Цвета художественные, а не калиброванная спектральная карта. */
+export const TONE_SATURATION = 0.82;   // множитель насыщенности каталожного цвета
+export const TONE_LIGHT_LIFT = 0.06;   // подъём светлоты к белому: 0…1 от остатка
+export const TONE_WHITE_MIX = 0.04;    // доля прохладного белого в цвете клуба
 export const TONE_WHITE: [number, number, number] = [0.82, 0.84, 1.0]; // линейный прохладный белый
 /** Подмешивание белого к куполу: у широкой дымки оттенок почти теряется. */
-export const DOME_WHITE_MIX = 0.3;
+export const DOME_WHITE_MIX = 0.06;
 export const ATLAS_TILE = 128;         // сторона плитки атласа 2×2, пиксели
 export const ALPHA_MIN = 0.004;        // ниже этого клуб неотличим от фона
 export const ALPHA_MAX = 0.9;          // выше — клуб превращается в плотное пятно
@@ -112,18 +106,15 @@ export const TARGET_PEAK: Record<NebulaKind, number> = {
  */
 export const CORE_WEIGHT = 0.7;
 
-/**
- * Число клубов по типу. У планетарных туманностей клубов мало и они крупные —
- * на карте такая туманность должна выглядеть одной мягкой точкой с ярким ядром,
- * а не россыпью мелких пятен.
- */
+/** У компактных оболочек достаточно перекрывающихся клубов, чтобы кольцо
+ * оставалось непрерывным. Диффузные облака используют более крупные клубы. */
 const PUFFS_BASE_BY_KIND: Record<NebulaKind, number> = {
   emission: 130,
   reflection: 84,
   cluster: 110,
   dark: 100,
-  planetary: 18,
-  remnant: 46,
+  planetary: 80,
+  remnant: 78,
 };
 
 /** Добавка клубов за световой год диаметра: крупные облака получают детали. */
@@ -298,7 +289,7 @@ function hslToRgb(h: number, sat: number, l: number): [number, number, number] {
 }
 
 /**
- * Игровой цвет туманности: гасит насыщенность каталога и подмешивает белый.
+ * Базовый цвет: слегка смягчает каталог без потери фотографической насыщенности.
  * Тёмные облака возвращаются как есть — см. комментарий внутри.
  */
 export function gameToneRgb(rgb: [number, number, number], kind: NebulaKind): [number, number, number] {
@@ -324,48 +315,72 @@ export function shiftRgb(rgb: [number, number, number], hueShift: number, satShi
 /**
  * Плитки атласа в виде массива альфы (0…1). Рендер превращает это в текстуру,
  * превью — в картинку, поэтому функция без DOM.
+ * Dust — отдельный канал поглощения, а не дополнительное белое свечение.
  */
-export function buildPuffAtlasData(): { size: number; tileCount: number; alpha: Float32Array } {
+export function buildPuffAtlasData(): { size: number; tileCount: number; alpha: Float32Array; dust: Float32Array } {
   const tile = ATLAS_TILE;
   const size = tile * 2;
   const alpha = new Float32Array(size * size);
+  const dust = new Float32Array(size * size);
   const noise = makeValueNoise(1337);
-
   for (let variant = 0; variant < 4; variant++) {
     const ox = (variant % 2) * tile;
     const oy = Math.floor(variant / 2) * tile;
-    // Низкая частота и всего три октавы: клуб должен быть мягким сгустком, а не
-    // «ватным шариком» с крапом — крап на карте читается как скопление точек.
-    const freq = 1.7 + variant * 0.55;
     for (let y = 0; y < tile; y++) {
       for (let x = 0; x < tile; x++) {
         const u = (x + 0.5) / tile - 0.5;
         const v = (y + 0.5) / tile - 0.5;
-        const r = Math.min(1, Math.hypot(u, v) * 2);
-        const base = Math.pow(Math.max(0, 1 - r), PUFF_FALLOFF);
+        const seed = variant * 5.7;
+        // Domain-warped, elongated ridges: ionisation fronts rather than
+        // independent round Gaussian blobs. Coarse structure survives zoom-out.
+        const wx = u * 5 + (noise(u * 4, v * 4, seed) - 0.5) * 2.8;
+        const wy = v * 5 + (noise(u * 4 + 9, v * 4, seed) - 0.5) * 2.8;
         let fbm = 0;
-        let amp = 0.55;
-        let f = freq;
-        for (let octave = 0; octave < 3; octave++) {
-          fbm += noise(u * f + variant * 7.3, v * f - variant * 3.1, variant * 5.7) * amp;
-          amp *= 0.45;
-          f *= 2.1;
+        let amplitude = 0.53;
+        let frequency = 1;
+        for (let octave = 0; octave < 5; octave++) {
+          fbm += noise(wx * frequency + seed, wy * frequency * 1.65, seed + 13) * amplitude;
+          frequency *= 2.03;
+          amplitude *= 0.48;
         }
-        const value = Math.max(0, Math.min(1, base * (0.7 + 0.5 * fbm)));
-        alpha[(y + oy) * size + (x + ox)] = value;
+        const warp = noise(wx * 0.65, wy * 0.65, seed + 7);
+        const radius = Math.hypot(u, v) * 2;
+        // Strict soft boundary: no visible square sprites or atlas seams.
+        const envelope = Math.pow(Math.max(0, 1 - radius * radius), 2.0);
+        const ridge = Math.pow(Math.max(0, 1 - Math.abs(fbm - 0.49) * 5.5), 3);
+        const density = 0.14 + Math.pow(Math.max(0, fbm), 1.6) * 1.4 + ridge * 0.65;
+        const index = (y + oy) * size + x + ox;
+        alpha[index] = envelope * density;
+        // Winding opaque dust lanes, feathered rather than pixel speckle.
+        dust[index] = Math.pow(Math.max(0, 1 - Math.abs(warp - 0.5) * 9), 3) * 0.88;
       }
     }
   }
-  // Нормируем атлас на общий пик: нормировка яркости облака рассчитывает
-  // текстуру как ATLAS_PEAK и обязана оставаться верной при правках формы.
   let peak = 0;
-  for (const value of alpha) if (value > peak) peak = value;
+  for (const value of alpha) peak = Math.max(peak, value);
   if (peak > 0) {
     const gain = ATLAS_PEAK / peak;
     for (let i = 0; i < alpha.length; i++) alpha[i] *= gain;
   }
+  return { size, tileCount: 4, alpha, dust };
+}
 
-  return { size, tileCount: 4, alpha };
+/** Spatially related colours, inspired by broadband nebula photography.
+ * Not a spectral measurement: catalogue hues remain the object's identity.
+ * Excitation separates blue/cyan inner gas from warmer, dustier outer fronts.
+ */
+export function photographicGasColor(
+  base: [number, number, number], kind: NebulaKind, excitation: number,
+): [number, number, number] {
+  if (kind === 'dark') return [...base];
+  const t = Math.max(0, Math.min(1, excitation));
+  const cool: [number, number, number] = kind === 'reflection' || kind === 'cluster'
+    ? [0.20, 0.40, 0.82] : [0.10, 0.53, 0.66];
+  const warm: [number, number, number] = kind === 'reflection' || kind === 'cluster'
+    ? [0.28, 0.34, 0.50] : [0.76, 0.12, 0.10];
+  const mix = kind === 'planetary' || kind === 'remnant' ? 0.8 : 0.68;
+  return base.map((channel, i) => channel * (1 - mix)
+    + (warm[i] * (1 - t) + cool[i] * t) * mix) as [number, number, number];
 }
 
 /* ── Сборка облака ───────────────────────────────────────────────────────── */
@@ -392,6 +407,7 @@ export function buildNebulaPuffs(
   const isDark = nebula.kind === 'dark';
   const count = puffCountFor(nebula);
   const shape = nebula.shape ?? 'cloud';
+  const shell = nebula.kind === 'planetary' || (nebula.kind === 'remnant' && shape !== 'filament');
   // Отношение осей из каталога (MinAx/MajAx): 1 — круглое облако, 0.25 — сильная
   // вытянутость. Ограничиваем снизу, чтобы облако не вырождалось в линию.
   const ratio = nebula.ratio != null ? Math.max(0.25, Math.min(1, nebula.ratio)) : null;
@@ -416,7 +432,7 @@ export function buildNebulaPuffs(
 
   // Доля диаметра облака, которую занимает один клуб. Чем больше клубов, тем
   // мельче каждый — иначе облако превращается в стопку круглых пятен.
-  const puffFraction = Math.max(
+  const puffFraction = shell ? 0.22 : Math.max(
     PUFF_SIZE_MIN,
     Math.min(PUFF_SIZE_MAX, 0.75 * Math.sqrt(PUFF_SIZE_TARGET / count)),
   );
@@ -426,11 +442,16 @@ export function buildNebulaPuffs(
   const pending: Array<{ x: number; y: number; z: number; size: number; rgb: [number, number, number]; weight: number }> = [];
 
   const emit = (x: number, y: number, z: number, core: number, sizeScale = 1, weightScale = 1) => {
+    const localRadius = Math.hypot(x - center.x, z - center.z) / Math.max(1, radius);
+    const excitation = Math.max(0, Math.min(1, shell
+      ? (0.98 - localRadius) * 4
+      : (1 - localRadius) * 1.1 + structure((x - center.x) / radius * 3,
+        (y - center.y) / radius * 3, (z - center.z) / radius * 3) * 0.25));
     const rgb = shiftRgb(
-      baseRgb,
+      photographicGasColor(baseRgb, nebula.kind, excitation),
       (rng() - 0.5) * 0.03,
       (rng() - 0.5) * 0.1,
-      (rng() - 0.5) * 0.08 + core * 0.08,
+      isDark ? 0 : (rng() - 0.5) * 0.04 + core * 0.04,
     );
     pending.push({
       x, y, z,
@@ -446,6 +467,18 @@ export function buildNebulaPuffs(
 
   /** Позиция клуба относительно центра; null — здесь дыра в облаке. */
   const place = (): { x: number; y: number; z: number; core: number } | null => {
+    if (shell) {
+      // Limb-brightened shell: retain an evacuated centre (no full-size dome).
+      const angle = rng() * Math.PI * 2;
+      const ringR = radius * (0.72 + rng() * 0.22);
+      const minor = ratio ?? 0.82;
+      return {
+        x: Math.cos(angle) * ringR,
+        y: Math.sin(angle) * ringR * 0.22 + (rng() - 0.5) * radius * 0.12,
+        z: Math.sin(angle) * ringR * minor,
+        core: 0.35 + rng() * 0.25,
+      };
+    }
     if (shape === 'arc') {
       const angle = arcStart + rng() * Math.PI * 1.72; // кольцо с разрывом
       const ringR = radius * (0.82 + rng() * 0.36);
@@ -459,7 +492,8 @@ export function buildNebulaPuffs(
 
     if (shape === 'filament') {
       const along = (rng() - 0.5) * 2 * radius;
-      const across = (rng() - 0.5) * radius * 0.36;
+      const across = Math.sin(along / radius * 2.6 + arcStart) * radius * 0.26
+        + (rng() - 0.5) * radius * 0.12;
       return {
         x: axis.x * along + side.x * across,
         y: (rng() - 0.5) * radius * 0.16,
@@ -507,7 +541,7 @@ export function buildNebulaPuffs(
         placed.core, 1, weightScale,
       );
       // Спутник рядом с родителем: та же логика раскладки, но мельче и тише.
-      if (rng() < DETAIL_CHANCE) {
+      if (!shell && rng() < DETAIL_CHANCE) {
         const spread = nebula.size * puffFraction * 0.35;
         emit(
           anchor.x + placed.x + (rng() - 0.5) * spread,
@@ -521,7 +555,7 @@ export function buildNebulaPuffs(
     }
 
     // Разреженное гало: крупные туманности видно и на дальнем плане карты.
-    if (nebula.size >= HALO_MIN_SIZE && !isDark) {
+    if (nebula.size >= HALO_MIN_SIZE && !isDark && !shell) {
       for (let i = 0; i < 7; i++) {
         const angle = rng() * Math.PI * 2;
         const r = radius * (1.05 + rng() * 0.5);
@@ -542,16 +576,18 @@ export function buildNebulaPuffs(
 
   // Купол: широкий тусклый клуб на всё облако. Без него между деталями видны
   // промежутки и туманность выглядит набором отдельных пятен.
-  pending.push({
-    x: center.x,
-    y: center.y,
-    z: center.z,
-    size: nebula.size * 1.25,
-    rgb: isDark ? baseRgb : mixWhite(baseRgb, DOME_WHITE_MIX),
-    weight: 0.34,
-  });
-  bucket.rotations.push(0);
-  bucket.tiles.push(0);
+  if (!shell) {
+    pending.push({
+      x: center.x,
+      y: center.y,
+      z: center.z,
+      size: nebula.size * 1.25,
+      rgb: isDark ? baseRgb : mixWhite(baseRgb, DOME_WHITE_MIX),
+      weight: 0.12,
+    });
+    bucket.rotations.push(0);
+    bucket.tiles.push(0);
+  }
 
   flushNebula(nebula, pending, bucket, emissiveAdditive);
 }

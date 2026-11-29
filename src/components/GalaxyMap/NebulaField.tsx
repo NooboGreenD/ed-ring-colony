@@ -1,30 +1,16 @@
 'use client';
 
 /**
- * Туманности на карте галактики.
+ * Астрофотографический слой туманностей: волокнистый газ, поглощающие
+ * пылевые прожилки, холодные внутренние области и тёплые внешние фронты.
+ * Планетарные туманности рисуются полыми оболочками; каталожные нити и дуги
+ * сохраняют свою форму. Это процедурная интерпретация, не фотограмметрия.
  *
- * Раньше слой состоял из 15 000 аддитивных точек размером в сотни св. лет —
- * получались «яркие скопления точек» вместо газа, да ещё и по короткому списку
- * из двенадцати туманностей. Теперь облако собирается из крупных мягких
- * билбордов-«клубов»: их много, они перекрываются и вместе дают ту самую
- * полупрозрачную дымку, которая видна на карте в самой игре.
- *
- * Что даёт «игровой» вид:
- *  - клубы крупные и мягкие — читаются как газ, не как точки;
- *  - облако рисуется «дымкой» (обычное смешивание, как в игре): оно и светит,
- *    и заслоняет звёзды за собой, поэтому рядом с ним видна плотность, а не
- *    свечение поверх звёздного поля (аддитивный режим доступен через
- *    EMISSIVE_ADDITIVE в @/lib/nebulaClouds — им собран второй вариант превью);
- *  - силуэт задаётся шумом и типом объекта (дуга Петли Барнарда, нити Вуали,
- *    силуэт Конской головы, яркое ядро планетарных туманностей);
- *  - тёмные туманности не светятся, а гасят звёзды за собой;
- *  - внутри облака туманность растворяется — как при близком подлёте в игре.
- *
- * Геометрия облаков считается в `@/lib/nebulaClouds` (чистая математика,
- * проверяется тестом), здесь — только материал, текстура и подписи.
+ * Общая математика и двухканальный атлас — в `@/lib/nebulaClouds`.
+ * По-прежнему два instanced-меша; шум считается один раз на CPU, не на кадре.
  */
 
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Html } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -83,7 +69,7 @@ export const NEBULA_KIND_ORDER: NebulaKind[] = [
 /* ── Текстура ────────────────────────────────────────────────────────────── */
 
 function createPuffTexture(): THREE.CanvasTexture {
-  const { size, alpha } = buildPuffAtlasData();
+  const { size, alpha, dust } = buildPuffAtlasData();
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -92,14 +78,14 @@ function createPuffTexture(): THREE.CanvasTexture {
   for (let i = 0; i < alpha.length; i++) {
     const value = Math.round(alpha[i] * 255);
     image.data[i * 4] = value;
-    image.data[i * 4 + 1] = value;
+    image.data[i * 4 + 1] = Math.round(dust[i] * 255);
     image.data[i * 4 + 2] = value;
     image.data[i * 4 + 3] = 255;
   }
   ctx.putImageData(image, 0, 0);
 
   const texture = new THREE.CanvasTexture(canvas);
-  texture.minFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
   texture.needsUpdate = true;
   return texture;
@@ -190,12 +176,15 @@ const FRAGMENT_SHADER = /* glsl */ `
     vec2 cell = vec2(mod(vTile, 2.0), floor(vTile / 2.0));
     // Атлас 2×2 с отступом, чтобы не подмешивались соседние плитки.
     vec2 uv = cell * 0.5 + 0.012 + clamp(vUv, 0.0, 1.0) * (0.5 - 0.024);
-    float tex = texture2D(uMap, uv).r;
+    vec2 gas = texture2D(uMap, uv).rg;
+    float tex = gas.r;
 
     float alpha = vAlpha * tex * uOpacity;
     if (alpha < 0.0025) discard;
 
-    gl_FragColor = vec4(vColor, alpha);
+    // Absorbing dust stays dark instead of becoming white additive glow.
+    vec3 gasColor = vColor * (1.0 - gas.g * 0.86);
+    gl_FragColor = vec4(gasColor, alpha);
   }
 `;
 
@@ -264,6 +253,16 @@ export function NebulaField({
     () => createPuffMaterial(texture, DARK_OPACITY, THREE.NormalBlending),
     [texture],
   );
+
+  useEffect(() => () => {
+    emissiveGeometry.dispose();
+    darkGeometry.dispose();
+  }, [emissiveGeometry, darkGeometry]);
+  useEffect(() => () => {
+    texture.dispose();
+    emissiveMaterial.dispose();
+    darkMaterial.dispose();
+  }, [texture, emissiveMaterial, darkMaterial]);
 
   // Сколько пикселей занимает один световой год на текущем зуме: нужно, чтобы
   // держать минимальный экранный размер облака при любом отдалении камеры.
