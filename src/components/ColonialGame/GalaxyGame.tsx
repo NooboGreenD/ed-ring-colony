@@ -1,5 +1,6 @@
 'use client';
 import BuildingIcon from './BuildingIcon';
+import AchievementsPanel from './AchievementsPanel';
 import ExpeditionPanel from './ExpeditionPanel';
 import AdministratorPanel from './AdministratorPanel';
 import { DysonPanel, FleetPanel } from './EmpireDevelopment';
@@ -28,7 +29,6 @@ import {
   systemName,
   GALAXY_SIZE,
   SPECIAL_POINTS,
-  BADGES,
   empireLevel,
   empireProduction,
   sectorError,
@@ -786,39 +786,7 @@ export default function GalaxyGame() {
                   )}
                 </section>
               )}
-              {view === 'achievements' && profile && (
-                <section className={styles.page}>
-                  <small>ХРОНИКА КОМАНДИРА</small>
-                  <h1>
-                    Достижения · {profile.badges.length} / {Object.keys(BADGES).length}
-                  </h1>
-                  <div className={styles.badges}>
-                    {Object.entries(BADGES).map(([k, v]) => (
-                      <article
-                        key={k}
-                        className={
-                          profile.badges.includes(k as keyof typeof BADGES) ? styles.unlocked : undefined
-                        }
-                      >
-                        <span>◇</span>
-                        <h2>{v.name}</h2>
-                        <p>{v.text}</p>
-                        <small>
-                          {profile.badges.includes(k as keyof typeof BADGES)
-                            ? 'ПОЛУЧЕНО · +75 XP'
-                            : 'ЕЩЁ НЕ ОТКРЫТО'}
-                        </small>
-                      </article>
-                    ))}
-                  </div>
-                  {profile.legacyBadges.length > 0 && (
-                    <p>
-                      Сохранено исторических ачивок прежних правил: {profile.legacyBadges.length}. Они не
-                      влияют на влияние в новой галактике.
-                    </p>
-                  )}
-                </section>
-              )}
+              {view === 'achievements' && profile && <AchievementsPanel profile={profile} owned={owned} />}
               {view === 'ranking' && profile && (
                 <section className={styles.page}>
                   <small>СОРЕВНОВАНИЕ КОМАНДИРОВ</small>

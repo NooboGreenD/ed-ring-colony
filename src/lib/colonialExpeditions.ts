@@ -1,3 +1,4 @@
+import { recordAchievements } from './colonialAchievements.ts';
 import type { Empire, Technology } from './colonialGalaxy.ts';
 import { RESOURCE_NAMES, type Stock, type Resource } from './colonialGame.ts';
 import { skillRank } from './colonialEmpireSkills.ts';
@@ -145,6 +146,7 @@ export function settleExpeditionReturns(p: Empire, now: number) {
     ].slice(0, 48);
   }
   state.active = state.active.filter((f) => f.returnsAt > now);
+  recordAchievements(n);
   return { profile: n, completed: due.length };
 }
 const record = (v: unknown): v is Record<string, unknown> =>
