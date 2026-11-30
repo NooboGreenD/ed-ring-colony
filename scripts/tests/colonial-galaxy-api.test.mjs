@@ -806,3 +806,27 @@ test('GET credits returned cargo once without advancing economic cursor; old com
     409,
   );
 });
+
+test('achievement counters and ranks commit atomically once under racing commands; GET and forged intents cannot award XP or progress', async () => {
+  await reset();
+  const p = freshEmpire(300);
+  p.badges = ['pioneer'];
+  p.achievementProgress = { pioneer: 9 };
+  await seed(alice, p);
+  const initial = (await read()).body;
+  for (const forged of [
+    { ...claim, achievementProgress: { pioneer: 50 } },
+    { op: 'achievement', id: 'pioneer', rank: 3 },
+  ])
+    assert.equal((await post(initial.account, initial.world, forged)).status, 400);
+  const responses = await Promise.all([
+    post(initial.account, initial.world, claim),
+    post(initial.account, initial.world, claim),
+  ]);
+  assert.deepEqual(responses.map((r) => r.status).sort(), [200, 409]);
+  const saved = (await read()).body.account;
+  assert.equal(saved.profile.achievementProgress.pioneer, 10);
+  assert.equal(saved.profile.xp, 300);
+  assert.deepEqual((await read()).body.account, saved);
+  assert.equal(saved.profile.badges.filter((b) => b === 'pioneer').length, 1);
+});

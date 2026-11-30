@@ -428,3 +428,36 @@ test('fleet screen creates paid ship orders and recruits/trains a commander thro
     await h.close();
   }
 });
+
+test('achievement gallery renders distinct ranked medals, filters categories and shows real thresholds without posting commands', async () => {
+  const p = freshEmpire();
+  p.badges = ['foundation'];
+  p.achievementProgress = { foundation: 6, wealth: 10000, pioneer: 9 };
+  const h = await harness({ profile: p });
+  try {
+    await h.click(h.find('Достижения'));
+    const doc = h.dom.window.document,
+      panel = doc.querySelector('[aria-label="Зал достижений"]');
+    assert.ok(panel);
+    assert.equal(panel.querySelectorAll('[data-achievement]').length, 20);
+    assert.equal(panel.querySelector('[data-achievement="foundation"]').dataset.rank, '2');
+    assert.equal(panel.querySelectorAll('[aria-label="Прогресс: Первая колония"]').length, 1);
+    await h.click(panel.querySelector('[aria-label="Достижение: Первая колония · Серебро"]'));
+    assert.match(panel.querySelector('[aria-label="Выбранное достижение"]').textContent, /12 объектов/);
+    const categories = panel.querySelector('[aria-label="Категории достижений"]');
+    await h.click([...categories.querySelectorAll('button')].find((b) => b.textContent.includes('Флот')));
+    assert.equal(panel.querySelectorAll('[data-achievement]').length, 3);
+    await h.act(async () => {
+      const select = panel.querySelector('select');
+      select.value = 'gold';
+      select.dispatchEvent(new h.dom.window.Event('change', { bubbles: true }));
+    });
+    assert.match(panel.textContent, /Медали не найдены/);
+    await h.click(h.find('Сбросить фильтры'));
+    assert.equal(panel.querySelectorAll('[data-achievement]').length, 20);
+    assert.equal(h.calls.filter((c) => c.command).length, 0);
+    assert.equal(h.state().profile.xp, 0);
+  } finally {
+    await h.close();
+  }
+});

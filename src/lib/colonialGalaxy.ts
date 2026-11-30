@@ -1,4 +1,10 @@
 import {
+  recordAchievements,
+  countAchievement,
+  validAchievementProgress,
+  type AchievementProgress,
+} from './colonialAchievements.ts';
+import {
   planExpedition,
   settleExpeditionReturns,
   validExpeditions,
@@ -123,6 +129,7 @@ export type Empire = {
   tech: Record<Technology, number>;
   skills?: Partial<Record<EmpireSkill, number>>;
   expeditions?: ExpeditionState;
+  achievementProgress?: AchievementProgress;
   badges: Badge[];
   legacyBadges: string[];
   lastAdvanceAt: number;
@@ -275,7 +282,12 @@ export function restoreEmpire(raw: unknown): Empire | null {
         if (!Object.hasOwn(tech, k)) tech[k] = 0;
       p = { ...p, tech };
     }
-    if (!validFleet(p.fleet) || !validExpeditions(p.expeditions)) return null;
+    if (
+      !validFleet(p.fleet) ||
+      !validExpeditions(p.expeditions) ||
+      !validAchievementProgress(p.achievementProgress)
+    )
+      return null;
     if (
       p.skills !== undefined &&
       (!p.skills ||
@@ -532,6 +544,10 @@ export function applyEmpire(
 ): { profile: Empire; sector?: SectorState; message: string; defender?: Empire } {
   const n = structuredClone(p);
   const { now, user, sectors } = context;
+  recordAchievements(
+    n,
+    sectors.filter((s) => s.owner === user),
+  );
   let changed: SectorState | undefined;
   let defender: Empire | undefined;
   let message = 'Приказ выполнен.';
@@ -571,6 +587,12 @@ export function applyEmpire(
       n.colony.integrity = Math.min(100, n.colony.integrity + development.repair);
       message = `Смена ${n.colony.cycle}. Доход форпостов: ${owned.length}.`;
     }
+    if (arrived)
+      countAchievement(
+        n,
+        'merchant',
+        p.colony.freight.filter((f) => f.eta === 1 && f.cargo !== 'credits').length,
+      );
     award('foundation', n.colony.sites.some(Boolean));
     award('merchant', arrived);
     award(
@@ -634,6 +656,11 @@ export function applyEmpire(
     if (error) throw Error(error);
     if (!context.defender) throw Error('Профиль защитника недоступен. Обновите карту.');
     defender = structuredClone(context.defender);
+    const defenderOwner = sectors.find((s) => s.id === c.sector)?.owner;
+    recordAchievements(
+      defender,
+      sectors.filter((s) => s.owner === defenderOwner),
+    );
     n.fleet ??= freshFleet();
     defender.fleet ??= freshFleet();
     spendFleet(n.colony.stock, sectorCost(order));
@@ -746,7 +773,10 @@ export function applyEmpire(
       if (c.mode === 'attack') {
         n.captures++;
         award('conqueror', true);
-      } else award('pioneer', true);
+      } else {
+        countAchievement(n, 'pioneer', 1);
+        award('pioneer', true);
+      }
       message = `${GALAXY[c.sector].name}: ${c.mode === 'claim' ? 'форпост основан' : 'система захвачена'}. Защита на 10 минут.`;
     } else {
       changed.garrison = Math.max(1, target.garrison - Math.floor(c.strength / 2));
@@ -762,6 +792,10 @@ export function applyEmpire(
     8
   )
     n.expansionUnlocked = true;
+  recordAchievements(n, [
+    ...sectors.filter((s) => s.owner === user && s.id !== changed?.id),
+    ...(changed?.owner === user ? [changed] : []),
+  ]);
   n.bestScore = baseInfluence(n);
   return { profile: n, sector: changed, message, ...(defender ? { defender } : {}) };
 }
@@ -849,6 +883,10 @@ export function advanceDueEmpire(
         }
       }
     }
+    recordAchievements(
+      p,
+      rows.filter((s) => s.owner === context.user),
+    );
     shifts++;
     next += SHIFT_MS;
   }

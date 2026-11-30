@@ -1255,3 +1255,81 @@ test('expedition skill tree buys functional dispatch bonuses and preserves activ
   await expect(panel.getByLabel('Занято групп: 1 из 2')).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Отправить: Разведка обломков' })).toBeEnabled();
 });
+
+for (const width of [390, 1440]) {
+  test(`ranked achievement gallery has graphic medals, safe filters and persistent progress at ${width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    test.setTimeout(90000);
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const p = freshEmpire(800);
+    p.badges = ['foundation', 'scientist', 'pioneer'];
+    p.achievementProgress = {
+      foundation: 6,
+      scientist: 20,
+      pioneer: 9,
+      wealth: 100000,
+      armada: 20,
+      expeditions: 24,
+    };
+    const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
+    await page.getByRole('button', { name: 'Достижения', exact: true }).click();
+    const panel = page.getByRole('region', { name: 'Зал достижений' }),
+      gallery = panel.getByLabel('Медали колонии'),
+      inspector = panel.getByRole('complementary', { name: 'Выбранное достижение' });
+    await expect(panel.getByRole('heading', { name: 'Зал достижений', exact: true })).toBeVisible();
+    await expect(gallery.locator('[data-achievement]')).toHaveCount(20);
+    await expect(gallery.locator('[data-achievement-medal]')).toHaveCount(20);
+    await expect(gallery.locator('[data-achievement="wealth"]')).toHaveAttribute('data-rank', '3');
+    await gallery.getByRole('button', { name: 'Достижение: Первая колония · Серебро', exact: true }).click();
+    await expect(inspector.getByRole('heading', { name: 'Первая колония', exact: true })).toBeVisible();
+    await expect(inspector.getByLabel('Ранги: Первая колония')).toContainText('12 объектов');
+    await expect(inspector).toContainText('+75 XP уже получена');
+    await panel
+      .getByRole('group', { name: 'Категории достижений' })
+      .getByRole('button', { name: /Флот/ })
+      .click();
+    await expect(gallery.locator('[data-achievement]')).toHaveCount(3);
+    await panel.getByRole('combobox', { name: 'Состояние достижений' }).selectOption('gold');
+    await expect(gallery.getByText('Медали не найдены')).toBeVisible();
+    await gallery.getByRole('button', { name: 'Сбросить фильтры' }).click();
+    await panel.getByRole('searchbox', { name: 'Поиск достижений' }).fill('горизонт');
+    await expect(gallery.locator('[data-achievement]')).toHaveCount(1);
+    await gallery.getByRole('button', { name: 'Достижение: За горизонт · Бронза', exact: true }).click();
+    await expect(inspector.getByLabel('Ранги: За горизонт')).toContainText('25 возвращений');
+    await panel.getByRole('searchbox', { name: 'Поиск достижений' }).fill('');
+    await expect(gallery.locator('[data-achievement]')).toHaveCount(20);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await panel.screenshot({ path: `.cache/achievements-${width}.png` });
+    expect(f.writes).toBe(0);
+    expect(f.worlds.get(1)!.account!.profile.xp).toBe(800);
+    await page.reload();
+    await page.getByRole('button', { name: 'Достижения', exact: true }).click();
+    await expect(gallery.locator('[data-achievement="foundation"]')).toHaveAttribute('data-rank', '2');
+    expect(f.writes).toBe(0);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('fully completed collection shows all sixty ranks and no false next reward', async ({
+  page,
+  baseURL,
+}) => {
+  const { ACHIEVEMENTS, ACHIEVEMENT_IDS } = await import('../../src/lib/colonialAchievements');
+  const p = freshEmpire();
+  p.achievementProgress = Object.fromEntries(
+    ACHIEVEMENT_IDS.map((id) => [id, ACHIEVEMENTS[id].thresholds[2]]),
+  );
+  const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
+  await page.getByRole('button', { name: 'Достижения', exact: true }).click();
+  const panel = page.getByRole('region', { name: 'Зал достижений' });
+  await expect(panel.getByText('Хранитель галактики', { exact: true })).toBeVisible();
+  await expect(panel.getByText('Коллекция завершена · все 60 рангов')).toBeVisible();
+  await expect(panel.getByLabel('Ближайшие награды')).toHaveCount(0);
+  await expect(panel.locator('[data-achievement][data-rank="3"]')).toHaveCount(20);
+  expect(f.writes).toBe(0);
+});
