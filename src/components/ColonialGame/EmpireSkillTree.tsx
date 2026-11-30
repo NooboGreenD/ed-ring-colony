@@ -14,17 +14,18 @@ import DevelopmentTree from './DevelopmentTree';
 import DevelopmentIcon from './DevelopmentIcon';
 import styles from './DevelopmentTree.module.css';
 const paths: Record<EmpireSkill, { angle: number; branch: DevelopmentBranch; label: string[] }> = {
-  quartermaster: { angle: -164, branch: 'civil', label: ['Интендант'] },
-  financier: { angle: -131.2, branch: 'civil', label: ['Финансовый', 'управляющий'] },
-  scientist: { angle: -98.4, branch: 'civil', label: ['Научный', 'куратор'] },
-  metallurgist: { angle: -65.6, branch: 'industry', label: ['Мастер', 'металлургии'] },
-  engineer: { angle: -32.8, branch: 'industry', label: ['Аварийный', 'инженер'] },
-  navigator: { angle: 0, branch: 'navy', label: ['Астрокартограф'] },
-  tactician: { angle: 32.8, branch: 'navy', label: ['Тактик', 'спасения'] },
-  pathfinder: { angle: 65.6, branch: 'expedition', label: ['Руководитель', 'экспедиций'] },
-  provisioner: { angle: 98.4, branch: 'expedition', label: ['Экспедиционный', 'интендант'] },
-  scavenger: { angle: 131.2, branch: 'expedition', label: ['Искатель', 'ценностей'] },
-  dispatcher: { angle: 164, branch: 'expedition', label: ['Диспетчер', 'экспедиций'] },
+  quartermaster: { angle: -165, branch: 'civil', label: ['Интендант'] },
+  financier: { angle: -135, branch: 'civil', label: ['Финансовый', 'управляющий'] },
+  governor: { angle: -105, branch: 'civil', label: ['Колониальный', 'управляющий'] },
+  scientist: { angle: -75, branch: 'civil', label: ['Научный', 'куратор'] },
+  metallurgist: { angle: -45, branch: 'industry', label: ['Мастер', 'металлургии'] },
+  engineer: { angle: -15, branch: 'industry', label: ['Аварийный', 'инженер'] },
+  navigator: { angle: 15, branch: 'navy', label: ['Астрокартограф'] },
+  tactician: { angle: 45, branch: 'navy', label: ['Тактик', 'спасения'] },
+  pathfinder: { angle: 75, branch: 'expedition', label: ['Руководитель', 'экспедиций'] },
+  provisioner: { angle: 105, branch: 'expedition', label: ['Экспедиционный', 'интендант'] },
+  scavenger: { angle: 135, branch: 'expedition', label: ['Искатель', 'ценностей'] },
+  dispatcher: { angle: 165, branch: 'expedition', label: ['Диспетчер', 'экспедиций'] },
 };
 export default function EmpireSkillTree({
   profile,
