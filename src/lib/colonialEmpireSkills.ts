@@ -1,6 +1,13 @@
 import type { Empire } from './colonialGalaxy.ts';
 
 export const EMPIRE_SKILLS = {
+  financier: {
+    name: 'Финансовый управляющий',
+    description:
+      '+50 кредитов за смену за ранг: +50 / +100 / +150. Постоянный доход независимо от форпостов и работающих зданий. Поступает в конце смены, без множителей спутников и Сферы Дайсона. Не увеличивает выручку рынка или награды экспедиций.',
+    max: 3,
+    level: 3,
+  },
   quartermaster: {
     name: 'Интендант',
     description: '+2 снабжения за смену за ранг, независимо от форпостов. Прибавка поступает в конце смены.',
@@ -73,6 +80,7 @@ export const empireSkillPoints = (p: Pick<Empire, 'xp' | 'skills'>) =>
   Math.max(0, Math.floor(p.xp / 200) - Object.values(p.skills ?? {}).reduce((n, v) => n + (v ?? 0), 0));
 export function skillDependencies(skill: EmpireSkill): { skill: EmpireSkill; rank: number }[] {
   switch (skill) {
+    case 'financier':
     case 'pathfinder':
     case 'provisioner':
     case 'scientist':
@@ -111,6 +119,8 @@ export function empireSkillRequirements(p: Pick<Empire, 'xp' | 'skills'>, skill:
 }
 export function empireSkillEffect(skill: EmpireSkill, rank: number) {
   switch (skill) {
+    case 'financier':
+      return `+${50 * rank} кредитов за смену`;
     case 'pathfinder':
       return `−${rank * 10}% времени новых ресурсных миссий`;
     case 'provisioner':

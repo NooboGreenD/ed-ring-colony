@@ -24,6 +24,7 @@ export type DevelopmentIcon =
   | 'navigation'
   | 'doctrine'
   | 'recovery'
+  | 'financier'
   | 'quartermaster'
   | 'scientist'
   | 'metallurgist'

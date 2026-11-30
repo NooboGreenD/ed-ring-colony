@@ -1122,7 +1122,7 @@ for (const width of [390, 1440]) {
       .getByRole('button', { name: /^Навыки координатора/ })
       .click();
     tree = page.getByRole('region', { name: 'Навыки координатора', exact: true });
-    await expect(tree.locator('[data-tree-rank]')).toHaveCount(29);
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(32);
     await tree.locator('[data-development-select="scientist"]').click();
     await expect(tree.getByRole('button', { name: 'Изучить навык · 1 очко', exact: true })).toBeDisabled();
     await expect(tree.getByLabel('Условия навыка')).toContainText('Интендант · ранг 1');
@@ -1404,6 +1404,65 @@ for (const width of [390, 1440]) {
     await economy.screenshot({ path: `.cache/industry-economy-${width}.png` });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     expect(f.writes).toBe(1);
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`Financial coordinator skill increases real shift income and persists at ${width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const p = freshEmpire(800);
+    p.colony.stock.supplies = 1000;
+    while (nextEvent(p.colony).title !== 'Спокойный сектор') p.colony.seed++;
+    const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
+    await page.getByRole('button', { name: 'Технологии', exact: true }).click();
+    await page
+      .getByRole('group', { name: 'Вид развития' })
+      .getByRole('button', { name: /^Навыки координатора/ })
+      .click();
+    const tree = page.getByRole('region', { name: 'Навыки координатора', exact: true });
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(32);
+    await tree.locator('[data-development-select="financier"]').click();
+    await expect(tree.getByRole('heading', { name: 'Финансовый управляющий', exact: true })).toBeVisible();
+    await expect(tree.getByLabel('Условия навыка')).toContainText('Интендант · ранг 1');
+    const learn = tree.getByRole('button', { name: 'Изучить навык · 1 очко', exact: true });
+    await expect(learn).toBeDisabled();
+    await tree.locator('[data-development-select="quartermaster"]').click();
+    await learn.click();
+    await tree.locator('[data-development-select="financier"]').click();
+    const world = f.worlds.get(1)!;
+    for (let rank = 1; rank <= 3; rank++) {
+      await learn.click();
+      await expect.poll(() => world.account!.profile.skills?.financier).toBe(rank);
+      await expect(tree).toContainText(`+${50 * rank} кредитов за смену`);
+    }
+    await expect(tree.getByRole('button', { name: 'Максимальный ранг', exact: true })).toBeDisabled();
+    await expect(tree).toContainText('Очков навыков: 0');
+    expect(world.account!.profile.colony.stock.credits).toBe(p.colony.stock.credits);
+    await tree.screenshot({ path: `.cache/financier-skill-${width}.png` });
+    await page.getByRole('button', { name: 'Колония', exact: true }).click();
+    await expect(page.getByLabel('Эффекты развития')).toContainText('Кредиты +150');
+    const before = structuredClone(world.account!.profile),
+      forecast = empireProduction(before, []);
+    expect(forecast.development.gain.credits).toBe(150);
+    world.account!.nextShiftAt = await page.evaluate(() => Date.now());
+    await page.getByRole('button', { name: 'Обновить галактику', exact: true }).click();
+    await expect.poll(() => world.account!.profile.colony.cycle).toBe(before.colony.cycle + 1);
+    expect(world.account!.profile.colony.stock.credits).toBe(
+      before.colony.stock.credits + forecast.net.credits,
+    );
+    await page.reload();
+    await page.getByRole('button', { name: 'Колония', exact: true }).click();
+    await expect(page.getByLabel('Эффекты развития')).toContainText('Кредиты +150');
+    expect(world.account!.profile.skills?.financier).toBe(3);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    expect(f.writes).toBe(4);
     expect(errors).toEqual([]);
   });
 }
