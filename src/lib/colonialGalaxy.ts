@@ -133,6 +133,8 @@ export type Empire = {
   skills?: Partial<Record<EmpireSkill, number>>;
   expeditions?: ExpeditionState;
   achievementProgress?: AchievementProgress;
+  /** Systems already rewarded or owned before this reward was introduced. Per world. */
+  colonizationRewards?: number[];
   badges: Badge[];
   legacyBadges: string[];
   lastAdvanceAt: number;
@@ -274,6 +276,16 @@ export function restoreEmpire(raw: unknown): Empire | null {
       !restoreGame(JSON.stringify(p.colony)) ||
       p.colony.endless !== true ||
       p.colony.outcome !== 'playing'
+    )
+      return null;
+    if (
+      p.colonizationRewards !== undefined &&
+      (!Array.isArray(p.colonizationRewards) ||
+        p.colonizationRewards.length > GALAXY_SIZE ||
+        !Array.from(p.colonizationRewards).every(
+          (id: unknown) => Number.isInteger(id) && (id as number) >= 0 && (id as number) < GALAXY_SIZE,
+        ) ||
+        new Set(p.colonizationRewards).size !== p.colonizationRewards.length)
     )
       return null;
     if (p.tech) {
@@ -557,6 +569,14 @@ export function administratorStatus(p: Empire, owned: Pick<SectorState, 'id' | '
     progress: p.administrationProgress ?? 0,
   };
 }
+export const NEW_COLONY_XP = 50;
+/** Seed legacy/current holdings without retroactive XP. Never mutates caller-owned profiles. */
+function rememberColonies(p: Empire, owned: Pick<SectorState, 'id'>[]) {
+  const rewarded = new Set(p.colonizationRewards ?? []);
+  for (const sector of owned) rewarded.add(sector.id);
+  if (rewarded.size) p.colonizationRewards = [...rewarded];
+  return rewarded;
+}
 export function applyEmpire(
   p: Empire,
   c: EmpireCommand,
@@ -568,6 +588,17 @@ export function applyEmpire(
     n,
     sectors.filter((s) => s.owner === user),
   );
+  const rewardedColonies = rememberColonies(
+    n,
+    sectors.filter((s) => s.owner === user),
+  );
+  const colonizationReward = (id: number) => {
+    if (rewardedColonies.has(id)) return '';
+    rewardedColonies.add(id);
+    n.colonizationRewards = [...rewardedColonies];
+    n.xp += NEW_COLONY_XP;
+    return ` Бонус новой колонии: +${NEW_COLONY_XP} XP.`;
+  };
   let changed: SectorState | undefined;
   let defender: Empire | undefined;
   let message = 'Приказ выполнен.';
@@ -682,6 +713,10 @@ export function applyEmpire(
       defender,
       sectors.filter((s) => s.owner === defenderOwner),
     );
+    rememberColonies(
+      defender,
+      sectors.filter((s) => s.owner === defenderOwner),
+    );
     n.fleet ??= freshFleet();
     defender.fleet ??= freshFleet();
     spendFleet(n.colony.stock, sectorCost(order));
@@ -704,6 +739,7 @@ export function applyEmpire(
       changed.shieldUntil = now + SHIELD_MS;
       n.captures++;
       award('conqueror', true);
+      message += colonizationReward(c.sector);
     }
     n.expeditionReadyAt = now + expeditionDuration(n);
     log(message);
@@ -798,7 +834,17 @@ export function applyEmpire(
         countAchievement(n, 'pioneer', 1);
         award('pioneer', true);
       }
-      message = `${GALAXY[c.sector].name}: ${c.mode === 'claim' ? 'форпост основан' : 'система захвачена'}. Защита на 10 минут.`;
+      message =
+        `${GALAXY[c.sector].name}: ${c.mode === 'claim' ? 'форпост основан' : 'система захвачена'}. Защита на 10 минут.` +
+        colonizationReward(c.sector);
+      // Persist legacy defender holdings atomically with a garrison-only capture, too.
+      if (target.owner && context.defender) {
+        defender = structuredClone(context.defender);
+        rememberColonies(
+          defender,
+          sectors.filter((s) => s.owner === target.owner),
+        );
+      }
     } else {
       changed.garrison = Math.max(1, target.garrison - Math.floor(c.strength / 2));
       message = `${GALAXY[c.sector].name}: атака отражена. Гарнизон противника: ${changed.garrison}. Ресурсы экспедиции израсходованы.`;

@@ -1533,3 +1533,52 @@ for (const width of [390, 1440]) {
     expect(errors).toEqual([]);
   });
 }
+
+for (const width of [390, 1440]) {
+  test(`New colony awards coordinator XP once and blocks reclaim farming at ${width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const p = freshEmpire(150);
+    p.badges = ['pioneer'];
+    p.colony.stock.credits = 5000;
+    p.colony.stock.alloy = p.colony.stock.parts = 1000;
+    const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
+    const world = f.worlds.get(1)!;
+    await expect(page.getByLabel('Бонус за новую колонию')).toContainText('+50 XP');
+    await page.getByRole('button', { name: 'Основать форпост', exact: true }).click();
+    await expect.poll(() => world.account!.profile.xp).toBe(200);
+    expect(world.account!.profile.colonizationRewards).toEqual([0]);
+    expect(world.account!.profile.colony.journal[0].text).toContain('Бонус новой колонии: +50 XP');
+    await page.getByRole('button', { name: 'Технологии', exact: true }).click();
+    await expect(page.getByText(/Уровень координатора: 2 · 200 XP/)).toBeVisible();
+    await page
+      .getByRole('group', { name: 'Вид развития' })
+      .getByRole('button', { name: /^Навыки координатора/ })
+      .click();
+    const tree = page.getByRole('region', { name: 'Навыки координатора', exact: true });
+    await expect(tree).toContainText('Очков навыков: 1');
+    await tree.locator('[data-development-select="quartermaster"]').click();
+    await expect(tree.getByRole('button', { name: 'Изучить навык · 1 очко', exact: true })).toBeEnabled();
+    await page.reload();
+    expect(world.account!.profile.xp).toBe(200);
+    await page.getByRole('button', { name: 'К моим владениям', exact: true }).click();
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByRole('button', { name: 'Отказаться от форпоста', exact: true }).click();
+    await expect.poll(() => world.rows[0].owner).toBeNull();
+    await expect(page.getByLabel('Бонус за новую колонию')).toContainText('повторное присоединение не даёт');
+    await page.clock.fastForward(61000);
+    await page.getByRole('button', { name: 'Обновить галактику', exact: true }).click();
+    const button = page.getByRole('button', { name: 'Основать форпост', exact: true });
+    await expect(button).toBeEnabled();
+    await button.click();
+    await expect.poll(() => world.rows[0].owner).toBe(f.user);
+    expect(world.account!.profile.xp).toBe(200);
+    expect(world.account!.profile.colonizationRewards).toEqual([0]);
+    expect(f.writes).toBe(3);
+    expect(errors).toEqual([]);
+  });
+}
