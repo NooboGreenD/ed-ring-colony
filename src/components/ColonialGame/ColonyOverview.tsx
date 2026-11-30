@@ -79,6 +79,20 @@ export function ColonyEconomy({
       </div>
       <details className={styles.economyDetails}>
         <summary>Источники бонусов и развитие</summary>
+        {report.colonialRevenue.perColony > 0 && (
+          <div className={styles.economyHint} aria-label="Доход колониального управляющего">
+            <strong>Колониальный управляющий</strong>
+            <p>
+              Форпостов: {report.colonialRevenue.colonies} × {report.colonialRevenue.perColony} кредитов = +
+              {report.colonialRevenue.credits} кредитов за смену до бонуса спутников.
+            </p>
+            <small>
+              Прибавка уже включена в доход кредитов. Учитываются только ваши текущие форпосты, без домашней
+              колонии; их тип и уровень не меняют эту прибавку. Работающие спутники усиливают её вместе с
+              прочими доходами форпостов.
+            </small>
+          </div>
+        )}
         <div aria-label="Спутниковая сеть" className={styles.economyHint}>
           <strong>Спутниковая сеть: +{report.relay.percent}% к доходам форпостов</strong>
           <p>

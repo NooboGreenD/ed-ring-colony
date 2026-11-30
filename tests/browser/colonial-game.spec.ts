@@ -1122,7 +1122,7 @@ for (const width of [390, 1440]) {
       .getByRole('button', { name: /^Навыки координатора/ })
       .click();
     tree = page.getByRole('region', { name: 'Навыки координатора', exact: true });
-    await expect(tree.locator('[data-tree-rank]')).toHaveCount(32);
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(35);
     await tree.locator('[data-development-select="scientist"]').click();
     await expect(tree.getByRole('button', { name: 'Изучить навык · 1 очко', exact: true })).toBeDisabled();
     await expect(tree.getByLabel('Условия навыка')).toContainText('Интендант · ранг 1');
@@ -1427,7 +1427,7 @@ for (const width of [390, 1440]) {
       .getByRole('button', { name: /^Навыки координатора/ })
       .click();
     const tree = page.getByRole('region', { name: 'Навыки координатора', exact: true });
-    await expect(tree.locator('[data-tree-rank]')).toHaveCount(32);
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(35);
     await tree.locator('[data-development-select="financier"]').click();
     await expect(tree.getByRole('heading', { name: 'Финансовый управляющий', exact: true })).toBeVisible();
     await expect(tree.getByLabel('Условия навыка')).toContainText('Интендант · ранг 1');
@@ -1463,6 +1463,73 @@ for (const width of [390, 1440]) {
     expect(world.account!.profile.skills?.financier).toBe(3);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     expect(f.writes).toBe(4);
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`Colonial governor skill scales credit income with owned colonies at ${width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const p = freshEmpire(1000);
+    p.skills = { quartermaster: 1, financier: 1 };
+    p.colony.stock.supplies = 1000;
+    while (nextEvent(p.colony).title !== 'Спокойный сектор') p.colony.seed++;
+    const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
+    const world = f.worlds.get(1)!;
+    world.rows[0].owner = f.user;
+    world.rows[1].owner = f.user;
+    world.rows[1].development = 3;
+    world.rows[2].owner = 'rival';
+    await page.getByRole('button', { name: 'Обновить галактику', exact: true }).click();
+    await page.getByRole('button', { name: 'Технологии', exact: true }).click();
+    await page
+      .getByRole('group', { name: 'Вид развития' })
+      .getByRole('button', { name: /^Навыки координатора/ })
+      .click();
+    const tree = page.getByRole('region', { name: 'Навыки координатора', exact: true });
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(35);
+    await tree.locator('[data-development-select="governor"]').click();
+    await expect(tree.getByRole('heading', { name: 'Колониальный управляющий', exact: true })).toBeVisible();
+    await expect(tree.getByLabel('Условия навыка')).toContainText('Финансовый управляющий · ранг 1');
+    for (let rank = 1; rank <= 3; rank++) {
+      await tree.getByRole('button', { name: 'Изучить навык · 1 очко', exact: true }).click();
+      await expect.poll(() => world.account!.profile.skills?.governor).toBe(rank);
+      await expect(tree).toContainText(`+${10 * rank} кредитов за смену с каждого своего форпоста`);
+    }
+    await expect(tree.getByRole('button', { name: 'Максимальный ранг', exact: true })).toBeDisabled();
+    expect(world.account!.profile.colony.stock.credits).toBe(p.colony.stock.credits);
+    await tree.screenshot({ path: `.cache/governor-skill-${width}.png` });
+    await page.getByRole('button', { name: 'Колония', exact: true }).click();
+    const hint = page.getByLabel('Доход колониального управляющего');
+    await expect(hint).toContainText('Форпостов: 2 × 30 кредитов = +60');
+    const before = structuredClone(world.account!.profile),
+      forecast = empireProduction(
+        before,
+        world.rows.filter((s) => s.owner === f.user),
+      );
+    expect(forecast.colonialRevenue.credits).toBe(60);
+    world.account!.nextShiftAt = await page.evaluate(() => Date.now());
+    await page.getByRole('button', { name: 'Обновить галактику', exact: true }).click();
+    await expect.poll(() => world.account!.profile.colony.cycle).toBe(before.colony.cycle + 1);
+    expect(world.account!.profile.colony.stock.credits).toBe(
+      before.colony.stock.credits + forecast.net.credits,
+    );
+    await page.reload();
+    await page.getByRole('button', { name: 'Колония', exact: true }).click();
+    await expect(hint).toContainText('Форпостов: 2 × 30 кредитов = +60');
+    // Ownership changes are authoritative: neither a former nor a rival colony keeps paying.
+    world.rows[0].owner = null;
+    await page.getByRole('button', { name: 'Обновить галактику', exact: true }).click();
+    await expect(hint).toContainText('Форпостов: 1 × 30 кредитов = +30');
+    expect(world.account!.profile.skills?.governor).toBe(3);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    expect(f.writes).toBe(3);
     expect(errors).toEqual([]);
   });
 }

@@ -439,11 +439,14 @@ export function relayNetwork(colony: GameState, idle = productionReport(colony).
   return { levels, percent: levels * RELAY_BONUS_PER_LEVEL };
 }
 export function empireShiftIncome(p: Empire, owned: Pick<SectorState, 'id' | 'development'>[]) {
+  const perColony = 10 * skillRank(p, 'governor');
+  const colonialRevenue = { colonies: owned.length, perColony, credits: perColony * owned.length };
   const outposts: Stock = { credits: 0, ore: 0, alloy: 0, parts: 0, supplies: 0, data: 0 };
   for (const s of owned) {
     const meta = GALAXY[s.id];
     outposts[meta.resource] += meta.richness * (s.development ?? 1);
     outposts.supplies += p.tech.logistics;
+    outposts.credits += perColony;
     if (meta.special) {
       const point = SPECIAL_POINTS[meta.special];
       outposts[point.resource] += point.amount;
@@ -463,7 +466,7 @@ export function empireShiftIncome(p: Empire, owned: Pick<SectorState, 'id' | 'de
   }
   // Economy is a flat research stipend, not a colony bonus: no multiplier.
   bonus.credits += 5 * p.tech.economy;
-  return { bonus, outposts, relay: { ...network, gain, remainder } };
+  return { bonus, outposts, colonialRevenue, relay: { ...network, gain, remainder } };
 }
 export function empireShiftBonus(p: Empire, owned: Pick<SectorState, 'id' | 'development'>[]): Stock {
   return empireShiftIncome(p, owned).bonus;
@@ -497,7 +500,7 @@ export const expeditionDuration = (p: Empire) =>
 export function empireProduction(p: Empire, owned: Pick<SectorState, 'id' | 'development'>[]) {
   const colony = industryColony(p);
   const home = productionReport(colony),
-    { bonus, relay, outposts } = empireShiftIncome(p, owned),
+    { bonus, relay, outposts, colonialRevenue } = empireShiftIncome(p, owned),
     development = empireDevelopmentYield(p, home.idle);
   const income = { ...home.income },
     net = { ...home.net };
@@ -512,6 +515,7 @@ export function empireProduction(p: Empire, owned: Pick<SectorState, 'id' | 'dev
     bonus,
     relay,
     outposts,
+    colonialRevenue,
     development,
     industry: {
       power: powerReport(colony),

@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { bundleFile } from './helpers/bundle.mjs';
 import { pgliteClient } from './helpers/pgliteSupabase.mjs';
-import { freshEmpire, GALAXY, technologyCost } from '../../src/lib/colonialGalaxy.ts';
+import { freshEmpire, GALAXY, technologyCost, empireProduction } from '../../src/lib/colonialGalaxy.ts';
+import { nextEvent } from '../../src/lib/colonialGame.ts';
 import { researchDependencies } from '../../src/lib/colonialResearchRules.ts';
 const alice = 'aaaaaaaa-1111-4111-8111-111111111111',
   bob = 'bbbbbbbb-1111-4111-8111-111111111111';
@@ -906,4 +907,49 @@ test('financial coordinator skill is a strict CAS purchase with persistent incom
   const guest = await read();
   assert.equal(guest.body.account, null);
   assert.ok(!JSON.stringify(guest.body).includes('financier'));
+});
+
+test('governor skill uses CAS and authoritative ownership for automatic colony credit income', async () => {
+  await reset();
+  const p = freshEmpire(1000);
+  p.skills = { quartermaster: 1, financier: 1 };
+  p.colony.stock.supplies = 1000;
+  while (nextEvent(p.colony).title !== 'Спокойный сектор') p.colony.seed++;
+  await seed(alice, p);
+  await seed(bob);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1 WHERE world_id=1 AND id IN (0,3)', [alice]);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1 WHERE world_id=1 AND id=1', [bob]);
+  const initial = (await read()).body;
+  for (const extra of [{ rank: 3 }, { owned: [0, 1, 2, 3] }, { credits: 9999 }])
+    assert.equal(
+      (await post(initial.account, initial.world, { op: 'skill', skill: 'governor', ...extra })).status,
+      400,
+    );
+  assert.deepEqual((await read()).body.account, initial.account);
+  const results = await Promise.all([
+    post(initial.account, initial.world, { op: 'skill', skill: 'governor' }),
+    post(initial.account, initial.world, { op: 'skill', skill: 'governor' }),
+  ]);
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  const saved = (await read()).body;
+  assert.equal(saved.account.profile.skills.governor, 1);
+  assert.equal(saved.account.profile.colony.stock.credits, p.colony.stock.credits);
+  assert.equal(saved.world.revision, initial.world.revision);
+  const forecast = empireProduction(saved.account.profile, [
+    { id: 0, development: 1 },
+    { id: 3, development: 1 },
+  ]);
+  assert.equal(forecast.colonialRevenue.credits, 20);
+  await db.query('UPDATE colonial_world_profiles SET next_shift_at=$1 WHERE user_id=$2', [
+    new Date(Date.now() - 1000).toISOString(),
+    alice,
+  ]);
+  const advanced = (await read()).body;
+  assert.equal(advanced.account.profile.colony.cycle, saved.account.profile.colony.cycle + 1);
+  assert.equal(advanced.account.profile.colony.stock.credits, p.colony.stock.credits + forecast.net.credits);
+  assert.deepEqual((await read()).body.account, advanced.account);
+  const stored = (await db.query('SELECT document FROM colonial_world_profiles WHERE user_id=$1', [alice]))
+    .rows[0].document;
+  assert.equal(stored.skills.governor, 1);
+  assert.equal(stored.colony.stock.credits, advanced.account.profile.colony.stock.credits);
 });

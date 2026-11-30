@@ -2,6 +2,16 @@ import type { ReactNode } from 'react';
 import type { DevelopmentIcon as IconKind } from '@/lib/colonialDevelopmentTree';
 
 const art: Record<IconKind, ReactNode> = {
+  governor: (
+    <>
+      <circle cx="24" cy="9" r="5" />
+      <circle cx="8" cy="33" r="5" />
+      <circle cx="40" cy="33" r="5" />
+      <path d="M24 14v6M10 28l9-11m10 0 9 11M13 35h22" />
+      <ellipse cx="24" cy="28" rx="7" ry="3" stroke="#e5bd78" />
+      <path d="M17 28v8c0 4 14 4 14 0v-8m-14 4c0 4 14 4 14 0" stroke="#e5bd78" />
+    </>
+  ),
   financier: (
     <>
       <ellipse cx="16" cy="31" rx="10" ry="4" />
@@ -291,6 +301,7 @@ export default function DevelopmentIcon({
                 navigation: 'гиперкомпас',
                 doctrine: 'спасательные протоколы',
                 recovery: 'наноремонт',
+                governor: 'сеть колоний и кредитный доход',
                 financier: 'кредиты и рост дохода',
                 quartermaster: 'склад снабжения',
                 scientist: 'научная экспертиза',
