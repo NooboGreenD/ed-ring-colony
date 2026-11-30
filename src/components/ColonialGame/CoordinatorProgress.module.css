@@ -1,0 +1,304 @@
+.card {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) 170px;
+  align-items: center;
+  gap: 22px;
+  position: relative;
+  overflow: hidden;
+  padding: 22px;
+  margin: 18px 0;
+  border: 1px solid #655039;
+  border-radius: 12px;
+  background:
+    radial-gradient(ellipse at 5% 50%, #d6a35f15, transparent 55%),
+    linear-gradient(115deg, #202d35, #15212e 65%);
+  box-shadow:
+    inset 0 1px #ffe0a70c,
+    0 8px 24px #0002;
+  color: #dce7ed;
+}
+.card::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: linear-gradient(transparent, #e9ba70, transparent);
+}
+.emblem {
+  position: relative;
+  min-width: 0;
+  min-height: 90px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  color: #edc885;
+  filter: drop-shadow(0 0 12px #d5ae6320);
+}
+.emblem svg {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  stroke: #b28c55;
+  stroke-width: 1;
+}
+.emblem svg path:nth-child(2) {
+  stroke: #b28c553f;
+}
+.emblem svg path:last-child {
+  stroke: #f3d59c;
+  stroke-width: 2;
+}
+.emblem > span {
+  font-size: 9px;
+  letter-spacing: 2px;
+  z-index: 1;
+}
+.emblem > strong {
+  font-size: clamp(17px, 2.2vw, 28px);
+  font-weight: 500;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  max-width: 66px;
+  z-index: 1;
+}
+.content {
+  min-width: 0;
+}
+.heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.heading small,
+.reward > small {
+  font-size: 9px;
+  letter-spacing: 1.5px;
+  color: #bfab8d;
+}
+.card .heading h2 {
+  margin: 3px 0 14px;
+  font-size: 23px;
+  line-height: 1.3;
+  letter-spacing: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.heading h2 span {
+  color: #8394a5;
+  font-size: 16px;
+  font-weight: 400;
+}
+.percent {
+  color: #efca8c;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.track,
+.miniTrack {
+  position: relative;
+  overflow: hidden;
+  background: #0b141e;
+  border: 1px solid #45505a;
+  border-radius: 5px;
+}
+.track {
+  height: 13px;
+  box-shadow: inset 0 2px 4px #0008;
+}
+.fill,
+.miniTrack > i {
+  display: block;
+  width: var(--career-progress);
+  height: 100%;
+  background: linear-gradient(90deg, #b47842, #e7b96a 70%, #ffdf9a);
+  box-shadow: 0 0 12px #edbc6860;
+  transition: width 550ms ease;
+}
+.ticks {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    90deg,
+    transparent 0,
+    transparent calc(25% - 1px),
+    #0b141eaa calc(25% - 1px),
+    #0b141eaa 25%
+  );
+}
+.metrics {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-top: 9px;
+  font-size: 11px;
+  color: #a4b3c1;
+  font-variant-numeric: tabular-nums;
+}
+.metrics b {
+  color: #ead0a1;
+  font-weight: 500;
+}
+.metrics small {
+  font-size: 10px;
+  color: #8493a2;
+}
+.card .total {
+  margin: 8px 0 0;
+  font-size: 10px;
+  line-height: 1.6;
+  color: #8394a5;
+}
+.reward {
+  min-width: 0;
+  border-left: 1px solid #53606a66;
+  padding-left: 20px;
+}
+.reward > strong {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 28px;
+  line-height: 1.4;
+  font-weight: 500;
+  color: #a8b8c6;
+  overflow-wrap: anywhere;
+}
+.reward[data-available='true'] > strong {
+  color: #9bd9ba;
+}
+.reward > strong span {
+  font-size: 10px;
+  color: #9baab6;
+  font-weight: 400;
+}
+.card .reward p {
+  font-size: 10px;
+  color: #a2b1bf;
+  margin: 0 0 8px;
+}
+.card .reward button {
+  width: 100%;
+  border: 1px solid #76603e;
+  border-radius: 4px;
+  padding: 7px 9px;
+  color: #e4c693;
+  background: #ba8e4210;
+  font-size: 11px;
+}
+.card .reward button:hover {
+  background: #ba8e4225;
+}
+.card button:focus-visible,
+.compact:focus-visible {
+  outline: 2px solid #f6d78e;
+  outline-offset: 3px;
+}
+button.compact {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 150px;
+  max-width: 100%;
+  padding: 7px 9px;
+  border: 1px solid #715736;
+  border-radius: 5px;
+  background: #c4964a09;
+  text-align: left;
+  color: #a6b4c1;
+}
+.compact > span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: baseline;
+  font-size: 9px;
+  line-height: 1.5;
+}
+.compact small {
+  font-size: 9px;
+  color: #b3a58d;
+  margin-left: auto;
+}
+.compact > span b {
+  display: inline;
+  color: #edc885;
+  font-size: 16px;
+  font-weight: 500;
+}
+.miniTrack {
+  display: block;
+  height: 4px;
+  width: 100%;
+}
+@media (max-width: 700px) {
+  .card {
+    grid-template-columns: 54px minmax(0, 1fr);
+    gap: 14px;
+    padding: 16px;
+  }
+  .emblem {
+    min-height: 72px;
+  }
+  .emblem > strong {
+    font-size: 21px;
+    max-width: 48px;
+  }
+  .card .heading h2 {
+    font-size: 20px;
+  }
+  .heading {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .heading small {
+    font-size: 8px;
+    letter-spacing: 1px;
+  }
+  .heading h2 span {
+    font-size: 14px;
+  }
+  .percent {
+    font-size: 13px;
+    margin-left: auto;
+  }
+  .reward {
+    grid-column: 1 / -1;
+    border-left: 0;
+    border-top: 1px solid #53606a66;
+    padding: 12px 0 0;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    column-gap: 10px;
+  }
+  .reward > small {
+    align-self: end;
+  }
+  .reward > strong {
+    grid-column: 1;
+    font-size: 24px;
+  }
+  .card .reward p {
+    grid-column: 1;
+    margin: 0;
+  }
+  .card .reward button {
+    grid-column: 2;
+    grid-row: 1 / 4;
+    align-self: center;
+    width: auto;
+  }
+  button.compact {
+    min-width: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fill,
+  .miniTrack > i {
+    transition: none;
+  }
+}

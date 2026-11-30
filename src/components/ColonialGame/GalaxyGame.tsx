@@ -3,6 +3,7 @@ import BuildingIcon from './BuildingIcon';
 import { industryColony } from '@/lib/colonialIndustry';
 import AchievementsPanel from './AchievementsPanel';
 import ExpeditionPanel from './ExpeditionPanel';
+import CoordinatorProgress from './CoordinatorProgress';
 import AdministratorPanel from './AdministratorPanel';
 import { DysonPanel, FleetPanel } from './EmpireDevelopment';
 import ResearchTree from './ResearchTree';
@@ -31,7 +32,6 @@ import {
   systemName,
   GALAXY_SIZE,
   SPECIAL_POINTS,
-  empireLevel,
   empireProduction,
   sectorError,
   sectorCost,
@@ -400,6 +400,10 @@ export default function GalaxyGame() {
       </button>
     );
   };
+  const openSkills = () => {
+    setView('research');
+    setDevelopmentMode('skills');
+  };
   const territory = (mode: 'claim' | 'attack' | 'fortify' | 'develop') => {
     if (!profile) return null;
     const cmd: Extract<EmpireCommand, { op: 'sector' }> = {
@@ -610,6 +614,7 @@ export default function GalaxyGame() {
                       {three ? 'Скрыть 3D' : 'Открыть 3D-орбиту'}
                     </button>
                   </div>
+                  {profile && <CoordinatorProgress profile={profile} onSkills={openSkills} />}
                   {economy && <ColonyEconomy game={game} report={economy} ownedCount={owned.length} />}
                   {three && <ColonyScene game={game} selected={site} onSelect={setSite} />}
                   <div className={styles.colonyGrid}>
@@ -730,10 +735,8 @@ export default function GalaxyGame() {
                 <section className={styles.page}>
                   <small>РАЗВИТИЕ ЦИВИЛИЗАЦИИ</small>
                   <h1>Технологии и специализация</h1>
-                  <p>
-                    Исследования открывают экономические преимущества и усиливают флот. Уровень координатора:{' '}
-                    {empireLevel(profile)} · {profile.xp} XP.
-                  </p>
+                  <p>Исследования открывают экономические преимущества и усиливают флот.</p>
+                  <CoordinatorProgress profile={profile} onSkills={openSkills} />
                   {profile.tech.expansion > 0 && (
                     <label>
                       <input
@@ -1186,9 +1189,13 @@ export default function GalaxyGame() {
                 : '—'}
             </b>
           </span>
-          <span>
-            УРОВЕНЬ <b>{profile ? empireLevel(profile) : '—'}</b>
-          </span>
+          {profile ? (
+            <CoordinatorProgress profile={profile} compact onSkills={openSkills} />
+          ) : (
+            <span>
+              УРОВЕНЬ <b>—</b>
+            </span>
+          )}
           <span>
             ЭНЕРГИЯ <b>{game ? powerBalance(game) : '—'}</b>
           </span>
