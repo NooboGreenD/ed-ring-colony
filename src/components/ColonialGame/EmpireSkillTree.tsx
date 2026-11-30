@@ -14,16 +14,17 @@ import DevelopmentTree from './DevelopmentTree';
 import DevelopmentIcon from './DevelopmentIcon';
 import styles from './DevelopmentTree.module.css';
 const paths: Record<EmpireSkill, { angle: number; branch: DevelopmentBranch; label: string[] }> = {
-  quartermaster: { angle: -162, branch: 'civil', label: ['Интендант'] },
-  scientist: { angle: -126, branch: 'civil', label: ['Научный', 'куратор'] },
-  metallurgist: { angle: -90, branch: 'industry', label: ['Мастер', 'металлургии'] },
-  engineer: { angle: -54, branch: 'industry', label: ['Аварийный', 'инженер'] },
-  navigator: { angle: -18, branch: 'navy', label: ['Астрокартограф'] },
-  tactician: { angle: 18, branch: 'navy', label: ['Тактик', 'спасения'] },
-  pathfinder: { angle: 54, branch: 'expedition', label: ['Руководитель', 'экспедиций'] },
-  provisioner: { angle: 90, branch: 'expedition', label: ['Экспедиционный', 'интендант'] },
-  scavenger: { angle: 126, branch: 'expedition', label: ['Искатель', 'ценностей'] },
-  dispatcher: { angle: 162, branch: 'expedition', label: ['Диспетчер', 'экспедиций'] },
+  quartermaster: { angle: -164, branch: 'civil', label: ['Интендант'] },
+  financier: { angle: -131.2, branch: 'civil', label: ['Финансовый', 'управляющий'] },
+  scientist: { angle: -98.4, branch: 'civil', label: ['Научный', 'куратор'] },
+  metallurgist: { angle: -65.6, branch: 'industry', label: ['Мастер', 'металлургии'] },
+  engineer: { angle: -32.8, branch: 'industry', label: ['Аварийный', 'инженер'] },
+  navigator: { angle: 0, branch: 'navy', label: ['Астрокартограф'] },
+  tactician: { angle: 32.8, branch: 'navy', label: ['Тактик', 'спасения'] },
+  pathfinder: { angle: 65.6, branch: 'expedition', label: ['Руководитель', 'экспедиций'] },
+  provisioner: { angle: 98.4, branch: 'expedition', label: ['Экспедиционный', 'интендант'] },
+  scavenger: { angle: 131.2, branch: 'expedition', label: ['Искатель', 'ценностей'] },
+  dispatcher: { angle: 164, branch: 'expedition', label: ['Диспетчер', 'экспедиций'] },
 };
 export default function EmpireSkillTree({
   profile,

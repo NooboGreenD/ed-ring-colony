@@ -471,7 +471,7 @@ export function empireShiftBonus(p: Empire, owned: Pick<SectorState, 'id' | 'dev
 /** Additive end-of-shift output: never feeds recipes in the same shift or boosts outposts. */
 export function empireDevelopmentYield(p: Empire, idle = productionReport(industryColony(p)).idle) {
   const gain: Stock = {
-    credits: 0,
+    credits: 50 * skillRank(p, 'financier'),
     ore: 0,
     alloy: 0,
     parts: 0,

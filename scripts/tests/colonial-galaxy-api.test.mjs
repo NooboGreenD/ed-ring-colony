@@ -870,3 +870,40 @@ test('all five efficiency technologies use strict priced CAS research and persis
     assert.equal(stored.colony.efficiency, undefined);
   }
 });
+
+test('financial coordinator skill is a strict CAS purchase with persistent income but no immediate credit grant', async () => {
+  await reset();
+  const p = freshEmpire(800);
+  p.skills = { quartermaster: 1 };
+  await seed(alice, p);
+  const initial = (await read()).body;
+  for (const extra of [{ rank: 3 }, { credits: 99999 }])
+    assert.equal(
+      (await post(initial.account, initial.world, { op: 'skill', skill: 'financier', ...extra })).status,
+      400,
+    );
+  assert.deepEqual((await read()).body.account, initial.account);
+  const results = await Promise.all([
+    post(initial.account, initial.world, { op: 'skill', skill: 'financier' }),
+    post(initial.account, initial.world, { op: 'skill', skill: 'financier' }),
+  ]);
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  let saved = (await read()).body;
+  assert.equal(saved.account.profile.skills.financier, 1);
+  assert.equal(saved.account.profile.colony.stock.credits, p.colony.stock.credits);
+  assert.equal(saved.account.profile.xp, p.xp);
+  assert.equal(saved.world.revision, initial.world.revision);
+  for (let rank = 2; rank <= 3; rank++) {
+    assert.equal((await post(saved.account, saved.world, { op: 'skill', skill: 'financier' })).status, 200);
+    saved = (await read()).body;
+    assert.equal(saved.account.profile.skills.financier, rank);
+  }
+  assert.equal((await post(saved.account, saved.world, { op: 'skill', skill: 'financier' })).status, 400);
+  const stored = (await db.query('SELECT document FROM colonial_world_profiles WHERE user_id=$1', [alice]))
+    .rows[0].document;
+  assert.equal(stored.skills.financier, 3);
+  globalThis.cgUser = null;
+  const guest = await read();
+  assert.equal(guest.body.account, null);
+  assert.ok(!JSON.stringify(guest.body).includes('financier'));
+});
