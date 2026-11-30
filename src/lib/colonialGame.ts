@@ -1,3 +1,4 @@
+import { industryModifiers, efficiencyCost, type IndustryModifiers } from './colonialIndustry.ts';
 import { dysonPower, dysonBonus, validDyson, type Dyson } from './colonialMegastructures.ts';
 /** Rules v2: deterministic economic simulation, shared by server and training. */
 export const GAME_SAVE_KEY = 'edrc-colonial-game-v2';
@@ -195,6 +196,8 @@ export type Freight = { cargo: Resource; quantity: number; eta: number };
 export type GameState = {
   schema: 2;
   endless?: true;
+  /** Ephemeral research projection; never stored in a save. */
+  efficiency?: IndustryModifiers;
   dyson?: Dyson;
   seed: number;
   scenario: Scenario;
@@ -253,10 +256,32 @@ export function newGame(seed = 731): GameState {
 }
 export const status = (s: GameState) => s.outcome;
 export const relayCount = (s: GameState) => s.sites.filter((b, i) => b === 'relay' && s.enabled[i]).length;
-export const powerBalance = (s: GameState) =>
-  8 +
-  dysonPower(s) +
-  s.sites.reduce((sum, b, i) => sum + (b && s.enabled[i] ? BUILDINGS[b].power * s.levels[i] : 0), 0);
+export function powerReport(s: GameState) {
+  const efficiency = industryModifiers(s);
+  let generation = 0,
+    demand = 0,
+    solarLevels = 0;
+  s.sites.forEach((b, i) => {
+    if (!b || !s.enabled[i]) return;
+    const power = BUILDINGS[b].power * s.levels[i];
+    if (power > 0) generation += power;
+    else demand -= power;
+    if (b === 'solar') solarLevels += s.levels[i];
+  });
+  const solarBonus = 2 * efficiency.photovoltaics * solarLevels;
+  const generated = 8 + dysonPower(s) + generation + solarBonus;
+  const consumed = efficiencyCost(demand, efficiency.superconductors);
+  return { generated, consumed, demand, solarBonus, saved: demand - consumed, balance: generated - consumed };
+}
+export const powerBalance = (s: GameState) => powerReport(s).balance;
+export function upkeepReport(s: GameState) {
+  const base = s.sites.reduce(
+    (sum, b, i) => sum + (b && s.enabled[i] ? BUILDINGS[b].upkeep * s.levels[i] : 0),
+    0,
+  );
+  const cost = efficiencyCost(base, industryModifiers(s).maintenance);
+  return { base, cost, saved: base - cost };
+}
 const afford = (s: GameState, cost: Partial<Stock>) =>
   (Object.keys(cost) as Resource[]).every((k) => s.stock[k] >= (cost[k] ?? 0));
 function spend(s: GameState, cost: Partial<Stock>, factor = 1) {
@@ -283,6 +308,10 @@ function settle(s: GameState) {
   const expense: Stock = { credits: 0, ore: 0, alloy: 0, parts: 0, supplies: 6, data: 0 };
   stock.credits += income.credits;
   stock.supplies -= expense.supplies;
+  const upkeep = upkeepReport(s);
+  stock.credits -= upkeep.cost;
+  expense.credits = upkeep.cost;
+  const efficiency = industryModifiers(s);
   const idle: number[] = [];
   const powered = powerBalance(s) >= 0;
   let repair = 0;
@@ -302,10 +331,11 @@ function settle(s: GameState) {
       if (b !== kind || !s.enabled[i]) return;
       const f = BUILDINGS[b];
       const level = s.levels[i];
-      stock.credits -= f.upkeep * level;
-      expense.credits += f.upkeep * level;
       const input = Object.fromEntries(
-        Object.entries(f.input).map(([k, v]) => [k, v * level]),
+        Object.entries(f.input).map(([k, v]) => [
+          k,
+          efficiencyCost(v * level, ['ore', 'alloy', 'parts'].includes(k) ? efficiency.recycling : 0),
+        ]),
       ) as Partial<Stock>;
       if (
         (!powered && f.power < 0) ||
@@ -579,6 +609,7 @@ export function restoreGame(raw: string): GameState | null {
     if (
       !s ||
       s.schema !== 2 ||
+      s.efficiency !== undefined ||
       (s.endless !== undefined && s.endless !== true) ||
       !int(s.seed, 0xffffffff) ||
       typeof s.scenario !== 'string' ||

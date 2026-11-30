@@ -1,6 +1,11 @@
 export type DevelopmentBranch =
   'civil' | 'navy' | 'stellar' | 'campaign' | 'trade' | 'supply' | 'industry' | 'expedition';
 export type DevelopmentIcon =
+  | 'photovoltaics'
+  | 'superconductors'
+  | 'hydroponics'
+  | 'recycling'
+  | 'maintenance'
   | 'economy'
   | 'logistics'
   | 'administration'

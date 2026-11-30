@@ -7,93 +7,123 @@ export const RESEARCH_PATHS: Record<
   Technology,
   { branch: DevelopmentBranch; angle: number; label: [string, string?]; purpose: string }
 > = {
+  photovoltaics: {
+    branch: 'industry',
+    angle: -99,
+    label: ['Эффективная', 'фотовольтаика'],
+    purpose: 'Увеличивайте энергоотдачу солнечных массивов, не занимая новые орбиты.',
+  },
+  superconductors: {
+    branch: 'industry',
+    angle: -81,
+    label: ['Сверхпроводящие', 'энергосети'],
+    purpose: 'Сокращайте потери энергии, чтобы поддерживать больше работающих зданий.',
+  },
+  hydroponics: {
+    branch: 'industry',
+    angle: -63,
+    label: ['Интенсивная', 'гидропоника'],
+    purpose: 'Укрепляйте снабжение работающими гидропонными куполами.',
+  },
+  recycling: {
+    branch: 'industry',
+    angle: -9,
+    label: ['Ресурсосберегающие', 'циклы'],
+    purpose: 'Сохраняйте сырьё без снижения основного выпуска.',
+  },
+  maintenance: {
+    branch: 'industry',
+    angle: 9,
+    label: ['Предиктивное', 'обслуживание'],
+    purpose: 'Снижайте кредитные расходы действующей инфраструктуры.',
+  },
   economy: {
     branch: 'civil',
-    angle: -170,
+    angle: -171,
     label: ['Экономика'],
     purpose: 'Финансируйте развитие стабильным доходом домашней системы.',
   },
   logistics: {
     branch: 'civil',
-    angle: -148,
+    angle: -153,
     label: ['Логистика'],
     purpose: 'Превратите сеть форпостов в устойчивую систему снабжения.',
   },
   administration: {
     branch: 'civil',
-    angle: -126,
+    angle: -135,
     label: ['Компьютерное', 'администрирование'],
     purpose: 'Передайте развитие инфраструктуры компьютерному администратору.',
   },
   expansion: {
     branch: 'civil',
-    angle: -104,
+    angle: -117,
     label: ['Автономная', 'экспансия'],
     purpose: 'Откройте неограниченное расширение после первых восьми владений.',
   },
   fleet: {
     branch: 'navy',
-    angle: 6,
+    angle: 63,
     label: ['Экспедиционный', 'флот'],
     purpose: 'Увеличьте доступную силу для операций на звёздной карте.',
   },
   shipyard: {
     branch: 'navy',
-    angle: 28,
+    angle: 81,
     label: ['Корабельная', 'архитектура'],
     purpose: 'Пройдите путь от фрегатов до мегакораблей.',
   },
   weapons: {
     branch: 'navy',
-    angle: 50,
+    angle: 99,
     label: ['Корабельное', 'вооружение'],
     purpose: 'Повышайте ударную мощь кораблей перед следующей кампанией.',
   },
   armor: {
     branch: 'navy',
-    angle: 94,
+    angle: 135,
     label: ['Композитная', 'броня'],
     purpose: 'Усильте стойкость флота в настоящих боях с потерями.',
   },
   dyson: {
     branch: 'stellar',
-    angle: 148,
+    angle: 171,
     label: ['Звёздная', 'инженерия'],
     purpose: 'Подготовьте промышленность и начните строительство Сферы Дайсона.',
   },
   extraction: {
     branch: 'industry',
-    angle: -82,
+    angle: -45,
     label: ['Глубинная', 'добыча'],
     purpose: 'Усильте сырьевую базу перед переходом к автоматизации.',
   },
   automation: {
     branch: 'industry',
-    angle: -60,
+    angle: -27,
     label: ['Промышленная', 'роботизация'],
     purpose: 'Получайте больше готовых материалов из работающей промышленности.',
   },
   computation: {
     branch: 'industry',
-    angle: -38,
+    angle: 27,
     label: ['Распределённые', 'вычисления'],
     purpose: 'Превратите лаборатории в основу следующего технологического скачка.',
   },
   navigation: {
     branch: 'navy',
-    angle: -16,
+    angle: 45,
     label: ['Гиперпространственная', 'навигация'],
     purpose: 'Проводите больше операций, сокращая время возвращения флота.',
   },
   doctrine: {
     branch: 'navy',
-    angle: 72,
+    angle: 117,
     label: ['Протоколы', 'живучести'],
     purpose: 'Сохраняйте корабли даже в тяжёлых сражениях; победа по-прежнему требует превосходства.',
   },
   recovery: {
     branch: 'navy',
-    angle: 116,
+    angle: 153,
     label: ['Ремонтные', 'нанокомплексы'],
     purpose: 'Свяжите вычисления и защитные технологии для быстрого восстановления колонии.',
   },
@@ -133,6 +163,16 @@ export function researchRequirements(p: Empire, ownedCount: number, tech: Techno
 }
 export function researchEffect(tech: Technology, rank: number) {
   switch (tech) {
+    case 'photovoltaics':
+      return `+${2 * rank} энергии с каждого включённого уровня солнечного массива`;
+    case 'superconductors':
+      return `−${10 * rank}% суммарного энергопотребления зданий (округление вверх)`;
+    case 'hydroponics':
+      return `+${2 * rank} снабжения с каждого работающего уровня гидропоники в конце смены`;
+    case 'recycling':
+      return `−${10 * rank}% производственного расхода руды, сплавов и компонентов (округление вверх)`;
+    case 'maintenance':
+      return `−${10 * rank}% кредитного обслуживания зданий (округление вверх)`;
     case 'extraction':
       return `+${rank} руды с каждого работающего уровня добычи`;
     case 'automation':

@@ -1,4 +1,5 @@
 'use client';
+import { industryColony } from '@/lib/colonialIndustry';
 import { skillRank } from '@/lib/colonialEmpireSkills';
 import { useState } from 'react';
 import { BUILDINGS, RESOURCE_NAMES, type Resource } from '@/lib/colonialGame';
@@ -195,7 +196,7 @@ export function FleetPanel({
     power = fleetPower(fleet, profile.tech.weapons, profile.tech.armor);
   const [quantity, setQuantity] = useState(1),
     [specialty, setSpecialty] = useState<Specialty>('assault');
-  const yard = shipyardOperational(profile.colony);
+  const yard = shipyardOperational(industryColony(profile));
   return (
     <section className={styles.page}>
       <small>ОПЕРАТИВНЫЙ ШТАБ</small>

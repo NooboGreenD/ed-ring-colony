@@ -61,9 +61,9 @@ function industry() {
   return p;
 }
 
-test('six advanced branches form an acyclic rank-gated progression with higher costs, without gating old research', () => {
-  assert.equal(Object.keys(ADVANCED_RESEARCH).length, 6);
-  assert.equal(Object.keys(TECH).length, 15);
+test('eleven advanced branches form an acyclic rank-gated progression with higher costs, without gating old research', () => {
+  assert.equal(Object.keys(ADVANCED_RESEARCH).length, 11);
+  assert.equal(Object.keys(TECH).length, 20);
   for (const id of Object.keys(TECH)) {
     function visit(tech, path = []) {
       assert.ok(!path.includes(tech));

@@ -2,6 +2,40 @@ import type { ReactNode } from 'react';
 import type { DevelopmentIcon as IconKind } from '@/lib/colonialDevelopmentTree';
 
 const art: Record<IconKind, ReactNode> = {
+  photovoltaics: (
+    <>
+      <circle cx="35" cy="10" r="5" />
+      <path d="m6 22 25-7 10 21-26 7zM10 30l26-7M19 18l10 21M24 3v6M43 9h4" />
+      <path d="m24 22-5 9h7l-4 8" stroke="#e5bd78" />
+    </>
+  ),
+  superconductors: (
+    <>
+      <path d="M5 10h14v10H5zM29 28h14v10H29zM19 15h16v13M12 20v13h17" />
+      <path d="m26 3-7 11h8l-5 10M20 33h9" stroke="#e5bd78" />
+    </>
+  ),
+  hydroponics: (
+    <>
+      <path d="M6 37a18 24 0 0 1 36 0zM3 42h42M24 37V21" />
+      <path
+        d="M24 29c-12 0-13-10-13-10 12-1 13 10 13 10Zm0-5c0-11 12-12 12-12 0 12-12 12-12 12Z"
+        stroke="#e5bd78"
+      />
+    </>
+  ),
+  recycling: (
+    <>
+      <path d="m18 8 7-4 8 14M39 20l7 11-8 12H23M19 40H7L2 29l9-14" />
+      <path d="m25 16 8 2 2-8M24 35l-4 8 8 4M6 21l5-8 7 7" stroke="#e5bd78" />
+    </>
+  ),
+  maintenance: (
+    <>
+      <path d="m27 7 2 9 8-1 5 9-6 6 1 8-10 5-6-7-9 1-5-10 7-6-1-8z" />
+      <path d="m16 25 6 6 12-14" stroke="#e5bd78" />
+    </>
+  ),
   pathfinder: (
     <>
       <circle cx="24" cy="24" r="17" />
@@ -233,6 +267,11 @@ export default function DevelopmentIcon({
           ? undefined
           : `Иллюстрация: ${
               {
+                photovoltaics: 'солнечная панель и энергия',
+                superconductors: 'сверхпроводящая энергосеть',
+                hydroponics: 'гидропонный купол и росток',
+                recycling: 'замкнутый цикл переработки',
+                maintenance: 'шестерня диагностики',
                 pathfinder: 'экспедиционный компас',
                 provisioner: 'экспедиционный запас',
                 scavenger: 'контейнер с находками',

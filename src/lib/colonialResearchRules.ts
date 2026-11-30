@@ -1,6 +1,36 @@
 import type { Technology } from './colonialGalaxy.ts';
 
 export const ADVANCED_RESEARCH = {
+  photovoltaics: {
+    name: 'Высокоэффективная фотовольтаика',
+    description:
+      '+2 энергии с каждого включённого уровня солнечного массива за ранг. Базовая энергия колонии и Сфера Дайсона не усиливаются.',
+    max: 5,
+  },
+  superconductors: {
+    name: 'Сверхпроводящие энергосети',
+    description:
+      '−10% суммарного энергопотребления включённых объектов за ранг. Остаток округляется вверх; генерация не изменяется.',
+    max: 3,
+  },
+  hydroponics: {
+    name: 'Интенсивная гидропоника',
+    description:
+      '+2 снабжения за смену на ранг и уровень работающего гидропонного купола. Прибавка приходит в конце смены, без множителя Сферы Дайсона.',
+    max: 5,
+  },
+  recycling: {
+    name: 'Ресурсосберегающие циклы',
+    description:
+      '−10% руды, сплавов и компонентов в рецептах работающих объектов за ранг. Расход каждого материала на объект округляется вверх. Снабжение, стройки и разовые приказы не дешевеют.',
+    max: 3,
+  },
+  maintenance: {
+    name: 'Предиктивное обслуживание',
+    description:
+      '−10% суммарного кредитного обслуживания включённых зданий за ранг. Итог округляется вверх; простой по-прежнему требует обслуживания.',
+    max: 3,
+  },
   extraction: {
     name: 'Глубинная добыча',
     description:
@@ -43,6 +73,28 @@ export function researchDependencies(
   nextRank: number,
 ): { tech: Technology; rank: number }[] {
   switch (tech) {
+    case 'photovoltaics':
+      return [{ tech: 'economy', rank: nextRank }];
+    case 'superconductors':
+      return [
+        { tech: 'photovoltaics', rank: nextRank + 1 },
+        { tech: 'administration', rank: 1 },
+      ];
+    case 'hydroponics':
+      return [
+        { tech: 'logistics', rank: nextRank },
+        { tech: 'photovoltaics', rank: 1 },
+      ];
+    case 'recycling':
+      return [
+        { tech: 'automation', rank: 1 },
+        { tech: 'logistics', rank: nextRank + 1 },
+      ];
+    case 'maintenance':
+      return [
+        { tech: 'administration', rank: 1 },
+        { tech: 'economy', rank: nextRank + 1 },
+      ];
     case 'extraction':
       return [{ tech: 'economy', rank: nextRank + 1 }];
     case 'automation':
@@ -76,7 +128,7 @@ export function researchDependencies(
 }
 export const advancedResearchCost = (tech: Technology) =>
   Object.hasOwn(ADVANCED_RESEARCH, tech)
-    ? tech === 'extraction'
+    ? ['extraction', 'photovoltaics', 'hydroponics'].includes(tech)
       ? 2
       : 3
     : tech === 'administration'

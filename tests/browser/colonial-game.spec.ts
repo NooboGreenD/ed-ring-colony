@@ -1,4 +1,4 @@
-import type { Resource } from '../../src/lib/colonialGame';
+import { nextEvent, type Resource } from '../../src/lib/colonialGame';
 import { freshFleet } from '../../src/lib/colonialFleet';
 import { DYSON_REQUIRED, DYSON_STAGES } from '../../src/lib/colonialMegastructures';
 import { NEUTRAL_COLOR } from '../../src/lib/colonialGalaxyPalette';
@@ -7,6 +7,7 @@ import { PerspectiveCamera, Vector3 } from 'three';
 import { test, expect, type Page } from '@playwright/test';
 import {
   freshEmpire,
+  empireProduction,
   applyEmpire,
   advanceDueEmpire,
   GALAXY,
@@ -1037,14 +1038,14 @@ for (const width of [390, 1440]) {
     const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
     await page.getByRole('button', { name: 'Технологии', exact: true }).click();
     const tree = page.getByRole('region', { name: 'Дерево технологий', exact: true });
-    await expect(tree.locator('[data-tree-rank]')).toHaveCount(76);
-    await expect(tree.locator('[data-development-select]')).toHaveCount(15);
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(95);
+    await expect(tree.locator('[data-development-select]')).toHaveCount(20);
     expect(await tree.locator('[data-tree-rank][data-state="learned"]').count()).toBe(12);
     expect(
       await tree
         .locator('[data-development-icon]')
         .evaluateAll((els) => new Set(els.map((el) => el.getAttribute('data-development-icon'))).size),
-    ).toBe(15);
+    ).toBe(20);
     await expect(tree.getByRole('button', { name: 'Исследовать', exact: true })).toBeDisabled();
     await expect(tree).toContainText('Недостаточно ресурсов');
     const expansion = tree.locator('[data-tree-rank="expansion-1"]');
@@ -1333,3 +1334,76 @@ test('fully completed collection shows all sixty ranks and no false next reward'
   await expect(panel.locator('[data-achievement][data-rank="3"]')).toHaveCount(20);
   expect(f.writes).toBe(0);
 });
+
+for (const width of [390, 1440]) {
+  test(`Efficiency research powers real colony production and survives refresh at ${width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const p = freshEmpire();
+    p.tech.economy = 1;
+    p.colony.sites = [
+      'solar',
+      'mine',
+      'refinery',
+      'factory',
+      'farm',
+      'lab',
+      'repairDock',
+      'port',
+      null,
+      'relay',
+      null,
+      null,
+    ];
+    p.colony.stock = { credits: 10000, ore: 1000, alloy: 1000, parts: 1000, supplies: 1000, data: 1000 };
+    while (nextEvent(p.colony).title !== 'Спокойный сектор') p.colony.seed++;
+    const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
+    await page.getByRole('button', { name: 'Колония', exact: true }).click();
+    const economy = page.getByRole('region', { name: 'Экономика колонии' });
+    await expect(economy).toContainText('Дефицит энергии:');
+    await page.getByRole('button', { name: 'Технологии', exact: true }).click();
+    const tree = page.getByRole('region', { name: 'Дерево технологий', exact: true });
+    await tree.locator('[data-development-select="photovoltaics"]').click();
+    await expect(tree).toContainText('+2 энергии с каждого включённого уровня');
+    await tree.getByRole('button', { name: 'Исследовать', exact: true }).click();
+    const world = f.worlds.get(1)!;
+    await expect.poll(() => world.account!.profile.tech.photovoltaics).toBe(1);
+    await expect(tree.getByRole('button', { name: 'Исследовать', exact: true })).toBeDisabled();
+    await expect(tree.getByLabel('Условия исследования')).toContainText('Экономика · ранг 2');
+    for (const tech of ['superconductors', 'hydroponics', 'recycling', 'maintenance']) {
+      await tree.locator(`[data-development-select="${tech}"]`).click();
+      await expect(tree.locator(`[data-development-icon="${tech}"]`).first()).toBeVisible();
+    }
+    await page.getByRole('button', { name: 'Колония', exact: true }).click();
+    await expect(economy).not.toContainText('Дефицит энергии:');
+    await economy.getByText('Энергосистема и ресурсосбережение', { exact: true }).click();
+    await expect(economy.getByLabel('Эффективность инфраструктуры')).toContainText(
+      'Фотовольтаика: +2 энергии',
+    );
+    const before = structuredClone(world.account!.profile),
+      forecast = empireProduction(before, []);
+    expect(forecast.idle).toEqual([]);
+    world.account!.nextShiftAt = await page.evaluate(() => Date.now());
+    await page.getByRole('button', { name: 'Обновить галактику', exact: true }).click();
+    await expect.poll(() => world.account!.profile.colony.cycle).toBe(before.colony.cycle + 1);
+    for (const k of Object.keys(before.colony.stock) as Resource[])
+      expect(world.account!.profile.colony.stock[k]).toBe(before.colony.stock[k] + forecast.net[k]);
+    expect(world.account!.profile.colony.efficiency).toBeUndefined();
+    await page.reload();
+    await page.getByRole('button', { name: 'Колония', exact: true }).click();
+    await expect(economy).not.toContainText('Дефицит энергии:');
+    await economy.getByText('Энергосистема и ресурсосбережение', { exact: true }).click();
+    await expect(economy.getByLabel('Эффективность инфраструктуры')).toContainText(
+      'Фотовольтаика: +2 энергии',
+    );
+    await economy.screenshot({ path: `.cache/industry-economy-${width}.png` });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    expect(f.writes).toBe(1);
+    expect(errors).toEqual([]);
+  });
+}
