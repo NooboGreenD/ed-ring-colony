@@ -197,7 +197,7 @@ test('PvP captures foreign territory without modifying the defender home, and cu
   assert.ok(current.world.leaderboard.find((r) => r.isYou).score > 140);
   const privateBob = (await db.query('SELECT document FROM colonial_world_profiles WHERE user_id=$1', [bob]))
     .rows[0].document;
-  assert.deepEqual(privateBob, b);
+  assert.deepEqual(privateBob, { ...b, colonizationRewards: [0] });
   assert.ok(!JSON.stringify(current.world).includes(alice));
   assert.ok(!JSON.stringify(current.world).includes(bob));
   assert.ok(!JSON.stringify(current.world).includes('email'));
@@ -828,7 +828,7 @@ test('achievement counters and ranks commit atomically once under racing command
   assert.deepEqual(responses.map((r) => r.status).sort(), [200, 409]);
   const saved = (await read()).body.account;
   assert.equal(saved.profile.achievementProgress.pioneer, 10);
-  assert.equal(saved.profile.xp, 300);
+  assert.equal(saved.profile.xp, 350);
   assert.deepEqual((await read()).body.account, saved);
   assert.equal(saved.profile.badges.filter((b) => b === 'pioneer').length, 1);
 });
@@ -952,4 +952,50 @@ test('governor skill uses CAS and authoritative ownership for automatic colony c
     .rows[0].document;
   assert.equal(stored.skills.governor, 1);
   assert.equal(stored.colony.stock.credits, advanced.account.profile.colony.stock.credits);
+});
+
+test('new-colony XP commits once with ownership, unlocks earned skill points and cannot be replayed or farmed by abandonment', async () => {
+  await reset();
+  const p = freshEmpire(150);
+  p.badges = ['pioneer'];
+  p.colony.stock.credits = 5000;
+  p.colony.stock.alloy = p.colony.stock.parts = 1000;
+  await seed(alice, p);
+  const initial = (await read()).body;
+  for (const extra of [{ xp: 9999 }, { colonizationRewards: [] }, { reward: 9999 }])
+    assert.equal((await post(initial.account, initial.world, { ...claim, ...extra })).status, 400);
+  const results = await Promise.all([
+    post(initial.account, initial.world, claim),
+    post(initial.account, initial.world, claim),
+  ]);
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  const won = results.find((r) => r.status === 200);
+  assert.match(won.body.message, /\+50 XP/);
+  let saved = (await read()).body;
+  assert.equal(saved.account.profile.xp, 200);
+  assert.deepEqual(saved.account.profile.colonizationRewards, [0]);
+  assert.deepEqual((await read()).body.account, saved.account);
+  const bought = await post(saved.account, saved.world, { op: 'skill', skill: 'quartermaster' });
+  assert.equal(bought.status, 200, JSON.stringify(bought.body));
+  assert.equal(bought.body.account.profile.skills.quartermaster, 1);
+  saved = (await read()).body;
+  assert.equal((await post(saved.account, saved.world, { ...claim, mode: 'abandon' })).status, 200);
+  // Advance only the test fixture's expedition clock, not the production clock or profile reward data.
+  await db.query(
+    "UPDATE colonial_world_profiles SET document=jsonb_set(document,'{expeditionReadyAt}','0'::jsonb) WHERE world_id=1 AND user_id=$1",
+    [alice],
+  );
+  const abandoned = (await read()).body;
+  const reclaimed = await post(abandoned.account, abandoned.world, claim);
+  assert.equal(reclaimed.status, 200, JSON.stringify(reclaimed.body));
+  assert.equal(reclaimed.body.account.profile.xp, 200);
+  assert.ok(!reclaimed.body.message.includes('Бонус новой колонии'));
+  const stored = (
+    await db.query('SELECT document FROM colonial_world_profiles WHERE world_id=1 AND user_id=$1', [alice])
+  ).rows[0].document;
+  assert.deepEqual(stored.colonizationRewards, [0]);
+  globalThis.cgUser = null;
+  const guest = await read();
+  assert.equal(guest.body.account, null);
+  assert.ok(!JSON.stringify(guest.body).includes('colonizationRewards'));
 });

@@ -147,7 +147,7 @@ test('successful neutral claims and arrived purchase parties increment once; old
   }));
   p = order(p, { op: 'sector', mode: 'claim', sector: 0, strength: 1 }, { ...context, sectors: rows });
   assert.equal(p.achievementProgress.pioneer, 10);
-  assert.equal(p.xp, 0);
+  assert.equal(p.xp, 50);
   assert.equal(achievementView(p).find((a) => a.id === 'pioneer').rank, 2);
   p.colony.freight = [
     { cargo: 'ore', quantity: 10, eta: 1 },

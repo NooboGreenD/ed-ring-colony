@@ -3,6 +3,7 @@ import BuildingIcon from './BuildingIcon';
 import { industryColony } from '@/lib/colonialIndustry';
 import AchievementsPanel from './AchievementsPanel';
 import ExpeditionPanel from './ExpeditionPanel';
+import CoordinatorProgress from './CoordinatorProgress';
 import AdministratorPanel from './AdministratorPanel';
 import { DysonPanel, FleetPanel } from './EmpireDevelopment';
 import ResearchTree from './ResearchTree';
@@ -27,10 +28,10 @@ import {
 } from '@/lib/colonialGame';
 import {
   GALAXY,
+  NEW_COLONY_XP,
   systemName,
   GALAXY_SIZE,
   SPECIAL_POINTS,
-  empireLevel,
   empireProduction,
   sectorError,
   sectorCost,
@@ -399,6 +400,10 @@ export default function GalaxyGame() {
       </button>
     );
   };
+  const openSkills = () => {
+    setView('research');
+    setDevelopmentMode('skills');
+  };
   const territory = (mode: 'claim' | 'attack' | 'fortify' | 'develop') => {
     if (!profile) return null;
     const cmd: Extract<EmpireCommand, { op: 'sector' }> = {
@@ -609,6 +614,7 @@ export default function GalaxyGame() {
                       {three ? 'Скрыть 3D' : 'Открыть 3D-орбиту'}
                     </button>
                   </div>
+                  {profile && <CoordinatorProgress profile={profile} onSkills={openSkills} />}
                   {economy && <ColonyEconomy game={game} report={economy} ownedCount={owned.length} />}
                   {three && <ColonyScene game={game} selected={site} onSelect={setSite} />}
                   <div className={styles.colonyGrid}>
@@ -729,10 +735,8 @@ export default function GalaxyGame() {
                 <section className={styles.page}>
                   <small>РАЗВИТИЕ ЦИВИЛИЗАЦИИ</small>
                   <h1>Технологии и специализация</h1>
-                  <p>
-                    Исследования открывают экономические преимущества и усиливают флот. Уровень координатора:{' '}
-                    {empireLevel(profile)} · {profile.xp} XP.
-                  </p>
+                  <p>Исследования открывают экономические преимущества и усиливают флот.</p>
+                  <CoordinatorProgress profile={profile} onSkills={openSkills} />
                   {profile.tech.expansion > 0 && (
                     <label>
                       <input
@@ -883,6 +887,12 @@ export default function GalaxyGame() {
                     прекращает её будущий доход, домашняя колония не затрагивается.
                   </p>
                   <p>
+                    За каждую впервые присоединённую систему в этом мире: +{NEW_COLONY_XP} XP к опыту
+                    координатора. Основание, захват и автоэкспансия учитываются одинаково; потеря и повторное
+                    присоединение не повторяют награду. Уже существующие владения не выдают опыт задним
+                    числом.
+                  </p>
+                  <p>
                     Флот отправляется раз в минуту. Новый или захваченный форпост защищён 10 минут. Для победы
                     сила атаки должна быть строго выше гарнизона. При поражении ресурсы расходуются; защита
                     снижается на половину силы атаки с округлением вниз, но не ниже 1. Максимальный гарнизон —
@@ -899,10 +909,10 @@ export default function GalaxyGame() {
                   </p>
                   <h2>Прокачка</h2>
                   <p>
-                    Каждая смена: +2 XP; новая технология: +40 XP; новое достижение: +75 XP однократно. 200 XP
-                    на уровень без предела карьеры. Очки влияния зависят от реальных объектов и технологий, а
-                    не от количества кликов. Все числа — только для мини-игры; ресурсы проекта и Helper не
-                    используются.
+                    Каждая смена: +2 XP; новая технология: +40 XP; новая колония: +{NEW_COLONY_XP} XP за
+                    систему однократно; новое достижение: +75 XP однократно. 200 XP на уровень без предела
+                    карьеры. Очки влияния зависят от реальных объектов и технологий, а не от количества
+                    кликов. Все числа — только для мини-игры; ресурсы проекта и Helper не используются.
                   </p>
                 </section>
               )}
@@ -1031,6 +1041,13 @@ export default function GalaxyGame() {
                 <p className={styles.notice}>
                   ◆ {SPECIAL_POINTS[meta.special].name}: {SPECIAL_POINTS[meta.special].description}, пока
                   система ваша.
+                </p>
+              )}
+              {profile && target.relation !== 'own' && (
+                <p aria-label="Бонус за новую колонию">
+                  {profile.colonizationRewards?.includes(selected)
+                    ? 'Эта система уже учтена: повторное присоединение не даёт бонусный опыт.'
+                    : `Первая колонизация этой системы: +${NEW_COLONY_XP} XP. Один раз за систему в этом мире.`}
                 </p>
               )}
               {!profile ? (
@@ -1172,9 +1189,13 @@ export default function GalaxyGame() {
                 : '—'}
             </b>
           </span>
-          <span>
-            УРОВЕНЬ <b>{profile ? empireLevel(profile) : '—'}</b>
-          </span>
+          {profile ? (
+            <CoordinatorProgress profile={profile} compact onSkills={openSkills} />
+          ) : (
+            <span>
+              УРОВЕНЬ <b>—</b>
+            </span>
+          )}
           <span>
             ЭНЕРГИЯ <b>{game ? powerBalance(game) : '—'}</b>
           </span>

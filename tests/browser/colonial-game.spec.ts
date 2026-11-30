@@ -1533,3 +1533,115 @@ for (const width of [390, 1440]) {
     expect(errors).toEqual([]);
   });
 }
+
+for (const width of [390, 1440]) {
+  test(`New colony awards coordinator XP once and blocks reclaim farming at ${width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const p = freshEmpire(150);
+    p.badges = ['pioneer'];
+    p.colony.stock.credits = 5000;
+    p.colony.stock.alloy = p.colony.stock.parts = 1000;
+    const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
+    const world = f.worlds.get(1)!;
+    await expect(page.getByLabel('Бонус за новую колонию')).toContainText('+50 XP');
+    await page.getByRole('button', { name: 'Основать форпост', exact: true }).click();
+    await expect.poll(() => world.account!.profile.xp).toBe(200);
+    expect(world.account!.profile.colonizationRewards).toEqual([0]);
+    expect(world.account!.profile.colony.journal[0].text).toContain('Бонус новой колонии: +50 XP');
+    await page.getByRole('button', { name: 'Технологии', exact: true }).click();
+    await expect(
+      page.getByRole('progressbar', { name: 'Опыт координатора до следующего уровня' }),
+    ).toHaveAttribute('aria-valuetext', 'Уровень 2. 0 из 200 XP. До уровня 3 осталось 200 XP.');
+    await page
+      .getByRole('group', { name: 'Вид развития' })
+      .getByRole('button', { name: /^Навыки координатора/ })
+      .click();
+    const tree = page.getByRole('region', { name: 'Навыки координатора', exact: true });
+    await expect(tree).toContainText('Очков навыков: 1');
+    await tree.locator('[data-development-select="quartermaster"]').click();
+    await expect(tree.getByRole('button', { name: 'Изучить навык · 1 очко', exact: true })).toBeEnabled();
+    await page.reload();
+    expect(world.account!.profile.xp).toBe(200);
+    await page.getByRole('button', { name: 'К моим владениям', exact: true }).click();
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByRole('button', { name: 'Отказаться от форпоста', exact: true }).click();
+    await expect.poll(() => world.rows[0].owner).toBeNull();
+    await expect(page.getByLabel('Бонус за новую колонию')).toContainText('повторное присоединение не даёт');
+    await page.clock.fastForward(61000);
+    await page.getByRole('button', { name: 'Обновить галактику', exact: true }).click();
+    const button = page.getByRole('button', { name: 'Основать форпост', exact: true });
+    await expect(button).toBeEnabled();
+    await button.click();
+    await expect.poll(() => world.rows[0].owner).toBe(f.user);
+    expect(world.account!.profile.xp).toBe(200);
+    expect(world.account!.profile.colonizationRewards).toEqual([0]);
+    await expect(page.getByRole('button', { name: 'Отказаться от форпоста', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Обновить галактику', exact: true })).toBeEnabled();
+    await page.unrouteAll({ behavior: 'wait' });
+    expect(f.writes).toBe(3);
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`Coordinator career bar shows exact level progress and skill points at ${width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const p = freshEmpire(199);
+    p.badges = ['scientist'];
+    p.colony.stock.data = 100;
+    p.colony.stock.credits = 1000;
+    const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
+    await page.getByRole('button', { name: /^Уровень 1\. 199 из 200 XP/ }).click();
+    const card = page.getByRole('region', { name: 'Прогресс координатора' });
+    const bar = card.getByRole('progressbar', { name: 'Опыт координатора до следующего уровня' });
+    await expect(bar).toHaveAttribute('aria-valuenow', '199');
+    await expect(bar).toHaveAttribute('aria-valuemax', '200');
+    await expect(card).toContainText('До уровня 2: 1 XP');
+    await expect(card).toContainText('99,5%');
+    await expect(card).toContainText('0доступно');
+    const tree = page.getByRole('region', { name: 'Навыки координатора', exact: true });
+    await expect(tree).toBeVisible();
+    expect(f.writes).toBe(0);
+    await card.scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollBy(0, -90));
+    await card.screenshot({ path: `.cache/coordinator-career-${width}.png` });
+    await page
+      .getByRole('group', { name: 'Вид развития' })
+      .getByRole('button', { name: /^Исследования/ })
+      .click();
+    const research = page.getByRole('region', { name: 'Дерево технологий', exact: true });
+    await research.locator('[data-development-select="fleet"]').click();
+    await research.getByRole('button', { name: 'Исследовать', exact: true }).click();
+    await expect.poll(() => f.worlds.get(1)!.account!.profile.xp).toBe(239);
+    await expect(bar).toHaveAttribute('aria-valuenow', '39');
+    await expect(card).toContainText('Уровень 2 → 3');
+    await expect(card).toContainText('До уровня 3: 161 XP');
+    await expect(card).toContainText('1доступно');
+    await card.getByRole('button', { name: 'Открыть навыки', exact: false }).click();
+    await expect(tree).toBeVisible();
+    await tree.locator('[data-development-select="quartermaster"]').click();
+    await tree.getByRole('button', { name: 'Изучить навык · 1 очко', exact: true }).click();
+    await expect(card).toContainText('0доступно');
+    await expect(bar).toHaveAttribute('aria-valuenow', '39');
+    await page.reload();
+    await page.getByRole('button', { name: /^Уровень 2\. 39 из 200 XP/ }).click();
+    await expect(bar).toHaveAttribute('aria-valuenow', '39');
+    await page.getByRole('button', { name: 'Колония', exact: true }).click();
+    await expect(bar).toHaveAttribute('aria-valuenow', '39');
+    await expect(card).toContainText('До уровня 3: 161 XP');
+    expect(f.writes).toBe(2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+}
