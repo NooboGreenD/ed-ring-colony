@@ -1,5 +1,6 @@
 'use client';
 import BuildingIcon from './BuildingIcon';
+import { abortableGalaxyRead, GALAXY_READ_TIMEOUT, galaxyReadRetryDelay } from '@/lib/colonialGalaxyConnection';
 import ColonyCommandDeck from './ColonyCommandDeck';
 import ResourceIcon from './ResourceIcon';
 import { autoExpansionRules, TECH } from '@/lib/colonialGalaxy';
@@ -114,13 +115,7 @@ export default function GalaxyGame() {
   const [worldId, setWorldId] = useState(1);
   const worldRef = useRef(1);
   const [worlds, setWorlds] = useState<
-    {
-      id: number;
-      players: number;
-      occupied: number;
-      cycle: number;
-      joined: boolean;
-    }[]
+    { id: number; players: number; occupied: number; cycle: number; joined: boolean }[]
   >([]);
   const [view, setView] = useState<View>('galaxy');
   const [developmentMode, setDevelopmentMode] = useState<'research' | 'skills'>('research');
@@ -129,6 +124,9 @@ export default function GalaxyGame() {
   const [strength, setStrength] = useState(2);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [readStatus, setReadStatus] = useState<'loading' | 'ready' | 'retrying'>('loading');
+  const retryRead = useRef({ failures: 0, nextAt: 0 });
+  const readController = useRef<AbortController | null>(null);
   const [notice, setNotice] = useState('');
   const [now, setNow] = useState(Date.now());
   const [offset, setOffset] = useState(0);
@@ -172,6 +170,9 @@ export default function GalaxyGame() {
       ticket.current++;
       locked.current = false;
       refreshing.current = false;
+      readController.current?.abort();
+      retryRead.current = { failures: 0, nextAt: 0 };
+      setReadStatus('loading');
       setUser(id);
       setAccount(null);
       setPendingVisibility(null);
@@ -201,37 +202,69 @@ export default function GalaxyGame() {
       alive = false;
       epoch.current++;
       ticket.current++;
+      readController.current?.abort();
       subscription.unsubscribe();
     };
   }, []);
-  async function refresh() {
+  async function refresh(force = true) {
     if (identity.current === undefined || locked.current || refreshing.current) return;
+    if (!force && Date.now() < retryRead.current.nextAt) return;
     refreshing.current = true;
+    const controller = new AbortController();
+    readController.current = controller;
+    const timeout = setTimeout(() => controller.abort(), GALAXY_READ_TIMEOUT);
+    let retryAfter: string | null = null;
     const gen = epoch.current,
       read = ++ticket.current;
     setBusy(true);
-    setError('');
     try {
-      const r = await authFetch(`/api/colonial-galaxy?world=${worldRef.current}&compact=1`, {
-        cache: 'no-store',
-      });
-      const d = await r.json();
+      const r = await abortableGalaxyRead(
+        authFetch(`/api/colonial-galaxy?world=${worldRef.current}&compact=1`, {
+          cache: 'no-store',
+          signal: controller.signal,
+        }),
+        controller.signal,
+      );
+      retryAfter = r.headers.get('Retry-After');
+      const d = await r.json().catch(() => ({ error: 'Нет связи с сервером галактики.' }));
       if (gen !== epoch.current || read !== ticket.current) return;
       if (!r.ok) throw Error(d.error || 'Нет связи с галактикой.');
+      const nextWorld = expandGalaxyView(d.world);
+      if (
+        !Array.isArray(d.worlds) ||
+        !Number.isFinite(d.world.serverTime) ||
+        (d.account !== null && (!d.account?.profile || !Number.isInteger(d.account.version)))
+      )
+        throw Error('Сервер вернул неполные данные галактики.');
+      setReadStatus('ready');
+      retryRead.current = { failures: 0, nextAt: 0 };
+      setError('');
       setAccount(d.account);
-      setWorld(expandGalaxyView(d.world));
+      setWorld(nextWorld);
       setWorlds(d.worlds ?? []);
       setOffset(d.world.serverTime - Date.now());
     } catch (e) {
-      if (gen === epoch.current && read === ticket.current)
-        setError(e instanceof Error ? e.message : 'Ошибка связи.');
+      if (gen === epoch.current && read === ticket.current) {
+        setReadStatus('retrying');
+        const failures = retryRead.current.failures + 1;
+        retryRead.current = { failures, nextAt: Date.now() + galaxyReadRetryDelay(failures, retryAfter) };
+        setError(
+          controller.signal.aborted
+            ? 'Сервер галактики не ответил вовремя. Подключение будет повторено.'
+            : e instanceof Error
+              ? e.message
+              : 'Ошибка связи.',
+        );
+      }
     } finally {
+      clearTimeout(timeout);
+      if (readController.current === controller) readController.current = null;
       if (gen === epoch.current) refreshing.current = false;
       if (gen === epoch.current && read === ticket.current) setBusy(false);
     }
   }
   useEffect(() => {
-    if (user !== undefined) void refresh();
+    if (user !== undefined) void refresh(false);
   }, [user, worldId]); // eslint-disable-line react-hooks/exhaustive-deps
   const online = !!user;
   const profile = account?.profile;
@@ -254,7 +287,7 @@ export default function GalaxyGame() {
   useEffect(() => {
     if (user === undefined || !localReady) return;
     const update = () => {
-      if (document.visibilityState === 'visible') void refresh();
+      if (document.visibilityState === 'visible') void refresh(false);
     };
     const timer = setInterval(update, 15000);
     document.addEventListener('visibilitychange', update);
@@ -264,6 +297,9 @@ export default function GalaxyGame() {
     };
   }, [user, localReady]); // eslint-disable-line react-hooks/exhaustive-deps
   function chooseWorld(id: number) {
+    readController.current?.abort();
+    retryRead.current = { failures: 0, nextAt: 0 };
+    setReadStatus('loading');
     worldRef.current = id;
     epoch.current++;
     ticket.current++;
@@ -282,7 +318,7 @@ export default function GalaxyGame() {
     setPendingExpansion(null);
   }
   async function joinWorld(requested: number) {
-    if (!user || busy || locked.current) return;
+    if (!user || busy || locked.current || readStatus !== 'ready') return;
     locked.current = true;
     setBusy(true);
     const gen = epoch.current;
@@ -311,7 +347,15 @@ export default function GalaxyGame() {
     }
   }
   async function send(command: EmpireCommand) {
-    if (!profile || busy || locked.current || identity.current === undefined || !localReady) return;
+    if (
+      !profile ||
+      busy ||
+      locked.current ||
+      identity.current === undefined ||
+      !localReady ||
+      readStatus !== 'ready'
+    )
+      return;
     const dueAt = account?.nextShiftAt;
     if (dueAt && dueAt <= (online ? serverNow : now)) {
       setPendingVisibility(null);
@@ -379,7 +423,7 @@ export default function GalaxyGame() {
   const meta = { ...GALAXY[selected], name: systemName(selected, catalogNames) };
   const economy = profile ? empireProduction(profile, owned) : null;
   const nextShiftAt = account?.nextShiftAt;
-  const clockPending = !!nextShiftAt && nextShiftAt <= serverNow;
+  const clockPending = readStatus !== 'ready' || (!!nextShiftAt && nextShiftAt <= serverNow);
   const shiftSeconds = nextShiftAt ? Math.max(0, Math.ceil((nextShiftAt - serverNow) / 1000)) : 0;
   const shiftCountdown = `${Math.floor(shiftSeconds / 60)
     .toString()
@@ -472,11 +516,7 @@ export default function GalaxyGame() {
               key={k}
               title={`${RESOURCE_NAMES[k]} · регулярный баланс ${signedAmount(economy?.net[k] ?? 0)} за смену, с технологиями и форпостами; без событий и поставок`}
             >
-              <i
-                style={{
-                  color: ['#efc570', '#b7c0c8', '#cf9d6b', '#a6a0ee', '#93d8aa', '#6dc9ed'][i],
-                }}
-              >
+              <i style={{ color: ['#efc570', '#b7c0c8', '#cf9d6b', '#a6a0ee', '#93d8aa', '#6dc9ed'][i] }}>
                 <ResourceIcon kind={k} size={25} decorative />
               </i>
               <span>
@@ -521,15 +561,21 @@ export default function GalaxyGame() {
           </select>
         </label>
         <span>
-          {GALAXY_SIZE} систем · занято {occupied.length} · рекорд смен:{' '}
-          {worlds.find((w) => w.id === worldId)?.cycle ?? 0}
+          {worlds.length ? (
+            <>
+              {GALAXY_SIZE} систем · занято {occupied.length} · рекорд смен:{' '}
+              {worlds.find((w) => w.id === worldId)?.cycle ?? 0}
+            </>
+          ) : (
+            'Данные мира ещё не загружены'
+          )}
         </span>
-        {user && !account && (
+        {user && readStatus === 'ready' && !account && (
           <button type="button" disabled={busy} onClick={() => void joinWorld(worldId)}>
             Вступить в этот мир
           </button>
         )}
-        {user && (
+        {user && readStatus === 'ready' && (
           <button type="button" disabled={busy} onClick={() => void joinWorld(0)}>
             Найти свободный мир
           </button>
@@ -537,14 +583,18 @@ export default function GalaxyGame() {
         {!user && <Link href="/login">Войти для участия</Link>}
       </div>
       <div className={styles.statusLine}>
-        <span className={online ? styles.connected : styles.training}>
+        <span className={readStatus === 'ready' && online ? styles.connected : styles.training}>
           {user === undefined
             ? 'ПРОВЕРКА СЕССИИ'
-            : online && account
-              ? 'ОБЩИЙ МИР · КОМАНДИР В СЕТИ'
-              : online
-                ? 'НАБЛЮДАТЕЛЬ · ВСТУПИТЕ ДЛЯ УЧАСТИЯ'
-                : 'НАБЛЮДАТЕЛЬ · УЧАСТИЕ ТОЛЬКО ПОСЛЕ ВХОДА'}
+            : readStatus !== 'ready'
+              ? readStatus === 'loading'
+                ? 'ПОДКЛЮЧЕНИЕ К МИРУ'
+                : 'НЕТ СВЯЗИ · ПОВТОРНОЕ ПОДКЛЮЧЕНИЕ'
+              : online && account
+                ? 'ОБЩИЙ МИР · КОМАНДИР В СЕТИ'
+                : online
+                  ? 'НАБЛЮДАТЕЛЬ · ВСТУПИТЕ ДЛЯ УЧАСТИЯ'
+                  : 'НАБЛЮДАТЕЛЬ · УЧАСТИЕ ТОЛЬКО ПОСЛЕ ВХОДА'}
         </span>
         <span>Автосмена каждые 10 минут · в том числе вне игры</span>
         {!online && <Link href="/login">Войти в общий мир ↗</Link>}
@@ -569,6 +619,13 @@ export default function GalaxyGame() {
           {error && (
             <div className={styles.error} role="alert">
               {error}
+              {readStatus === 'retrying' && (
+                <p>
+                  {account
+                    ? 'Показаны последние полученные данные. Приказы приостановлены до восстановления связи.'
+                    : 'Профиль ещё не загружен — это не означает потерю участия или прогресса.'}
+                </p>
+              )}
               <button type="button" disabled={busy} onClick={() => void refresh()}>
                 Обновить
               </button>
@@ -585,9 +642,9 @@ export default function GalaxyGame() {
               <p>
                 {busy
                   ? 'Загружаем вашу колонию и общую карту…'
-                  : 'Аккаунтный режим требует миграций галактики, автоматических смен и подключения к серверу. Локальные данные не подменяют аккаунт.'}
+                  : 'Не удалось загрузить мир с сервера. Подключение повторяется автоматически; локальные данные не заменяют ваш профиль.'}
               </p>
-              <button type="button" disabled={busy || clockPending} onClick={() => void refresh()}>
+              <button type="button" disabled={busy} onClick={() => void refresh()}>
                 Повторить подключение
               </button>
             </div>

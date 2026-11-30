@@ -36,6 +36,7 @@ await db.exec(readFileSync('supabase/migrations/20261208090000_colonial_dense_ga
 await db.exec(readFileSync('supabase/migrations/20261209090000_colonial_world_palette.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261210090000_colonial_administration.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261211090000_colonial_expeditions.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261212090000_colonial_expansion_clock.sql', 'utf8'));
 const state = { db, userId: alice, log: [] };
 globalThis.cgService = pgliteClient(state);
 globalThis.cgUser = alice;
@@ -998,4 +999,73 @@ test('new-colony XP commits once with ownership, unlocks earned skill points and
   const guest = await read();
   assert.equal(guest.body.account, null);
   assert.ok(!JSON.stringify(guest.body).includes('colonizationRewards'));
+});
+
+
+test('old SQL reproduces recurring GET 503 on upgraded auto-expansion; replacement commits once without resetting progress', async () => {
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => warnings.push(args);
+  try {
+    for (const config of [
+      { expansionDrive: 3, colonyFabrication: 0 },
+      { expansionDrive: 0, colonyFabrication: 2 },
+    ]) {
+      await reset();
+      const p = freshEmpire(800);
+      Object.assign(p.tech, { expansion: 1, ...config });
+      p.expansionProgress = config.expansionDrive ? 2 : 5;
+      p.colony.stock = { credits: 10000, ore: 1000, alloy: 1000, parts: 1000, supplies: 1000, data: 1000 };
+      p.badges = ['pioneer'];
+      await seed(alice, p);
+      await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE world_id=1 AND id=0', [
+        alice,
+      ]);
+      const due = new Date(Date.now() - 1000).toISOString();
+      await db.query('UPDATE colonial_world_profiles SET next_shift_at=$1 WHERE user_id=$2', [due, alice]);
+      const previous = (
+        await db.query(
+          'SELECT document,version,next_shift_at FROM colonial_world_profiles WHERE user_id=$1',
+          [alice],
+        )
+      ).rows[0];
+      await db.exec(readFileSync('supabase/migrations/20261210090000_colonial_administration.sql', 'utf8'));
+      const failed = await api.GET(req());
+      assert.equal(failed.status, 503);
+      assert.equal(failed.headers['Retry-After'], '30');
+      assert.deepEqual(warnings.at(-1), [
+        '[colonial-galaxy]',
+        { operation: 'galaxy-read', stage: 'clock', code: 'P0001' },
+      ]);
+      assert.ok(!JSON.stringify(failed.body).includes(alice));
+      assert.deepEqual(
+        (
+          await db.query(
+            'SELECT document,version,next_shift_at FROM colonial_world_profiles WHERE user_id=$1',
+            [alice],
+          )
+        ).rows[0],
+        previous,
+      );
+      assert.equal(
+        (await db.query('SELECT count(*)::int n FROM colonial_world_sectors WHERE owner=$1', [alice])).rows[0]
+          .n,
+        1,
+      );
+      await db.exec(readFileSync('supabase/migrations/20261212090000_colonial_expansion_clock.sql', 'utf8'));
+      const recovered = await api.GET(req());
+      assert.equal(recovered.status, 200, JSON.stringify(recovered.body));
+      assert.equal(recovered.body.account.profile.colony.cycle, p.colony.cycle + 1);
+      const claims = recovered.body.world.sectors.filter((s) => s.relation === 'own' && s.id !== 0);
+      assert.equal(claims.length, 1);
+      assert.equal(claims[0].development, 1 + config.colonyFabrication);
+      assert.equal(claims[0].version, 2);
+      const replay = await api.GET(req());
+      assert.equal(replay.status, 200);
+      assert.deepEqual(replay.body.account, recovered.body.account);
+    }
+  } finally {
+    console.warn = originalWarn;
+    await db.exec(readFileSync('supabase/migrations/20261212090000_colonial_expansion_clock.sql', 'utf8'));
+  }
 });

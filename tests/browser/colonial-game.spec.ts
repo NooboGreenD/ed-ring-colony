@@ -73,6 +73,7 @@ async function fixture(
     unjoined?: boolean;
     profile?: ReturnType<typeof freshEmpire>;
     noWebgl?: boolean;
+    outage?: boolean;
     defender?: ReturnType<typeof freshEmpire>;
     names?: Record<number, string>;
   } = {},
@@ -114,7 +115,9 @@ async function fixture(
   let defender = options.defender;
   let writes = 0,
     conflict = false,
-    available = true;
+    available = !options.outage;
+  let reads = 0;
+  const readTimes: number[] = [];
   const commands: Record<string, unknown>[] = [];
   const palettes = new Map<number, Map<string, number>>();
   const palette = (world: number, owner: string) => {
@@ -173,9 +176,17 @@ async function fixture(
     };
   };
   await page.route('**/api/colonial-galaxy*', async (route) => {
-    if (!available) return route.fulfill({ status: 503, json: { error: 'Нет подключения к галактике' } });
+    if (!available) {
+      if (route.request().method() === 'GET') {
+        reads++;
+        readTimes.push(await page.evaluate(() => Date.now()));
+      }
+      return route.fulfill({ status: 503, headers: { 'Retry-After': '30' }, json: { error: 'Нет подключения к галактике' } });
+    }
     const now = await page.evaluate(() => Date.now());
     if (route.request().method() === 'GET') {
+      reads++;
+      readTimes.push(now);
       const id = Number(new URL(route.request().url()).searchParams.get('world') ?? 1),
         w = worlds.get(id)!;
       if (w.account?.nextShiftAt) {
@@ -251,11 +262,16 @@ async function fixture(
   );
   await page.goto('/ColonialGame');
   // First hydration includes the dense galaxy and cold WebGL setup in dev/CI.
-  await expect(page.getByRole('group', { name: 'Стратегическая карта галактики' })).toBeVisible({
-    timeout: 15_000,
-  });
+  if (options.outage)
+    await expect(page.getByRole('alert').filter({ hasText: 'Нет подключения к галактике' })).toContainText('Нет подключения к галактике');
+  else
+    await expect(page.getByRole('group', { name: 'Стратегическая карта галактики' })).toBeVisible({
+      timeout: 15_000,
+    });
   return {
     worlds,
+    get reads() { return reads; },
+    readTimes,
     get defender() {
       return defender;
     },
@@ -531,7 +547,7 @@ test('Server clock polling pauses in a hidden tab and catches up construction on
   const f = await fixture(page, baseURL!);
   await page.getByRole('button', { name: 'Колония', exact: true }).click();
   await page.getByRole('button', { name: 'Строить: Компоненты', exact: true }).click();
-  await expect(page.getByRole('progressbar').first()).toHaveJSProperty('value', 0);
+  await expect(page.getByRole('progressbar', { name: /^Строительство:/ }).first()).toHaveJSProperty('value', 0);
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
   await page.evaluate(() =>
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' }),
@@ -543,7 +559,7 @@ test('Server clock polling pauses in a hidden tab and catches up construction on
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  await expect(page.getByRole('progressbar').first()).toHaveJSProperty('value', 2);
+  await expect(page.getByRole('progressbar', { name: /^Строительство:/ }).first()).toHaveJSProperty('value', 2);
   expect(f.writes).toBe(1);
   await expect(page.getByRole('button', { name: 'Завершить смену →', exact: true })).toHaveCount(0);
 });
@@ -1723,7 +1739,10 @@ for (const width of [390, 1440]) {
       await skills.getByRole('button', { name: 'Изучить навык · 1 очко', exact: true }).click();
       await expect(skills.getByRole('button', { name: 'Максимальный ранг', exact: true })).toBeDisabled();
     }
+    // Reload with real-time timers so auth initialization is not held by the fixture clock.
+    await page.clock.resume();
     await page.reload();
+    await expect(page.getByText('ОБЩИЙ МИР · КОМАНДИР В СЕТИ', { exact: true })).toBeVisible({ timeout: 15000 });
     await page.getByRole('button', { name: 'Технологии', exact: true }).click();
     await expect(tree.locator('[data-tree-rank="tradeNexus-1"]')).toHaveAttribute('data-state', 'learned');
     await tree.getByRole('button', { name: 'Обзор', exact: true }).click();
@@ -1800,6 +1819,81 @@ for (const width of [390, 1440]) {
     expect(f.worlds.get(1)!.account!.profile).toEqual(before);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     expect(errors).toEqual([]);
+    await page.unrouteAll({ behavior: 'wait' });
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`Galaxy outage retries with backoff without pretending the member is a spectator at ${width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    const f = await fixture(page, baseURL!, { outage: true, noWebgl: true });
+    const settled = () =>
+      expect(page.getByRole('button', { name: 'Обновить галактику', exact: true })).toBeEnabled();
+    await settled();
+    expect(f.reads).toBe(1);
+    await expect(
+      page.getByText('НЕТ СВЯЗИ · ПОВТОРНОЕ ПОДКЛЮЧЕНИЕ', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Вступить в этот мир', exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole('button', { name: 'Найти свободный мир', exact: true }),
+    ).toHaveCount(0);
+    await page.clock.runFor(15000);
+    expect(f.reads).toBe(1);
+    await page.clock.runFor(30000);
+    await expect.poll(() => f.reads).toBe(2);
+    await settled();
+    await page.clock.runFor(45000);
+    await expect.poll(() => f.reads).toBe(3);
+    await settled();
+    f.available = true;
+    await page.clock.runFor(90000);
+    await expect.poll(() => f.reads).toBeGreaterThanOrEqual(4);
+    expect(f.readTimes[1] - f.readTimes[0]).toBeGreaterThanOrEqual(30000);
+    expect(f.readTimes[2] - f.readTimes[1]).toBeGreaterThanOrEqual(30000);
+    expect(f.readTimes[3] - f.readTimes[2]).toBeGreaterThanOrEqual(60000);
+    await expect(page.getByText('ОБЩИЙ МИР · КОМАНДИР В СЕТИ', { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'Нет подключения к галактике' }),
+    ).toHaveCount(0);
+    expect(f.writes).toBe(0);
+    await page.unrouteAll({ behavior: 'wait' });
+  });
+  test(`Transient galaxy 503 keeps the last colony visible and blocks stale orders until recovery at ${width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    const f = await fixture(page, baseURL!, { noWebgl: true });
+    await page.getByRole('button', { name: 'Колония', exact: true }).click();
+    const before = structuredClone(f.worlds.get(1)!.account);
+    f.available = false;
+    await page.getByRole('button', { name: 'Обновить галактику', exact: true }).click();
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'Нет подключения к галактике' }),
+    ).toContainText('Показаны последние полученные данные');
+    const build = page.getByRole('button', {
+      name: 'Строить: Энергия',
+      exact: true,
+    });
+    await expect(build).toBeDisabled();
+    await expect(page.getByRole('region', { name: 'Пульт колонии', exact: true })).toBeVisible();
+    expect(f.worlds.get(1)!.account).toEqual(before);
+    expect(f.writes).toBe(0);
+    await page.screenshot({ path: `.cache/galaxy-outage-${width}.png` });
+    f.available = true;
+    await page.getByRole('button', { name: 'Обновить галактику', exact: true }).click();
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'Нет подключения к галактике' }),
+    ).toHaveCount(0);
+    await expect(build).toBeEnabled();
+    expect(f.worlds.get(1)!.account).toEqual(before);
+    expect(f.writes).toBe(0);
     await page.unrouteAll({ behavior: 'wait' });
   });
 }
