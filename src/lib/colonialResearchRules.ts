@@ -1,6 +1,49 @@
 import type { Technology } from './colonialGalaxy.ts';
 
+export const RESEARCH_KEYSTONES = ['tradeNexus', 'industryNexus', 'scienceNexus', 'repairNexus'] as const;
+export const isResearchKeystone = (id: string) => RESEARCH_KEYSTONES.some((k) => k === id);
 export const ADVANCED_RESEARCH = {
+  expansionDrive: {
+    name: 'Колониальные маршрутизаторы',
+    description:
+      'Автоэкспансия срабатывает на одну смену раньше за ранг: 5 / 4 / 3 смены вместо 6. Ручной флот и смены не ускоряются.',
+    max: 3,
+  },
+  colonyLogistics: {
+    name: 'Автономное снабжение',
+    description:
+      '−10% кредитов, сплавов и компонентов основания через автоэкспансию за ранг, до −30%. Округление вверх; ручное основание и захват не дешевеют.',
+    max: 3,
+  },
+  colonyFabrication: {
+    name: 'Модульные форпосты',
+    description:
+      'Новые автоматические колонии основываются с инфраструктурой II / III. Существующие и ручные колонии не меняются.',
+    max: 2,
+  },
+  tradeNexus: {
+    name: 'Торговый синдикат',
+    description: 'Узловая пассивная технология: +25 кредитов в конце каждой смены, без множителей спутников.',
+    max: 1,
+  },
+  industryNexus: {
+    name: 'Промышленное ядро',
+    description:
+      'Узловая пассивная технология: +2 руды с каждого работающего добывающего комплекса и +1 сплав с каждого работающего завода, независимо от уровня.',
+    max: 1,
+  },
+  scienceNexus: {
+    name: 'Научный консорциум',
+    description:
+      'Узловая пассивная технология: +2 исследования с каждой работающей лаборатории в конце смены.',
+    max: 1,
+  },
+  repairNexus: {
+    name: 'Восстановительный контур',
+    description:
+      'Узловая пассивная технология: +3 п.п. ремонта с каждого работающего ремонтного дока в конце смены.',
+    max: 1,
+  },
   photovoltaics: {
     name: 'Высокоэффективная фотовольтаика',
     description:
@@ -73,6 +116,38 @@ export function researchDependencies(
   nextRank: number,
 ): { tech: Technology; rank: number }[] {
   switch (tech) {
+    case 'expansionDrive':
+      return [
+        { tech: 'expansion', rank: 1 },
+        { tech: 'logistics', rank: nextRank + 1 },
+      ];
+    case 'colonyLogistics':
+      return [
+        { tech: 'expansion', rank: 1 },
+        { tech: 'economy', rank: nextRank + 1 },
+      ];
+    case 'colonyFabrication':
+      return [
+        { tech: 'administration', rank: 1 },
+        { tech: 'colonyLogistics', rank: nextRank + 1 },
+      ];
+    case 'tradeNexus':
+      return [
+        { tech: 'economy', rank: 4 },
+        { tech: 'logistics', rank: 3 },
+      ];
+    case 'industryNexus':
+      return [
+        { tech: 'extraction', rank: 3 },
+        { tech: 'automation', rank: 2 },
+      ];
+    case 'scienceNexus':
+      return [{ tech: 'computation', rank: 2 }];
+    case 'repairNexus':
+      return [
+        { tech: 'recovery', rank: 2 },
+        { tech: 'armor', rank: 3 },
+      ];
     case 'photovoltaics':
       return [{ tech: 'economy', rank: nextRank }];
     case 'superconductors':
@@ -127,10 +202,14 @@ export function researchDependencies(
   }
 }
 export const advancedResearchCost = (tech: Technology) =>
-  Object.hasOwn(ADVANCED_RESEARCH, tech)
-    ? ['extraction', 'photovoltaics', 'hydroponics'].includes(tech)
-      ? 2
-      : 3
-    : tech === 'administration'
-      ? 3
-      : 1;
+  isResearchKeystone(tech)
+    ? 5
+    : ['expansionDrive', 'colonyLogistics', 'colonyFabrication'].includes(tech)
+      ? 4
+      : Object.hasOwn(ADVANCED_RESEARCH, tech)
+        ? ['extraction', 'photovoltaics', 'hydroponics'].includes(tech)
+          ? 2
+          : 3
+        : tech === 'administration'
+          ? 3
+          : 1;

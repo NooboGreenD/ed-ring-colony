@@ -81,7 +81,7 @@ export const TECH = {
   expansion: {
     name: 'Автономная экспансия',
     description:
-      'После 8 владений: без лимита территорий. Раз в 6 смен основывает соседний свободный форпост без соперников поблизости, за обычную стоимость. Стартовые маяки исключены.',
+      'После 8 владений: без лимита территорий. Базово раз в 6 смен основывает соседний свободный форпост без соперников поблизости за обычную стоимость. Маршрутизаторы ускоряют цикл, снабжение снижает цену, модульные форпосты повышают стартовую инфраструктуру. Стартовые маяки исключены.',
     max: 1,
   },
   logistics: { name: 'Логистика', description: '+1 снабжения с каждого форпоста за смену и ранг.', max: 10 },
@@ -148,7 +148,11 @@ export type Empire = {
   expansionUnlocked?: boolean;
   expansionPaused?: boolean;
 };
-export type EmpireAccount = { version: number; profile: Empire; nextShiftAt?: number };
+export type EmpireAccount = {
+  version: number;
+  profile: Empire;
+  nextShiftAt?: number;
+};
 export type SectorState = {
   id: number;
   owner: string | null;
@@ -225,6 +229,13 @@ export function freshEmpire(xp = 0, visible = false): Empire {
     visible,
     colony,
     tech: {
+      expansionDrive: 0,
+      colonyLogistics: 0,
+      colonyFabrication: 0,
+      tradeNexus: 0,
+      industryNexus: 0,
+      scienceNexus: 0,
+      repairNexus: 0,
       photovoltaics: 0,
       superconductors: 0,
       hydroponics: 0,
@@ -383,6 +394,7 @@ export const baseInfluence = (p: Empire) =>
 export function sectorCost(
   c: Extract<EmpireCommand, { op: 'sector' }>,
   sector?: { development?: number },
+  autoDiscount = 0,
 ): Partial<Stock> {
   if (c.mode === 'abandon') return {};
   if (c.mode === 'develop') {
@@ -390,7 +402,11 @@ export function sectorCost(
     return { credits: 100 * level, alloy: 25 * level, parts: 8 * level };
   }
   return c.mode === 'claim'
-    ? { credits: 120, alloy: 30, parts: 12 }
+    ? {
+        credits: Math.ceil((120 * (100 - autoDiscount)) / 100),
+        alloy: Math.ceil((30 * (100 - autoDiscount)) / 100),
+        parts: Math.ceil((12 * (100 - autoDiscount)) / 100),
+      }
     : c.mode === 'fortify'
       ? { credits: 80, alloy: 20, parts: 6 }
       : { credits: 80 * c.strength, alloy: 10 * c.strength, parts: 8 * c.strength };
@@ -401,6 +417,7 @@ export function sectorError(
   sectors: SectorState[],
   user: string,
   now: number,
+  automatic = false,
 ) {
   const sector = GALAXY[c.sector],
     target = sectors.find((s) => s.id === c.sector);
@@ -436,7 +453,7 @@ export function sectorError(
   if (p.colony.integrity < 40) return 'Сначала восстановите целостность домашней колонии до 40%.';
   if (c.mode === 'develop' && (target.development ?? 1) >= 3)
     return 'Инфраструктура системы максимального уровня.';
-  const cost = sectorCost(c, target);
+  const cost = sectorCost(c, target, automatic ? autoExpansionRules(p).discount : 0);
   if (Object.entries(cost).some(([k, v]) => p.colony.stock[k as Resource] < v!))
     return 'Недостаточно ресурсов для экспедиции.';
   return null;
@@ -451,13 +468,24 @@ export function relayNetwork(colony: GameState, idle = productionReport(colony).
   return { levels, percent: levels * RELAY_BONUS_PER_LEVEL };
 }
 export function empireShiftIncome(p: Empire, owned: Pick<SectorState, 'id' | 'development'>[]) {
-  const perColony = 10 * skillRank(p, 'governor');
-  const colonialRevenue = { colonies: owned.length, perColony, credits: perColony * owned.length };
-  const outposts: Stock = { credits: 0, ore: 0, alloy: 0, parts: 0, supplies: 0, data: 0 };
+  const perColony = 10 * skillRank(p, 'governor') + 5 * skillRank(p, 'magnate');
+  const colonialRevenue = {
+    colonies: owned.length,
+    perColony,
+    credits: perColony * owned.length,
+  };
+  const outposts: Stock = {
+    credits: 0,
+    ore: 0,
+    alloy: 0,
+    parts: 0,
+    supplies: 0,
+    data: 0,
+  };
   for (const s of owned) {
     const meta = GALAXY[s.id];
     outposts[meta.resource] += meta.richness * (s.development ?? 1);
-    outposts.supplies += p.tech.logistics;
+    outposts.supplies += p.tech.logistics + 2 * skillRank(p, 'logistician');
     outposts.credits += perColony;
     if (meta.special) {
       const point = SPECIAL_POINTS[meta.special];
@@ -486,7 +514,7 @@ export function empireShiftBonus(p: Empire, owned: Pick<SectorState, 'id' | 'dev
 /** Additive end-of-shift output: never feeds recipes in the same shift or boosts outposts. */
 export function empireDevelopmentYield(p: Empire, idle = productionReport(industryColony(p)).idle) {
   const gain: Stock = {
-    credits: 50 * skillRank(p, 'financier'),
+    credits: 50 * skillRank(p, 'financier') + 25 * (p.tech.tradeNexus ?? 0),
     ore: 0,
     alloy: 0,
     parts: 0,
@@ -497,13 +525,17 @@ export function empireDevelopmentYield(p: Empire, idle = productionReport(indust
   p.colony.sites.forEach((building, i) => {
     if (!building || !p.colony.enabled[i] || idle.includes(i)) return;
     const level = p.colony.levels[i];
-    if (building === 'mine') gain.ore += level * (p.tech.extraction ?? 0);
+    if (building === 'mine') gain.ore += level * (p.tech.extraction ?? 0) + 2 * (p.tech.industryNexus ?? 0);
     if (building === 'refinery')
-      gain.alloy += level * (p.tech.automation ?? 0) + skillRank(p, 'metallurgist');
+      gain.alloy +=
+        level * (p.tech.automation ?? 0) + skillRank(p, 'metallurgist') + (p.tech.industryNexus ?? 0);
     if (building === 'farm') gain.supplies += 2 * level * (p.tech.hydroponics ?? 0);
-    if (building === 'factory') gain.parts += level * (p.tech.automation ?? 0);
-    if (building === 'lab') gain.data += level * (p.tech.computation ?? 0) + skillRank(p, 'scientist');
-    if (building === 'repairDock') repair += 2 * level * (p.tech.recovery ?? 0) + skillRank(p, 'engineer');
+    if (building === 'factory') gain.parts += level * (p.tech.automation ?? 0) + skillRank(p, 'fabricator');
+    if (building === 'lab')
+      gain.data +=
+        level * (p.tech.computation ?? 0) + skillRank(p, 'scientist') + 2 * (p.tech.scienceNexus ?? 0);
+    if (building === 'repairDock')
+      repair += 2 * level * (p.tech.recovery ?? 0) + skillRank(p, 'engineer') + 3 * (p.tech.repairNexus ?? 0);
   });
   return { gain, repair };
 }
@@ -569,6 +601,13 @@ export function administratorStatus(p: Empire, owned: Pick<SectorState, 'id' | '
     progress: p.administrationProgress ?? 0,
   };
 }
+export function autoExpansionRules(p: Pick<Empire, 'tech'>) {
+  return {
+    interval: 6 - (p.tech.expansionDrive ?? 0),
+    discount: 10 * (p.tech.colonyLogistics ?? 0),
+    development: 1 + (p.tech.colonyFabrication ?? 0),
+  };
+}
 export const NEW_COLONY_XP = 50;
 /** Seed legacy/current holdings without retroactive XP. Never mutates caller-owned profiles. */
 function rememberColonies(p: Empire, owned: Pick<SectorState, 'id'>[]) {
@@ -580,8 +619,21 @@ function rememberColonies(p: Empire, owned: Pick<SectorState, 'id'>[]) {
 export function applyEmpire(
   p: Empire,
   c: EmpireCommand,
-  context: { user: string; sectors: SectorState[]; now: number; training?: boolean; defender?: Empire },
-): { profile: Empire; sector?: SectorState; message: string; defender?: Empire } {
+  context: {
+    user: string;
+    sectors: SectorState[];
+    now: number;
+    training?: boolean;
+    defender?: Empire;
+    /** Internal clock privilege, never parsed from a client intent. */
+    automatic?: boolean;
+  },
+): {
+  profile: Empire;
+  sector?: SectorState;
+  message: string;
+  defender?: Empire;
+} {
   const n = structuredClone(p);
   const { now, user, sectors } = context;
   recordAchievements(
@@ -805,11 +857,18 @@ export function applyEmpire(
   } else {
     if (c.mode === 'attack' && context.defender?.fleet && fleetCount(context.defender.fleet) > 0)
       throw Error('Систему защищают корабли. Используйте боевой флот.');
-    const error = sectorError(n, c, sectors, user, now);
+    const error = sectorError(n, c, sectors, user, now, context.automatic);
     if (error) throw Error(error);
     const target = sectors.find((s) => s.id === c.sector)!;
-    for (const [k, v] of Object.entries(sectorCost(c, target))) n.colony.stock[k as Resource] -= v!;
-    changed = { ...target, development: target.development ?? 1, version: target.version + 1 };
+    for (const [k, v] of Object.entries(
+      sectorCost(c, target, context.automatic ? autoExpansionRules(n).discount : 0),
+    ))
+      n.colony.stock[k as Resource] -= v!;
+    changed = {
+      ...target,
+      development: target.development ?? 1,
+      version: target.version + 1,
+    };
     n.expeditionReadyAt = now + expeditionDuration(n);
     if (c.mode === 'abandon') {
       changed = { ...changed, owner: null, development: 1, garrison: 0, shieldUntil: 0 };
@@ -824,7 +883,7 @@ export function applyEmpire(
       message = `${GALAXY[c.sector].name}: гарнизон ${changed.garrison}.`;
     } else if (c.mode === 'claim' || c.strength > target.garrison) {
       changed.owner = user;
-      if (c.mode === 'claim') changed.development = 1;
+      if (c.mode === 'claim') changed.development = context.automatic ? autoExpansionRules(n).development : 1;
       changed.garrison = c.mode === 'claim' ? 1 : Math.max(1, c.strength - target.garrison);
       changed.shieldUntil = now + SHIELD_MS;
       if (c.mode === 'attack') {
@@ -926,8 +985,12 @@ export function advanceDueEmpire(
       }
     } else if (p.tech.administration && !administrator.target) p.administrationProgress = 0;
     if (p.tech.expansion && !p.expansionPaused) {
-      p = { ...p, expansionProgress: Math.min(6, (p.expansionProgress ?? 0) + 1) };
-      if ((p.expansionProgress ?? 0) >= 6) {
+      const rules = autoExpansionRules(p);
+      p = {
+        ...p,
+        expansionProgress: Math.min(rules.interval, (p.expansionProgress ?? 0) + 1),
+      };
+      if ((p.expansionProgress ?? 0) >= rules.interval) {
         const owned = new Set(rows.filter((s) => s.owner === context.user).map((s) => s.id));
         const candidates = new Set<number>();
         for (const id of owned) for (const n of GALAXY_NEIGHBORS[id]) candidates.add(n);
@@ -938,9 +1001,20 @@ export function advanceDueEmpire(
             GALAXY_NEIGHBORS[id].some((n) => rows[n].owner && rows[n].owner !== context.user)
           )
             continue;
-          const command = { op: 'sector', mode: 'claim', sector: id, strength: 1 } as const;
-          if (sectorError(p, command, rows, context.user, next)) continue;
-          const claimed = applyEmpire(p, command, { ...context, sectors: rows, now: next, training: true });
+          const command = {
+            op: 'sector',
+            mode: 'claim',
+            sector: id,
+            strength: 1,
+          } as const;
+          if (sectorError(p, command, rows, context.user, next, true)) continue;
+          const claimed = applyEmpire(p, command, {
+            ...context,
+            sectors: rows,
+            now: next,
+            training: true,
+            automatic: true,
+          });
           p = { ...claimed.profile, expansionProgress: 0 };
           const changed = claimed.sector!;
           rows[id] = changed;

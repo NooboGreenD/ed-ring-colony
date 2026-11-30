@@ -5,8 +5,55 @@ import { dysonReady } from './colonialMegastructures.ts';
 import type { DevelopmentBranch } from './colonialDevelopmentTree.ts';
 export const RESEARCH_PATHS: Record<
   Technology,
-  { branch: DevelopmentBranch; angle: number; label: [string, string?]; purpose: string }
+  {
+    branch: DevelopmentBranch;
+    angle: number;
+    label: [string, string?];
+    purpose: string;
+  }
 > = {
+  expansionDrive: {
+    branch: 'civil',
+    angle: -115,
+    label: ['Колониальные', 'маршрутизаторы'],
+    purpose: 'Быстрее расширяйте безопасную границу.',
+  },
+  colonyLogistics: {
+    branch: 'civil',
+    angle: -112,
+    label: ['Автономное', 'снабжение'],
+    purpose: 'Снизьте расходы автоматического основания.',
+  },
+  colonyFabrication: {
+    branch: 'civil',
+    angle: -109,
+    label: ['Модульные', 'форпосты'],
+    purpose: 'Основывайте готовую инфраструктуру.',
+  },
+  tradeNexus: {
+    branch: 'civil',
+    angle: -106,
+    label: ['Торговый', 'синдикат'],
+    purpose: 'Пассивное ядро торговой ветки.',
+  },
+  industryNexus: {
+    branch: 'industry',
+    angle: -42,
+    label: ['Промышленное', 'ядро'],
+    purpose: 'Пассивный выпуск сырья и сплавов.',
+  },
+  scienceNexus: {
+    branch: 'stellar',
+    angle: 169,
+    label: ['Научный', 'консорциум'],
+    purpose: 'Пассивная поддержка исследований.',
+  },
+  repairNexus: {
+    branch: 'navy',
+    angle: 155,
+    label: ['Восстановительный', 'контур'],
+    purpose: 'Пассивная поддержка ремонтной сети.',
+  },
   photovoltaics: {
     branch: 'industry',
     angle: -99,
@@ -132,12 +179,16 @@ export const RESEARCH_ORDER = (Object.keys(RESEARCH_PATHS) as Technology[]).sort
   (a, b) => RESEARCH_PATHS[a].angle - RESEARCH_PATHS[b].angle,
 );
 export function researchRequirements(p: Empire, ownedCount: number, tech: Technology) {
-  const requirements: { label: string; met: boolean; tech?: Technology; rank?: number }[] =
-    researchDependencies(tech, Math.min(TECH[tech].max, (p.tech[tech] ?? 0) + 1)).map((d) => ({
-      ...d,
-      label: `${TECH[d.tech].name} · ранг ${d.rank}`,
-      met: (p.tech[d.tech] ?? 0) >= d.rank,
-    }));
+  const requirements: {
+    label: string;
+    met: boolean;
+    tech?: Technology;
+    rank?: number;
+  }[] = researchDependencies(tech, Math.min(TECH[tech].max, (p.tech[tech] ?? 0) + 1)).map((d) => ({
+    ...d,
+    label: `${TECH[d.tech].name} · ранг ${d.rank}`,
+    met: (p.tech[d.tech] ?? 0) >= d.rank,
+  }));
   if (tech === 'expansion')
     requirements.push({
       label: 'Освоить 8 систем хотя бы один раз',
@@ -163,6 +214,20 @@ export function researchRequirements(p: Empire, ownedCount: number, tech: Techno
 }
 export function researchEffect(tech: Technology, rank: number) {
   switch (tech) {
+    case 'expansionDrive':
+      return `Автоэкспансия: раз в ${6 - rank} смен`;
+    case 'colonyLogistics':
+      return `−${10 * rank}% стоимости автоматического основания`;
+    case 'colonyFabrication':
+      return `Новые автоматические колонии: инфраструктура ${1 + rank}/3`;
+    case 'tradeNexus':
+      return `+${25 * rank} кредитов за смену`;
+    case 'industryNexus':
+      return `+${2 * rank} руды с комплекса, +${rank} сплав с завода`;
+    case 'scienceNexus':
+      return `+${2 * rank} исследования с работающей лаборатории`;
+    case 'repairNexus':
+      return `+${3 * rank} п.п. ремонта с работающего дока`;
     case 'photovoltaics':
       return `+${2 * rank} энергии с каждого включённого уровня солнечного массива`;
     case 'superconductors':

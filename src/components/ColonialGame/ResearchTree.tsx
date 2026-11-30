@@ -1,5 +1,5 @@
 'use client';
-import { researchDependencies } from '@/lib/colonialResearchRules';
+import { researchDependencies, isResearchKeystone } from '@/lib/colonialResearchRules';
 import type { CSSProperties } from 'react';
 import { TECH, type Empire, type Technology } from '@/lib/colonialGalaxy';
 import {
@@ -26,6 +26,7 @@ export default function ResearchTree({
 }) {
   const items = RESEARCH_ORDER.map((id) => ({
     id,
+    keystone: isResearchKeystone(id),
     name: TECH[id].name,
     label: RESEARCH_PATHS[id].label,
     icon: id,
@@ -43,7 +44,7 @@ export default function ResearchTree({
     <DevelopmentTree
       items={items}
       title="Дерево технологий"
-      subtitle="От первой колонии к звёздной цивилизации. Базовые направления ведут к продвинутым исследованиям. Новые ранги требуют развития смежных технологий; выберите узел, чтобы увидеть связи и условия."
+      subtitle="Выберите узел. Связи — реальные условия открытия; крупные ядра дают постоянные бонусы."
     >
       {(item, previewRank, select) => {
         const tech = item.id as Technology,
@@ -61,7 +62,7 @@ export default function ResearchTree({
             </div>
             <small className={styles.branchName}>{branch.name}</small>
             <h3>{item.name}</h3>
-            <p>{RESEARCH_PATHS[tech].purpose}</p>
+            {item.keystone && <span className={styles.passiveBadge}>ПАССИВНОЕ ЯДРО</span>}
             <div className={styles.rankHeading}>
               <span>УРОВЕНЬ</span>
               <b>
@@ -92,7 +93,11 @@ export default function ResearchTree({
                 </small>
               </div>
             )}
-            <p>{TECH[tech].description}</p>
+            <details className={styles.explanation}>
+              <summary>Описание эффекта</summary>
+              <p>{TECH[tech].description}</p>
+              <p>{RESEARCH_PATHS[tech].purpose}</p>
+            </details>
             {state.requirements.length > 0 && (
               <ul className={styles.requirements} aria-label="Условия исследования">
                 {state.requirements.map((r) => (

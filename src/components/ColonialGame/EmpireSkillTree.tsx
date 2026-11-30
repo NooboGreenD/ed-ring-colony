@@ -2,6 +2,7 @@
 import type { Empire } from '@/lib/colonialGalaxy';
 import {
   EMPIRE_SKILLS,
+  isSkillKeystone,
   empireSkillPoints,
   empireSkillRequirements,
   empireSkillEffect,
@@ -14,6 +15,13 @@ import DevelopmentTree from './DevelopmentTree';
 import DevelopmentIcon from './DevelopmentIcon';
 import styles from './DevelopmentTree.module.css';
 const paths: Record<EmpireSkill, { angle: number; branch: DevelopmentBranch; label: string[] }> = {
+  magnate: { angle: -102, branch: 'civil', label: ['Колониальный', 'магнат'] },
+  fabricator: { angle: -20, branch: 'industry', label: ['Мастер', 'сборки'] },
+  logistician: {
+    angle: 120,
+    branch: 'expedition',
+    label: ['Единая сеть', 'снабжения'],
+  },
   quartermaster: { angle: -165, branch: 'civil', label: ['Интендант'] },
   financier: { angle: -135, branch: 'civil', label: ['Финансовый', 'управляющий'] },
   governor: { angle: -105, branch: 'civil', label: ['Колониальный', 'управляющий'] },
@@ -37,22 +45,28 @@ export default function EmpireSkillTree({
   onLearn: (skill: EmpireSkill) => void;
 }) {
   const points = empireSkillPoints(profile);
-  const items = (Object.keys(paths) as EmpireSkill[]).map((id) => ({
-    id,
-    name: EMPIRE_SKILLS[id].name,
-    icon: id,
-    ...paths[id],
-    rank: skillRank(profile, id),
-    max: EMPIRE_SKILLS[id].max,
-    available: empireSkillRequirements(profile, id).available,
-    prerequisites: skillDependencies(id).map((d) => ({ id: d.skill, rank: d.rank })),
-  }));
+  const items = (Object.keys(paths) as EmpireSkill[])
+    .sort((a, b) => paths[a].angle - paths[b].angle)
+    .map((id) => ({
+      id,
+      keystone: isSkillKeystone(id),
+      name: EMPIRE_SKILLS[id].name,
+      icon: id,
+      ...paths[id],
+      rank: skillRank(profile, id),
+      max: EMPIRE_SKILLS[id].max,
+      available: empireSkillRequirements(profile, id).available,
+      prerequisites: skillDependencies(id).map((d) => ({
+        id: d.skill,
+        rank: d.rank,
+      })),
+    }));
   return (
     <DevelopmentTree
       items={items}
       title="Навыки координатора"
       coreLabel="КООРДИНАТОР"
-      subtitle={`Очков навыков: ${points}. Каждые 200 XP дают одно очко. Навыки постоянной галактики дополняют исследования: сначала подготовьте базу, затем выбирайте специализацию.`}
+      subtitle={`Очков навыков: ${points}. 200 XP = 1 очко. Крупные узлы — постоянные специализации.`}
     >
       {(item, preview, select) => {
         const skill = item.id as EmpireSkill,
@@ -64,7 +78,11 @@ export default function EmpireSkillTree({
             </div>
             <small className={styles.branchName}>СПЕЦИАЛИЗАЦИЯ КООРДИНАТОРА</small>
             <h3>{item.name}</h3>
-            <p>{EMPIRE_SKILLS[skill].description}</p>
+            {item.keystone && <span className={styles.passiveBadge}>ПАССИВНАЯ СПЕЦИАЛИЗАЦИЯ</span>}
+            <details className={styles.explanation}>
+              <summary>Описание эффекта</summary>
+              <p>{EMPIRE_SKILLS[skill].description}</p>
+            </details>
             <div className={styles.rankHeading}>
               <span>РАНГ</span>
               <b>

@@ -1019,7 +1019,7 @@ for (const width of [390, 1440]) {
 }
 
 for (const width of [390, 1440]) {
-  test(`Radial research tree has semantic icons, real ranks and safe purchases at ${width}px`, async ({
+  test(`Branching research tree has semantic icons, real ranks and safe purchases at ${width}px`, async ({
     page,
     baseURL,
   }) => {
@@ -1038,14 +1038,14 @@ for (const width of [390, 1440]) {
     const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
     await page.getByRole('button', { name: 'Технологии', exact: true }).click();
     const tree = page.getByRole('region', { name: 'Дерево технологий', exact: true });
-    await expect(tree.locator('[data-tree-rank]')).toHaveCount(95);
-    await expect(tree.locator('[data-development-select]')).toHaveCount(20);
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(107);
+    await expect(tree.locator('[data-development-select]')).toHaveCount(27);
     expect(await tree.locator('[data-tree-rank][data-state="learned"]').count()).toBe(12);
     expect(
       await tree
         .locator('[data-development-icon]')
         .evaluateAll((els) => new Set(els.map((el) => el.getAttribute('data-development-icon'))).size),
-    ).toBe(20);
+    ).toBe(27);
     await expect(tree.getByRole('button', { name: 'Исследовать', exact: true })).toBeDisabled();
     await expect(tree).toContainText('Недостаточно ресурсов');
     const expansion = tree.locator('[data-tree-rank="expansion-1"]');
@@ -1061,7 +1061,7 @@ for (const width of [390, 1440]) {
     expect(f.writes).toBe(0);
     await tree.getByRole('button', { name: 'Увеличить дерево', exact: true }).click();
     const viewport = tree.getByRole('region', {
-      name: 'Радиальное дерево развития: прокрутка при увеличении',
+      name: 'Карта развития: прокрутка при увеличении',
     });
     expect(await viewport.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
     await tree.getByRole('button', { name: 'Обзор', exact: true }).click();
@@ -1122,7 +1122,7 @@ for (const width of [390, 1440]) {
       .getByRole('button', { name: /^Навыки координатора/ })
       .click();
     tree = page.getByRole('region', { name: 'Навыки координатора', exact: true });
-    await expect(tree.locator('[data-tree-rank]')).toHaveCount(35);
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(38);
     await tree.locator('[data-development-select="scientist"]').click();
     await expect(tree.getByRole('button', { name: 'Изучить навык · 1 очко', exact: true })).toBeDisabled();
     await expect(tree.getByLabel('Условия навыка')).toContainText('Интендант · ранг 1');
@@ -1427,7 +1427,7 @@ for (const width of [390, 1440]) {
       .getByRole('button', { name: /^Навыки координатора/ })
       .click();
     const tree = page.getByRole('region', { name: 'Навыки координатора', exact: true });
-    await expect(tree.locator('[data-tree-rank]')).toHaveCount(35);
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(38);
     await tree.locator('[data-development-select="financier"]').click();
     await expect(tree.getByRole('heading', { name: 'Финансовый управляющий', exact: true })).toBeVisible();
     await expect(tree.getByLabel('Условия навыка')).toContainText('Интендант · ранг 1');
@@ -1493,7 +1493,7 @@ for (const width of [390, 1440]) {
       .getByRole('button', { name: /^Навыки координатора/ })
       .click();
     const tree = page.getByRole('region', { name: 'Навыки координатора', exact: true });
-    await expect(tree.locator('[data-tree-rank]')).toHaveCount(35);
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(38);
     await tree.locator('[data-development-select="governor"]').click();
     await expect(tree.getByRole('heading', { name: 'Колониальный управляющий', exact: true })).toBeVisible();
     await expect(tree.getByLabel('Условия навыка')).toContainText('Финансовый управляющий · ранг 1');
@@ -1643,5 +1643,98 @@ for (const width of [390, 1440]) {
     expect(f.writes).toBe(2);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     expect(errors).toEqual([]);
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`Graphical command deck and constellation upgrades persist safely at ${width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    test.setTimeout(90000);
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const p = freshEmpire(4000);
+    for (const id of Object.keys(p.tech) as (keyof typeof p.tech)[])
+      p.tech[id] =
+        id === 'expansionDrive' ||
+        id === 'colonyLogistics' ||
+        id === 'colonyFabrication' ||
+        id.endsWith('Nexus')
+          ? 0
+          : 1;
+    Object.assign(p.tech, {
+      economy: 6,
+      logistics: 5,
+      extraction: 3,
+      automation: 2,
+      computation: 2,
+      recovery: 2,
+      armor: 3,
+    });
+    p.skills = { quartermaster: 1, metallurgist: 2, governor: 2, financier: 1, provisioner: 2 };
+    p.colony.stock = { credits: 10000, ore: 1000, alloy: 1000, parts: 1000, supplies: 1000, data: 10000 };
+    const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
+    await page.getByRole('button', { name: 'Колония', exact: true }).click();
+    const deck = page.getByRole('region', { name: 'Пульт колонии', exact: true });
+    await expect(deck).toBeVisible();
+    await expect(deck.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '6');
+    await deck.scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollBy(0, -95));
+    await page.screenshot({ path: `.cache/command-deck-${width}.png` });
+    await deck.getByRole('button', { name: 'Настроить автоэкспансию', exact: true }).click();
+    const tree = page.getByRole('region', { name: 'Дерево технологий', exact: true });
+    await expect(tree.locator('[data-tree-layout="constellation"]')).toHaveCount(1);
+    const search = tree.getByRole('textbox', { name: 'Поиск направления' });
+    await search.fill('маршрутизаторы');
+    await expect(tree.locator('[data-development-select]')).toHaveCount(1);
+    await tree.locator('[data-development-select="expansionDrive"]').click();
+    expect(f.writes).toBe(0);
+    await search.fill('');
+    for (const tech of [
+      'expansionDrive',
+      'colonyLogistics',
+      'colonyLogistics',
+      'colonyFabrication',
+      'tradeNexus',
+      'industryNexus',
+      'scienceNexus',
+      'repairNexus',
+    ]) {
+      await tree.locator(`[data-development-select="${tech}"]`).click();
+      await tree.getByRole('button', { name: 'Исследовать', exact: true }).click();
+      await expect(
+        tree.getByRole('button', { name: /Исследовать|Максимальный уровень/, exact: true }),
+      ).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Обновить галактику', exact: true })).toBeEnabled();
+    }
+    await expect.poll(() => f.writes).toBe(8);
+    await expect(tree.locator('[data-tree-dependency="recovery-repairNexus"]')).toHaveCount(1);
+    await page
+      .getByRole('group', { name: 'Вид развития' })
+      .getByRole('button', { name: /^Навыки координатора/ })
+      .click();
+    const skills = page.getByRole('region', { name: 'Навыки координатора', exact: true });
+    for (const skill of ['magnate', 'fabricator', 'logistician']) {
+      await skills.locator(`[data-development-select="${skill}"]`).click();
+      await expect(skills).toContainText('ПАССИВНАЯ СПЕЦИАЛИЗАЦИЯ');
+      await skills.getByRole('button', { name: 'Изучить навык · 1 очко', exact: true }).click();
+      await expect(skills.getByRole('button', { name: 'Максимальный ранг', exact: true })).toBeDisabled();
+    }
+    await page.reload();
+    await page.getByRole('button', { name: 'Технологии', exact: true }).click();
+    await expect(tree.locator('[data-tree-rank="tradeNexus-1"]')).toHaveAttribute('data-state', 'learned');
+    await tree.getByRole('button', { name: 'Обзор', exact: true }).click();
+    await tree.scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollBy(0, -95));
+    await tree.screenshot({ path: `.cache/constellation-final-${width}.png` });
+    await page.getByRole('button', { name: 'Колония', exact: true }).click();
+    await expect(deck.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '5');
+    expect(f.writes).toBe(11);
+    expect(errors).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await page.unrouteAll({ behavior: 'wait' });
   });
 }

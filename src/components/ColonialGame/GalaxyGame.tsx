@@ -1,5 +1,8 @@
 'use client';
 import BuildingIcon from './BuildingIcon';
+import ColonyCommandDeck from './ColonyCommandDeck';
+import ResourceIcon from './ResourceIcon';
+import { autoExpansionRules, TECH } from '@/lib/colonialGalaxy';
 import { industryColony } from '@/lib/colonialIndustry';
 import AchievementsPanel from './AchievementsPanel';
 import ExpeditionPanel from './ExpeditionPanel';
@@ -111,7 +114,13 @@ export default function GalaxyGame() {
   const [worldId, setWorldId] = useState(1);
   const worldRef = useRef(1);
   const [worlds, setWorlds] = useState<
-    { id: number; players: number; occupied: number; cycle: number; joined: boolean }[]
+    {
+      id: number;
+      players: number;
+      occupied: number;
+      cycle: number;
+      joined: boolean;
+    }[]
   >([]);
   const [view, setView] = useState<View>('galaxy');
   const [developmentMode, setDevelopmentMode] = useState<'research' | 'skills'>('research');
@@ -463,8 +472,12 @@ export default function GalaxyGame() {
               key={k}
               title={`${RESOURCE_NAMES[k]} · регулярный баланс ${signedAmount(economy?.net[k] ?? 0)} за смену, с технологиями и форпостами; без событий и поставок`}
             >
-              <i style={{ color: ['#efc570', '#b7c0c8', '#cf9d6b', '#a6a0ee', '#93d8aa', '#6dc9ed'][i] }}>
-                {['◈', '⬡', '▰', '▣', '✥', '⌬'][i]}
+              <i
+                style={{
+                  color: ['#efc570', '#b7c0c8', '#cf9d6b', '#a6a0ee', '#93d8aa', '#6dc9ed'][i],
+                }}
+              >
+                <ResourceIcon kind={k} size={25} decorative />
               </i>
               <span>
                 <small>{RESOURCE_NAMES[k]}</small>
@@ -614,6 +627,9 @@ export default function GalaxyGame() {
                       {three ? 'Скрыть 3D' : 'Открыть 3D-орбиту'}
                     </button>
                   </div>
+                  {profile && (
+                    <ColonyCommandDeck profile={profile} owned={owned.length} onNavigate={changeView} />
+                  )}
                   {profile && <CoordinatorProgress profile={profile} onSkills={openSkills} />}
                   {economy && <ColonyEconomy game={game} report={economy} ownedCount={owned.length} />}
                   {three && <ColonyScene game={game} selected={site} onSelect={setSite} />}
@@ -697,13 +713,19 @@ export default function GalaxyGame() {
                   )}
                   <div className={styles.market}>
                     <h2>Торговая биржа</h2>
-                    <p>
-                      Партии по 10 единиц. Четыре рейса; доставка за 2 смены, с работающим терминалом — за 1.
-                    </p>
+                    <details>
+                      <summary>Условия доставки</summary>
+                      <p>
+                        Партии по 10 единиц. Четыре рейса; доставка за 2 смены, с работающим терминалом — за
+                        1.
+                      </p>
+                    </details>
                     <div>
                       {(['ore', 'alloy', 'parts', 'supplies'] as const).map((c) => (
                         <article key={c}>
-                          <strong>{RESOURCE_NAMES[c]}</strong>
+                          <strong>
+                            <ResourceIcon kind={c} size={27} decorative /> {RESOURCE_NAMES[c]}
+                          </strong>
                           {order(`Купить · ${marketPrice(game, c, 'buy') * 10} кр.`, {
                             type: 'trade',
                             cargo: c,
@@ -748,8 +770,10 @@ export default function GalaxyGame() {
                           void send({ op: 'expansion', paused: !e.target.checked });
                         }}
                       />{' '}
-                      Автоэкспансия включена · ожидание {profile.expansionProgress ?? 0} / 6 смен. Стартовые и
-                      спорные системы исключены.
+                      Автоэкспансия ·{' '}
+                      {Math.min(profile.expansionProgress ?? 0, autoExpansionRules(profile).interval)} /{' '}
+                      {autoExpansionRules(profile).interval} смен · −{autoExpansionRules(profile).discount}%
+                      стоимости · инфраструктура {autoExpansionRules(profile).development}/3
                     </label>
                   )}
                   <AdministratorPanel
@@ -765,7 +789,8 @@ export default function GalaxyGame() {
                       aria-pressed={developmentMode === 'research'}
                       onClick={() => setDevelopmentMode('research')}
                     >
-                      Исследования<small>15 направлений · ресурсы и технологии</small>
+                      Исследования
+                      <small>{Object.keys(TECH).length} направлений · технологии и пассивные ядра</small>
                     </button>
                     <button
                       type="button"
@@ -978,7 +1003,10 @@ export default function GalaxyGame() {
                       <article key={b}>
                         <BuildingIcon kind={b} />
                         <h3>{BUILDINGS[b].name}</h3>
-                        <p>{BUILDINGS[b].description}</p>
+                        <details>
+                          <summary>Параметры объекта</summary>
+                          <p>{BUILDINGS[b].description}</p>
+                        </details>
                         <small>
                           {cost(BUILDINGS[b].cost)} · {BUILDINGS[b].turns} смен.
                         </small>
