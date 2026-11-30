@@ -33,6 +33,7 @@ await db.exec(readFileSync('supabase/migrations/20261207090000_colonial_fleet_ba
 await db.exec(readFileSync('supabase/migrations/20261208090000_colonial_dense_galaxy.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261209090000_colonial_world_palette.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261210090000_colonial_administration.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261211090000_colonial_expeditions.sql', 'utf8'));
 const state = { db, userId: alice, log: [] };
 globalThis.cgService = pgliteClient(state);
 globalThis.cgUser = alice;
@@ -735,5 +736,73 @@ test('advanced research rejects unmet rank dependencies without debit and permit
   assert.equal(
     result.body.account.profile.colony.stock.credits,
     unlocked.account.profile.colony.stock.credits - 160,
+  );
+});
+
+test('resource flight POST is strict, server-priced and CAS protected without touching world ownership', async () => {
+  await reset();
+  const initial = (await read()).body;
+  const command = { op: 'expedition', mission: 'debris' };
+  for (const forged of [{ rewards: { credits: 99999 } }, { returnsAt: 1 }, { supplies: 0 }])
+    assert.equal((await post(initial.account, initial.world, { ...command, ...forged })).status, 400);
+  const responses = await Promise.all([
+    post(initial.account, initial.world, command),
+    post(initial.account, initial.world, command),
+  ]);
+  assert.deepEqual(responses.map((r) => r.status).sort(), [200, 409]);
+  const saved = (await read()).body;
+  assert.equal(saved.world.revision, initial.world.revision);
+  assert.equal(saved.account.profile.expeditions.active.length, 1);
+  assert.equal(
+    saved.account.profile.colony.stock.supplies,
+    initial.account.profile.colony.stock.supplies - 12,
+  );
+  assert.equal(saved.account.profile.colony.stock.credits, initial.account.profile.colony.stock.credits);
+  assert.equal((await post(saved.account, saved.world, command)).status, 400);
+});
+test('GET credits returned cargo once without advancing economic cursor; old command versions are rejected after arrival', async () => {
+  await reset();
+  const at = Date.now();
+  const p = freshEmpire();
+  p.expeditions = {
+    nextId: 2,
+    active: [
+      {
+        id: 1,
+        mission: 'debris',
+        sentAt: at - 300001,
+        returnsAt: at - 1,
+        supplies: 12,
+        rewards: { credits: 60, ore: 20, data: 3 },
+        xp: 5,
+      },
+    ],
+    reports: [],
+  };
+  p.colony.stock.supplies -= 12;
+  await seed(alice, p);
+  const before = (
+    await db.query(
+      'SELECT version,extract(epoch FROM next_shift_at)*1000 AS next_ms FROM colonial_world_profiles WHERE user_id=$1',
+      [alice],
+    )
+  ).rows[0];
+  const response = await read();
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  const saved = response.body.account;
+  assert.equal(saved.profile.expeditions.active.length, 0);
+  assert.equal(saved.profile.colony.stock.credits, p.colony.stock.credits + 60);
+  assert.equal(saved.profile.xp, p.xp + 5);
+  assert.equal(saved.version, before.version + 1);
+  assert.equal(saved.nextShiftAt, Number(before.next_ms));
+  assert.deepEqual((await read()).body.account, saved);
+  assert.equal(
+    (
+      await post({ ...saved, version: before.version }, response.body.world, {
+        op: 'expedition',
+        mission: 'debris',
+      })
+    ).status,
+    409,
   );
 });

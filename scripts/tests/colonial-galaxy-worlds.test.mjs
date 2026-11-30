@@ -55,6 +55,7 @@ await db.exec(readFileSync('supabase/migrations/20261206090000_colonial_galaxy_w
 await db.exec(readFileSync('supabase/migrations/20261208090000_colonial_dense_galaxy.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261209090000_colonial_world_palette.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261210090000_colonial_administration.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261211090000_colonial_expeditions.sql', 'utf8'));
 const svc = pgliteClient({ db });
 const clock = await import(await bundleFile({ entry: 'src/lib/colonialGalaxyClock.ts' }));
 test.after(() => db.close());
@@ -408,4 +409,30 @@ test('colonies never count as players or consume palette slots: one pilot can ow
   await db.query('UPDATE colonial_world_sectors SET owner=NULL WHERE world_id=1');
   assert.equal(Number((await list()).players), 15);
   assert.equal(Number((await list()).occupied), 0);
+});
+
+test('civilian flights, rewards and dispatch capacity are isolated between mirrors of the same player', async () => {
+  await reset();
+  const at = Date.now();
+  const flight = applyEmpire(
+    freshEmpire(),
+    { op: 'expedition', mission: 'debris' },
+    { user: ids[0], sectors: [], now: at - 300001 },
+  ).profile;
+  assert.equal(await join(ids[0], 1, flight), 1);
+  // The second mirror already exists (normally created by world overflow).
+  await db.exec(
+    'INSERT INTO colonial_worlds DEFAULT VALUES;INSERT INTO colonial_world_sectors(world_id,id) SELECT 2,generate_series(0,26109);',
+  );
+  assert.equal(await join(ids[0], 2, freshEmpire()), 2);
+  const untouched = await clock.clockAccount(svc, ids[0], 2);
+  const before = await clock.clockAccount(svc, ids[0], 1);
+  const result = await clock.runDueGalaxyShifts(svc, at);
+  assert.equal(result.ok, true);
+  assert.equal(result.processed, 1);
+  const arrived = await clock.clockAccount(svc, ids[0], 1);
+  assert.equal(arrived.profile.colony.stock.credits, before.profile.colony.stock.credits + 60);
+  assert.equal(arrived.profile.expeditions.active.length, 0);
+  assert.deepEqual(await clock.clockAccount(svc, ids[0], 2), untouched);
+  assert.equal(untouched.profile.expeditions, undefined);
 });

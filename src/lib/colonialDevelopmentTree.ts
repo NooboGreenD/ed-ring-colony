@@ -1,4 +1,5 @@
-export type DevelopmentBranch = 'civil' | 'navy' | 'stellar' | 'campaign' | 'trade' | 'supply' | 'industry';
+export type DevelopmentBranch =
+  'civil' | 'navy' | 'stellar' | 'campaign' | 'trade' | 'supply' | 'industry' | 'expedition';
 export type DevelopmentIcon =
   | 'economy'
   | 'logistics'
@@ -23,8 +24,13 @@ export type DevelopmentIcon =
   | 'metallurgist'
   | 'navigator'
   | 'tactician'
-  | 'engineer';
+  | 'engineer'
+  | 'pathfinder'
+  | 'provisioner'
+  | 'scavenger'
+  | 'dispatcher';
 export const DEVELOPMENT_BRANCHES = {
+  expedition: { name: 'Экспедиции', color: '#b9a0db', text: 'Миссии, снабжение и добыча' },
   civil: { name: 'Колониальная сеть', color: '#81c9b1', text: 'Доходы, снабжение и автономия' },
   navy: { name: 'Космический флот', color: '#86b9e5', text: 'Экспедиции, корабли и защита' },
   stellar: { name: 'Мегаинженерия', color: '#dfb775', text: 'От промышленности к энергии звёзд' },

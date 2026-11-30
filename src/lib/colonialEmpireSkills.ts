@@ -23,7 +23,7 @@ export const EMPIRE_SKILLS = {
   navigator: {
     name: 'Астрокартограф',
     description:
-      'Возвращение экспедиционного и боевого флота быстрее на 3 секунды за ранг. Складывается с навигацией; минимум 21 секунда.',
+      'Возвращение флота с общей карты быстрее на 3 секунды за ранг. Складывается с навигацией; минимум 21 секунда. Не влияет на гражданские ресурсные миссии.',
     max: 3,
     level: 4,
   },
@@ -41,6 +41,31 @@ export const EMPIRE_SKILLS = {
     max: 3,
     level: 5,
   },
+  pathfinder: {
+    name: 'Руководитель экспедиций',
+    description:
+      '−10% длительности новых ресурсных миссий за ранг. Не ускоряет экономические смены и уже отправленные группы.',
+    max: 3,
+    level: 2,
+  },
+  provisioner: {
+    name: 'Экспедиционный интендант',
+    description: '−10% снабжения на отправку ресурсной миссии за ранг. Стоимость округляется вверх.',
+    max: 3,
+    level: 3,
+  },
+  scavenger: {
+    name: 'Искатель ценностей',
+    description: '+10% ресурсов и кредитов в награде новых миссий за ранг. Опыт не умножается.',
+    max: 3,
+    level: 4,
+  },
+  dispatcher: {
+    name: 'Диспетчер экспедиций',
+    description: '+1 одновременная гражданская экспедиция за ранг: максимум три группы.',
+    max: 2,
+    level: 5,
+  },
 } as const;
 export type EmpireSkill = keyof typeof EMPIRE_SKILLS;
 export const skillRank = (p: Pick<Empire, 'skills'>, skill: EmpireSkill) => p.skills?.[skill] ?? 0;
@@ -48,10 +73,16 @@ export const empireSkillPoints = (p: Pick<Empire, 'xp' | 'skills'>) =>
   Math.max(0, Math.floor(p.xp / 200) - Object.values(p.skills ?? {}).reduce((n, v) => n + (v ?? 0), 0));
 export function skillDependencies(skill: EmpireSkill): { skill: EmpireSkill; rank: number }[] {
   switch (skill) {
+    case 'pathfinder':
+    case 'provisioner':
     case 'scientist':
     case 'metallurgist':
     case 'navigator':
       return [{ skill: 'quartermaster', rank: 1 }];
+    case 'scavenger':
+      return [{ skill: 'scientist', rank: 1 }];
+    case 'dispatcher':
+      return [{ skill: 'pathfinder', rank: 1 }];
     case 'tactician':
       return [{ skill: 'navigator', rank: 1 }];
     case 'engineer':
@@ -80,6 +111,15 @@ export function empireSkillRequirements(p: Pick<Empire, 'xp' | 'skills'>, skill:
 }
 export function empireSkillEffect(skill: EmpireSkill, rank: number) {
   switch (skill) {
+    case 'pathfinder':
+      return `−${rank * 10}% времени новых ресурсных миссий`;
+    case 'provisioner':
+      return `−${rank * 10}% снабжения при отправке миссии`;
+    case 'scavenger':
+      return `+${rank * 10}% ресурсов и кредитов экспедиций`;
+    case 'dispatcher':
+      return `${1 + rank} одновременных экспедиционных групп`;
+
     case 'quartermaster':
       return `+${2 * rank} снабжения за смену`;
     case 'scientist':

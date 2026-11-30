@@ -1,3 +1,4 @@
+import { EXPEDITION_MISSIONS, type ExpeditionMission } from './colonialExpeditions.ts';
 import { EMPIRE_SKILLS, type EmpireSkill } from './colonialEmpireSkills.ts';
 import { SHIPS, SPECIALTIES, type Ship, type Specialty } from './colonialFleet.ts';
 import { RESOURCE_NAMES, type Resource } from './colonialGame.ts';
@@ -99,6 +100,13 @@ export function parseGalaxyCommand(raw: unknown): {
     Object.hasOwn(EMPIRE_SKILLS, raw.skill)
   )
     command = { op: 'skill', skill: raw.skill as EmpireSkill };
+  else if (
+    raw.op === 'expedition' &&
+    exact(raw, [...head, 'mission']) &&
+    typeof raw.mission === 'string' &&
+    Object.hasOwn(EXPEDITION_MISSIONS, raw.mission)
+  )
+    command = { op: 'expedition', mission: raw.mission as ExpeditionMission };
   else if (raw.op === 'visibility' && exact(raw, [...head, 'visible']) && typeof raw.visible === 'boolean')
     command = { op: 'visibility', visible: raw.visible };
   else if (raw.op === 'expansion' && exact(raw, [...head, 'paused']) && typeof raw.paused === 'boolean')
