@@ -1,11 +1,4 @@
-import {
-  BUILDINGS,
-  RESOURCE_NAMES,
-  SITES,
-  powerBalance,
-  type GameState,
-  type Resource,
-} from '@/lib/colonialGame';
+import { BUILDINGS, RESOURCE_NAMES, SITES, type GameState, type Resource } from '@/lib/colonialGame';
 import type { CSSProperties } from 'react';
 import ResourceIcon from './ResourceIcon';
 import type { empireProduction } from '@/lib/colonialGalaxy';
@@ -24,7 +17,7 @@ export function ColonyEconomy({
 }) {
   const enabled = game.sites.filter((b, i) => b && game.enabled[i]).length;
   const mothballed = game.sites.filter((b, i) => b && !game.enabled[i]).length;
-  const power = powerBalance(game);
+  const power = report.industry.power.balance;
   return (
     <section className={styles.economy} aria-label="Экономика колонии">
       <h2>Экономика за смену</h2>
@@ -131,6 +124,26 @@ export function ColonyEconomy({
             </small>
           </div>
         )}
+      </details>
+      <details aria-label="Эффективность инфраструктуры">
+        <summary>Энергосистема и ресурсосбережение</summary>
+        <p>
+          Генерация: {report.industry.power.generated} · Потребление: {report.industry.power.consumed} ·
+          Баланс: {signedAmount(power)}
+        </p>
+        <p>
+          Фотовольтаика: +{report.industry.power.solarBonus} энергии · Сэкономлено энергосетью:{' '}
+          {report.industry.power.saved}
+        </p>
+        <p>
+          Обслуживание: {report.industry.upkeep.cost} кредитов/смену (экономия {report.industry.upkeep.saved})
+          · Ресурсосбережение: {report.industry.recycling}%
+        </p>
+        <small>
+          Стоимость округляется вверх. Ресурсосбережение действует на производственное сырьё, но не на
+          строительство, снабжение или разовые приказы. Простаивающие включённые объекты всё ещё потребляют
+          энергию и требуют обслуживания.
+        </small>
       </details>
       {power < 0 && (
         <p className={styles.economyWarning}>

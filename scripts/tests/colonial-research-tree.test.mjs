@@ -19,7 +19,7 @@ import {
 } from '../../src/lib/colonialResearchTree.ts';
 import { developmentRanks, DEVELOPMENT_BRANCHES, TREE_SIZE } from '../../src/lib/colonialDevelopmentTree.ts';
 
-test('research graph covers all fifteen real technologies and 76 unique sequential rank nodes', () => {
+test('research graph covers all twenty real technologies and 95 unique sequential rank nodes', () => {
   assert.deepEqual([...RESEARCH_ORDER].sort(), Object.keys(TECH).sort());
   let total = 0;
   const points = [];
@@ -41,7 +41,7 @@ test('research graph covers all fifteen real technologies and 76 unique sequenti
     const finished = developmentRanks(path.angle, TECH[id].max, TECH[id].max);
     assert.ok(finished.every((r) => r.state === 'learned'));
   }
-  assert.equal(total, 76);
+  assert.equal(total, 95);
 });
 
 test('UI availability and prices agree with authoritative research commands; graph adds no invented gates', () => {
@@ -147,13 +147,13 @@ test('research selection and future-node preview are read-only; only the explici
     before = structuredClone(p);
   const h = await mount('src/components/ColonialGame/ResearchTree.tsx', props);
   try {
-    assert.equal(h.dom.window.document.querySelectorAll('[data-tree-rank]').length, 76);
+    assert.equal(h.dom.window.document.querySelectorAll('[data-tree-rank]').length, 95);
     const icons = new Set(
       [...h.dom.window.document.querySelectorAll('[data-development-icon]')].map((e) =>
         e.getAttribute('data-development-icon'),
       ),
     );
-    assert.equal(icons.size, 15);
+    assert.equal(icons.size, 20);
     await h.click(h.find('[data-tree-rank="weapons-8"]'));
     assert.ok(h.text().includes('+64% ударной мощи'));
     assert.ok(h.text().includes('Сначала изучите предыдущие ранги'));

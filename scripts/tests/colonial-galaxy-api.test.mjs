@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { bundleFile } from './helpers/bundle.mjs';
 import { pgliteClient } from './helpers/pgliteSupabase.mjs';
-import { freshEmpire, GALAXY } from '../../src/lib/colonialGalaxy.ts';
+import { freshEmpire, GALAXY, technologyCost } from '../../src/lib/colonialGalaxy.ts';
+import { researchDependencies } from '../../src/lib/colonialResearchRules.ts';
 const alice = 'aaaaaaaa-1111-4111-8111-111111111111',
   bob = 'bbbbbbbb-1111-4111-8111-111111111111';
 const db = new PGlite();
@@ -829,4 +830,43 @@ test('achievement counters and ranks commit atomically once under racing command
   assert.equal(saved.profile.xp, 300);
   assert.deepEqual((await read()).body.account, saved);
   assert.equal(saved.profile.badges.filter((b) => b === 'pioneer').length, 1);
+});
+
+test('all five efficiency technologies use strict priced CAS research and persist only authoritative ranks', async () => {
+  for (const tech of ['photovoltaics', 'superconductors', 'hydroponics', 'recycling', 'maintenance']) {
+    await reset();
+    const p = freshEmpire();
+    p.colony.stock.credits = 10000;
+    p.colony.stock.data = 10000;
+    await seed(alice, p);
+    const initial = (await read()).body;
+    assert.equal(
+      (await post(initial.account, initial.world, { op: 'research', tech, efficiency: 99 })).status,
+      400,
+    );
+    assert.equal((await post(initial.account, initial.world, { op: 'research', tech })).status, 400);
+    assert.deepEqual((await read()).body.account, initial.account);
+    for (const dep of researchDependencies(tech, 1)) p.tech[dep.tech] = dep.rank;
+    await db.query('UPDATE colonial_world_profiles SET document=$1 WHERE user_id=$2', [
+      JSON.stringify(p),
+      alice,
+    ]);
+    const unlocked = (await read()).body,
+      cost = technologyCost(tech, 0);
+    const responses = await Promise.all([
+      post(unlocked.account, unlocked.world, { op: 'research', tech }),
+      post(unlocked.account, unlocked.world, { op: 'research', tech }),
+    ]);
+    assert.deepEqual(responses.map((r) => r.status).sort(), [200, 409]);
+    const after = (await read()).body;
+    assert.equal(after.account.profile.tech[tech], 1);
+    assert.equal(after.account.profile.colony.stock.data, p.colony.stock.data - cost.data);
+    assert.equal(after.account.profile.colony.stock.credits, p.colony.stock.credits - cost.credits);
+    assert.equal(after.account.profile.colony.efficiency, undefined);
+    assert.equal(after.world.revision, initial.world.revision);
+    const stored = (await db.query('SELECT document FROM colonial_world_profiles WHERE user_id=$1', [alice]))
+      .rows[0].document;
+    assert.equal(stored.tech[tech], 1);
+    assert.equal(stored.colony.efficiency, undefined);
+  }
 });

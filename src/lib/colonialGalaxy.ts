@@ -1,3 +1,4 @@
+import { industryColony } from './colonialIndustry.ts';
 import {
   recordAchievements,
   countAchievement,
@@ -40,6 +41,8 @@ import {
   play,
   restoreGame,
   productionReport,
+  powerReport,
+  upkeepReport,
   BUILDINGS,
   type Action,
   type GameState,
@@ -220,6 +223,11 @@ export function freshEmpire(xp = 0, visible = false): Empire {
     visible,
     colony,
     tech: {
+      photovoltaics: 0,
+      superconductors: 0,
+      hydroponics: 0,
+      recycling: 0,
+      maintenance: 0,
       extraction: 0,
       automation: 0,
       computation: 0,
@@ -441,7 +449,7 @@ export function empireShiftIncome(p: Empire, owned: Pick<SectorState, 'id' | 'de
       outposts[point.resource] += point.amount;
     }
   }
-  const network = relayNetwork(p.colony);
+  const network = relayNetwork(industryColony(p));
   const gain: Stock = { credits: 0, ore: 0, alloy: 0, parts: 0, supplies: 0, data: 0 },
     remainder: Partial<Stock> = { ...p.relayRemainder },
     bonus = { ...outposts };
@@ -461,7 +469,7 @@ export function empireShiftBonus(p: Empire, owned: Pick<SectorState, 'id' | 'dev
   return empireShiftIncome(p, owned).bonus;
 }
 /** Additive end-of-shift output: never feeds recipes in the same shift or boosts outposts. */
-export function empireDevelopmentYield(p: Empire, idle = productionReport(p.colony).idle) {
+export function empireDevelopmentYield(p: Empire, idle = productionReport(industryColony(p)).idle) {
   const gain: Stock = {
     credits: 0,
     ore: 0,
@@ -477,6 +485,7 @@ export function empireDevelopmentYield(p: Empire, idle = productionReport(p.colo
     if (building === 'mine') gain.ore += level * (p.tech.extraction ?? 0);
     if (building === 'refinery')
       gain.alloy += level * (p.tech.automation ?? 0) + skillRank(p, 'metallurgist');
+    if (building === 'farm') gain.supplies += 2 * level * (p.tech.hydroponics ?? 0);
     if (building === 'factory') gain.parts += level * (p.tech.automation ?? 0);
     if (building === 'lab') gain.data += level * (p.tech.computation ?? 0) + skillRank(p, 'scientist');
     if (building === 'repairDock') repair += 2 * level * (p.tech.recovery ?? 0) + skillRank(p, 'engineer');
@@ -486,7 +495,8 @@ export function empireDevelopmentYield(p: Empire, idle = productionReport(p.colo
 export const expeditionDuration = (p: Empire) =>
   EXPEDITION_MS - 10000 * (p.tech.navigation ?? 0) - 3000 * skillRank(p, 'navigator');
 export function empireProduction(p: Empire, owned: Pick<SectorState, 'id' | 'development'>[]) {
-  const home = productionReport(p.colony),
+  const colony = industryColony(p);
+  const home = productionReport(colony),
     { bonus, relay, outposts } = empireShiftIncome(p, owned),
     development = empireDevelopmentYield(p, home.idle);
   const income = { ...home.income },
@@ -503,6 +513,12 @@ export function empireProduction(p: Empire, owned: Pick<SectorState, 'id' | 'dev
     relay,
     outposts,
     development,
+    industry: {
+      power: powerReport(colony),
+      upkeep: upkeepReport(colony),
+      recycling: 10 * (p.tech.recycling ?? 0),
+      maintenance: 10 * (p.tech.maintenance ?? 0),
+    },
     repair: home.repair + development.repair,
   };
 }
@@ -515,7 +531,7 @@ export function administratorStatus(p: Empire, owned: Pick<SectorState, 'id' | '
   const target = [...owned]
     .filter((s) => (s.development ?? 1) < 3)
     .sort((a, b) => (a.development ?? 1) - (b.development ?? 1) || a.id - b.id)[0];
-  const report = productionReport(p.colony);
+  const report = productionReport(industryColony(p));
   let reason = '';
   if (!p.tech.administration) reason = 'Требуется компьютерное администрирование';
   else if (site < 0) reason = 'Постройте дата-центр';
@@ -569,11 +585,12 @@ export function applyEmpire(
       throw Error('Следующая экономическая смена ещё не готова (10 минут).');
     const arrived =
       c.action.type === 'advance' && p.colony.freight.some((f) => f.eta === 1 && f.cargo !== 'credits');
-    const r = play(n.colony, c.action);
+    const r = play(industryColony(n), c.action);
     if (r.error) throw Error(r.error);
+    delete r.state.efficiency;
     n.colony = r.state;
     if (c.action.type === 'advance') {
-      if (n.fleet) advanceFleet(n.fleet, shipyardOperational(p.colony));
+      if (n.fleet) advanceFleet(n.fleet, shipyardOperational(industryColony(p)));
       n.lastAdvanceAt = now;
       n.xp += 2;
       const owned = sectors.filter((s) => s.owner === user);
@@ -617,7 +634,7 @@ export function applyEmpire(
       throw Error('Некорректный заказ кораблей.');
     if (n.tech.shipyard < ship.rank || (c.ship === 'titan' && (n.tech.weapons < 5 || n.tech.armor < 5)))
       throw Error('Недостаточный уровень корабельных технологий.');
-    if (!shipyardOperational(n.colony))
+    if (!shipyardOperational(industryColony(n)))
       throw Error('Нужна работающая верфь, энергия, сырьё и целостность от 40%.');
     if (
       n.fleet.queue.length >= 3 ||

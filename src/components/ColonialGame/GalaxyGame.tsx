@@ -1,5 +1,6 @@
 'use client';
 import BuildingIcon from './BuildingIcon';
+import { industryColony } from '@/lib/colonialIndustry';
 import AchievementsPanel from './AchievementsPanel';
 import ExpeditionPanel from './ExpeditionPanel';
 import AdministratorPanel from './AdministratorPanel';
@@ -225,7 +226,7 @@ export default function GalaxyGame() {
   const online = !!user;
   const profile = account?.profile;
   const map = world;
-  const game = profile?.colony;
+  const game = useMemo(() => (profile ? industryColony(profile) : undefined), [profile]);
   const serverNow = now + offset;
   const owner = user ?? 'spectator';
   const sectors: SectorState[] = useMemo(
