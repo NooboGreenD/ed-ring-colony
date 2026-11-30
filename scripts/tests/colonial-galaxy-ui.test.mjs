@@ -61,6 +61,7 @@ async function harness(options = {}) {
     const response = (body, status = 200) => ({
       ok: status < 400,
       status,
+      headers: new Headers(),
       json: async () =>
         body.world
           ? {

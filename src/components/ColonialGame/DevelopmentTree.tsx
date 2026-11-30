@@ -2,9 +2,10 @@
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   DEVELOPMENT_BRANCHES,
-  constellationLayout,
-  constellationLink,
-  CONSTELLATION_SIZE,
+  developmentMap,
+  developmentRoute,
+  DEVELOPMENT_CARD,
+  DEVELOPMENT_STAGES,
   type DevelopmentBranch,
   type DevelopmentIcon as IconKind,
 } from '@/lib/colonialDevelopmentTree';
@@ -44,15 +45,30 @@ export default function DevelopmentTree({
     [filter, setFilter] = useState('all');
   const viewport = useRef<HTMLDivElement>(null),
     inspector = useRef<HTMLDivElement>(null);
-  const drag = useRef<{
-    x: number;
-    y: number;
-    left: number;
-    top: number;
-  } | null>(null);
-  const layout = useMemo(() => constellationLayout(items), [items]);
+  const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  const plan = useMemo(
+    () => developmentMap(filter === 'all' ? items : items.filter((i) => i.branch === filter)),
+    [items, filter],
+  );
+  const layout = plan.nodes;
+  const visibleItems = items.filter((i) => layout[i.id]);
+  const setBranch = (branch: string) => {
+    setFilter(branch);
+    setZoom(1);
+    if (branch !== 'all' && items.find((i) => i.id === selected)?.branch !== branch) {
+      const first = items.find((i) => i.branch === branch);
+      if (first) {
+        setSelected(first.id);
+        setPreview(0);
+      }
+    }
+    viewport.current?.scrollTo?.({ left: 0, top: 0 });
+  };
   const item = items.find((i) => i.id === selected) ?? items[0];
   const choose = (id: string, rank = 0) => {
+    const next = items.find((i) => i.id === id);
+    if (!next) return;
+    if (filter !== 'all' && next.branch !== filter) setBranch(next.branch);
     setSelected(id);
     setPreview(rank);
     if (typeof window !== 'undefined' && window.innerWidth <= 1100) {
@@ -70,10 +86,11 @@ export default function DevelopmentTree({
     requestAnimationFrame(() => {
       const el = viewport.current;
       if (!el) return;
-      const target = focus ? layout[item.id] : { x: 900, y: 890 };
-      const scale = (el.clientWidth * value) / CONSTELLATION_SIZE.width;
-      el.scrollLeft = target.x * scale - el.clientWidth / 2;
-      el.scrollTop = target.y * scale - el.clientHeight / 2;
+      const target = focus ? layout[item.id] : undefined;
+      const baseWidth = window.innerWidth <= 600 ? Math.max(960, el.clientWidth) : el.clientWidth;
+      const scale = (baseWidth * value) / plan.width;
+      el.scrollLeft = target ? target.x * scale - el.clientWidth / 2 : 0;
+      el.scrollTop = target ? target.y * scale - el.clientHeight / 2 : 0;
     });
   };
   return (
@@ -93,7 +110,7 @@ export default function DevelopmentTree({
         </div>
       </header>
       <div className={styles.legend} aria-label="Ветви развития">
-        <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
+        <button type="button" aria-pressed={filter === 'all'} onClick={() => setBranch('all')}>
           Все ветви
         </button>
         {branchIds.map((b) => (
@@ -102,7 +119,7 @@ export default function DevelopmentTree({
             type="button"
             style={{ '--branch': DEVELOPMENT_BRANCHES[b].color } as CSSProperties}
             aria-pressed={filter === b}
-            onClick={() => setFilter(filter === b ? 'all' : b)}
+            onClick={() => setBranch(filter === b ? 'all' : b)}
           >
             <i />
             {DEVELOPMENT_BRANCHES[b].name}
@@ -121,7 +138,7 @@ export default function DevelopmentTree({
       <div className={styles.workspace}>
         <div className={styles.mapPanel}>
           <div className={styles.toolbar}>
-            <span>СОЗВЕЗДИЯ СПЕЦИАЛИЗАЦИЙ</span>
+            <span>{coreLabel} / ОСНОВА → РАЗВИТИЕ → ПАССИВНЫЕ УЗЛЫ</span>
             <div role="group" aria-label="Масштаб дерева">
               <button type="button" onClick={() => resize(1)} aria-pressed={zoom === 1}>
                 Обзор
@@ -143,9 +160,45 @@ export default function DevelopmentTree({
                 −
               </button>
               <button type="button" onClick={() => resize(2.5, true)} aria-label="К выбранному узлу">
-                <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="10" cy="10" r="5"/><path d="M10 1v5m0 8v5M1 10h5m8 0h5"/></svg>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  aria-hidden="true"
+                >
+                  <circle cx="10" cy="10" r="5" />
+                  <path d="M10 1v5m0 8v5M1 10h5m8 0h5" />
+                </svg>
               </button>
             </div>
+          </div>
+          <div className={styles.conditionStrip} aria-label="Межветвевые условия выбранного узла">
+            <b>{item.name}</b>
+            <span>Из других ветвей:</span>
+            {(item.prerequisites ?? [])
+              .filter((d) => items.find((p) => p.id === d.id)?.branch !== item.branch)
+              .map((d) => {
+                const parent = items.find((p) => p.id === d.id);
+                if (!parent) return null;
+                return (
+                  <button
+                    type="button"
+                    key={d.id}
+                    onClick={() => choose(d.id)}
+                    data-tree-dependency={`${d.id}-${item.id}`}
+                    data-met={parent.rank >= d.rank}
+                    aria-label={`Перейти к условию: ${parent.name}, ранг ${d.rank}`}
+                  >
+                    <DevelopmentIcon kind={parent.icon} size={18} decorative />
+                    {parent.name} <strong>{d.rank}</strong>
+                  </button>
+                );
+              })}
+            {!(item.prerequisites ?? []).some(
+              (d) => items.find((p) => p.id === d.id)?.branch !== item.branch,
+            ) && <small>нет</small>}
           </div>
           <div
             ref={viewport}
@@ -156,12 +209,7 @@ export default function DevelopmentTree({
             onPointerDown={(e) => {
               if (e.button !== 0 || (e.target as Element).closest('[role="button"]')) return;
               const el = e.currentTarget;
-              drag.current = {
-                x: e.clientX,
-                y: e.clientY,
-                left: el.scrollLeft,
-                top: el.scrollTop,
-              };
+              drag.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop };
               el.setPointerCapture(e.pointerId);
             }}
             onPointerMove={(e) => {
@@ -176,51 +224,78 @@ export default function DevelopmentTree({
               drag.current = null;
             }}
           >
-            <div className={styles.canvas} style={{ width: `${zoom * 100}%` }}>
+            <div
+              className={styles.canvas}
+              style={{ width: `${zoom * 100}%`, '--map-zoom': zoom } as CSSProperties}
+            >
               <svg
-                viewBox={`0 0 ${CONSTELLATION_SIZE.width} ${CONSTELLATION_SIZE.height}`}
+                viewBox={`0 0 ${plan.width} ${plan.height}`}
                 className={styles.diagram}
                 aria-label="Связи и ранги развития"
                 role="group"
-                data-tree-layout="constellation"
+                data-tree-layout="structured"
               >
-                <defs>
-                  <radialGradient id={`halo-${coreLabel}`}>
-                    <stop stopColor="#bb944522" />
-                    <stop offset="1" stopColor="#bb944500" />
-                  </radialGradient>
-                </defs>
-                <ellipse cx="900" cy="890" rx="790" ry="820" fill={`url(#halo-${coreLabel})`} />
-                {items
-                  .filter((i) => !i.prerequisites?.length)
-                  .map((i) => (
-                    <path
-                      key={`root-${i.id}`}
-                      d={constellationLink({ x: 900, y: 890 }, layout[i.id])}
-                      className={styles.rootLink}
-                      style={
-                        {
-                          '--branch': DEVELOPMENT_BRANCHES[i.branch].color,
-                        } as CSSProperties
-                      }
+                {Array.from({ length: plan.columns }, (_, stage) => (
+                  <text
+                    key={stage}
+                    x={175 + stage * 310}
+                    y="36"
+                    textAnchor="middle"
+                    className={styles.stageHeading}
+                  >
+                    {String(stage + 1).padStart(2, '0')} / {DEVELOPMENT_STAGES[stage] ?? 'Развитие'}
+                  </text>
+                ))}
+                {plan.branches.map((branch) => (
+                  <g
+                    key={branch.id}
+                    data-tree-branch={branch.id}
+                    style={{ '--branch': DEVELOPMENT_BRANCHES[branch.id].color } as CSSProperties}
+                  >
+                    <rect
+                      x="20"
+                      y={branch.top}
+                      width={plan.width - 40}
+                      height={branch.height}
+                      rx="12"
+                      className={styles.branchPanel}
+                    />
+                    <rect
+                      x="20"
+                      y={branch.top + 20}
+                      width="3"
+                      height="23"
+                      fill={DEVELOPMENT_BRANCHES[branch.id].color}
+                    />
+                    <text x="42" y={branch.top + 36} className={styles.branchHeading}>
+                      {DEVELOPMENT_BRANCHES[branch.id].name}
+                    </text>
+                    <text
+                      x={plan.width - 42}
+                      y={branch.top + 35}
+                      textAnchor="end"
+                      className={styles.branchCount}
                     >
-                      <title>
-                        Вход в направление: {i.name}. Тематическая связь, не дополнительное условие.
-                      </title>
-                    </path>
-                  ))}
-                {items.flatMap((i) =>
+                      Узлов: {branch.count}
+                    </text>
+                  </g>
+                ))}
+                {visibleItems.flatMap((i) =>
                   (i.prerequisites ?? []).map((dep) => {
                     const parent = items.find((p) => p.id === dep.id),
-                      from = layout[dep.id]?.ranks[dep.rank - 1],
-                      to = layout[i.id].ranks[0];
-                    if (!parent || !from) return null;
+                      from = layout[dep.id],
+                      to = layout[i.id];
+                    if (!parent || !from || parent.branch !== i.branch) return null;
+                    const branch = plan.branches.find((b) => b.id === i.branch)!;
+                    const rail = visibleItems
+                      .filter((n) => n.branch === i.branch)
+                      .findIndex((n) => n.id === i.id);
                     return (
                       <path
                         key={`${dep.id}-${i.id}`}
-                        d={constellationLink(from, to)}
+                        d={developmentRoute(from, to, branch.bottom, rail)}
                         className={styles.dependency}
-                        data-active={item.id === i.id || item.id === dep.id}
+                        data-active={item.id === i.id}
                         data-met={parent.rank >= dep.rank}
                         data-tree-dependency={`${dep.id}-${i.id}`}
                       >
@@ -231,7 +306,7 @@ export default function DevelopmentTree({
                     );
                   }),
                 )}
-                {items.map((i) => {
+                {visibleItems.map((i) => {
                   const cluster = layout[i.id],
                     active = i.id === item.id;
                   return (
@@ -241,21 +316,8 @@ export default function DevelopmentTree({
                       data-keystone={!!i.keystone}
                       data-match={matches(i)}
                       className={active ? styles.selectedPath : undefined}
-                      style={
-                        {
-                          '--branch': DEVELOPMENT_BRANCHES[i.branch].color,
-                        } as CSSProperties
-                      }
+                      style={{ '--branch': DEVELOPMENT_BRANCHES[i.branch].color } as CSSProperties}
                     >
-                      <circle cx={cluster.x} cy={cluster.y} r="99" className={styles.clusterOrbit} />
-                      {cluster.ranks.map((r, n) => (
-                        <path
-                          key={r.rank}
-                          d={constellationLink(n ? cluster.ranks[n - 1] : cluster, r)}
-                          className={styles.link}
-                          data-state={r.state === 'next' && !i.available ? 'locked' : r.state}
-                        />
-                      ))}
                       <g
                         role="button"
                         tabIndex={0}
@@ -274,19 +336,63 @@ export default function DevelopmentTree({
                           {i.name}
                           {i.keystone ? ' · Пассивный узел' : ''}
                         </title>
+                        <rect
+                          x={cluster.x - DEVELOPMENT_CARD.width / 2}
+                          y={cluster.y - DEVELOPMENT_CARD.height / 2}
+                          width={DEVELOPMENT_CARD.width}
+                          height={DEVELOPMENT_CARD.height}
+                          rx="8"
+                          className={styles.nodeCard}
+                        />
                         <circle
-                          cx={cluster.x}
-                          cy={cluster.y}
-                          r={i.keystone ? 34 : 26}
+                          cx={cluster.x - 98}
+                          cy={cluster.y - 22}
+                          r={i.keystone ? 23 : 20}
                           className={styles.iconDisc}
                         />
-                        {i.keystone && (
-                          <circle cx={cluster.x} cy={cluster.y} r="40" className={styles.keystoneRing} />
-                        )}
-                        <foreignObject x={cluster.x - 21} y={cluster.y - 21} width="42" height="42">
-                          <DevelopmentIcon kind={i.icon} size={42} decorative />
+                        <foreignObject x={cluster.x - 114} y={cluster.y - 38} width="32" height="32">
+                          <DevelopmentIcon kind={i.icon} size={32} decorative />
                         </foreignObject>
+                        <text x={cluster.x - 67} y={cluster.y - 26} className={styles.pathLabel}>
+                          {i.label.map((line, n) => (
+                            <tspan key={n} x={cluster.x - 67} dy={n ? 18 : 0}>
+                              {line}
+                            </tspan>
+                          ))}
+                        </text>
+                        <text
+                          x={cluster.x + 114}
+                          y={cluster.y + 3}
+                          textAnchor="end"
+                          className={styles.nodeCount}
+                        >
+                          {i.rank}/{i.max}
+                        </text>
+                        {(i.prerequisites ?? []).some(
+                          (d) => items.find((p) => p.id === d.id)?.branch !== i.branch,
+                        ) && (
+                          <text
+                            x={cluster.x + 114}
+                            y={cluster.y - 33}
+                            textAnchor="end"
+                            className={styles.crossBadge}
+                          >
+                            <title>Есть условия из других ветвей — выберите узел</title>↗
+                          </text>
+                        )}
+                        {i.keystone && (
+                          <path
+                            d={`M${cluster.x - 120} ${cluster.y + 3} H${cluster.x - 76}`}
+                            className={styles.notableAccent}
+                          />
+                        )}
                       </g>
+                      {cluster.ranks.length > 1 && (
+                        <path
+                          d={`M${cluster.ranks[0].x} ${cluster.ranks[0].y} H${cluster.ranks[cluster.ranks.length - 1].x}`}
+                          className={styles.rankTrack}
+                        />
+                      )}
                       {cluster.ranks.map((r) => (
                         <g
                           key={r.rank}
@@ -322,39 +428,19 @@ export default function DevelopmentTree({
                           <title>
                             {i.name} · ранг {r.rank}
                           </title>
-                          <circle cx={r.x} cy={r.y} r="19" className={styles.hitArea} />
+                          <circle cx={r.x} cy={r.y} r="11" className={styles.hitArea} />
                           {r.state === 'next' && i.available && (
-                            <circle cx={r.x} cy={r.y} r="18" className={styles.nextHalo} />
+                            <circle cx={r.x} cy={r.y} r="11" className={styles.nextHalo} />
                           )}
-                          <circle cx={r.x} cy={r.y} r={i.keystone ? 17 : 12} />
+                          <circle cx={r.x} cy={r.y} r={i.keystone ? 10 : 8} />
                           <text x={r.x} y={r.y + 0.5}>
                             {r.state === 'learned' ? '✓' : i.keystone ? '◆' : r.rank}
                           </text>
                         </g>
                       ))}
-                      <text
-                        x={cluster.x}
-                        y={cluster.y + 121}
-                        textAnchor="middle"
-                        className={styles.pathLabel}
-                      >
-                        {i.label.map((line, n) => (
-                          <tspan key={n} x={cluster.x} dy={n ? 17 : 0}>
-                            {line}
-                          </tspan>
-                        ))}
-                      </text>
                     </g>
                   );
                 })}
-                <g className={styles.core}>
-                  <circle cx="900" cy="890" r="79" />
-                  <circle cx="900" cy="890" r="67" />
-                  <path d="m900 847 38 22v43l-38 22-38-22v-43zM900 847v87m-38-65 38 21 38-21m-76 43 38-22 38 22" />
-                  <text x="900" y="994">
-                    {coreLabel}
-                  </text>
-                </g>
               </svg>
             </div>
           </div>
@@ -366,7 +452,7 @@ export default function DevelopmentTree({
               <i className={styles.nextKey} /> Доступно
             </span>
             <span>◆ Пассивный узел</span>
-            <small>Линии — условия · пунктир — вход · выбор без покупки</small>
+            <small>Слева направо — развитие · ↗ условия из других ветвей · выбор без покупки</small>
           </div>
         </div>
         <div ref={inspector} className={styles.inspector} aria-live="polite">

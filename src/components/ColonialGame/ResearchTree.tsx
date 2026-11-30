@@ -44,7 +44,7 @@ export default function ResearchTree({
     <DevelopmentTree
       items={items}
       title="Дерево технологий"
-      subtitle="Выберите узел. Связи — реальные условия открытия; крупные ядра дают постоянные бонусы."
+      subtitle="Ветви читаются слева направо. Линии показывают условия внутри ветви, внешние требования — над картой при выборе узла."
     >
       {(item, previewRank, select) => {
         const tech = item.id as Technology,

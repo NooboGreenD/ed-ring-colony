@@ -57,50 +57,108 @@ export const DEVELOPMENT_BRANCHES = {
   campaign: { name: 'Подготовка экспедиции', color: '#c6a4de', text: 'Постоянные навыки координатора' },
 } as const;
 
-export const CONSTELLATION_SIZE = { width: 1800, height: 1780 };
-type LayoutItem = {
+export const DEVELOPMENT_CARD = { width: 264, height: 112 };
+export const DEVELOPMENT_STAGES = ['Основа ветви', 'Развитие', 'Специализация', 'Пассивные ядра'];
+export type LayoutItem = {
   id: string;
   branch: DevelopmentBranch;
   max: number;
   rank: number;
+  keystone?: boolean;
+  prerequisites?: { id: string; rank: number }[];
 };
-/** Branch districts contain local rank constellations; no invented unlock requirements. */
-export function constellationLayout(items: LayoutItem[]) {
-  const districts: Record<DevelopmentBranch, [number, number]> = {
-    civil: [0, 0],
-    trade: [0, 0],
-    supply: [1, 0],
-    industry: [1, 0],
-    navy: [1, 1],
-    expedition: [0, 1],
-    stellar: [0, 1],
-    campaign: [0, 1],
-  };
-  const counts: Record<string, number> = {};
-  return Object.fromEntries(
-    items.map((item) => {
-      const [column, row] = districts[item.branch];
-      const district = `${column}-${row}`,
-        index = counts[district] ?? 0;
-      counts[district] = index + 1;
-      const x = 170 + column * 1000 + (index % 3) * 230 + ([0, 16, -12][Math.floor(index / 3)] ?? 0),
-        y = 200 + row * 880 + Math.floor(index / 3) * 250 + [0, -25, 18][index % 3];
-      const ranks = Array.from({ length: item.max }, (_, i) => {
-        // A local horseshoe makes room for the label and exposes each real rank.
-        const angle = ((-215 + (item.max === 1 ? 135 : (i * 250) / (item.max - 1))) * Math.PI) / 180;
-        return {
-          rank: i + 1,
-          x: x + Math.cos(angle) * 77,
-          y: y + Math.sin(angle) * 77,
-          state:
-            i < item.rank ? ('learned' as const) : i === item.rank ? ('next' as const) : ('locked' as const),
+type Point = { x: number; y: number };
+export type DevelopmentPosition = Point & {
+  stage: number;
+  ranks: (Point & { rank: number; state: 'learned' | 'next' | 'locked' })[];
+};
+const BRANCH_ORDER: DevelopmentBranch[] = [
+  'civil',
+  'industry',
+  'navy',
+  'stellar',
+  'expedition',
+  'trade',
+  'supply',
+  'campaign',
+];
+
+/** Presentation only: stable left-to-right depth within each branch, never an unlock rule.
+ * Cross-branch prerequisites stay in the selected node's condition strip, not across the map.
+ * Layout ignores learned ranks and dependency rank thresholds, so buying cannot shuffle nodes.
+ */
+export function developmentMap(items: LayoutItem[]) {
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const depths = new Map<string, number>();
+  function depth(item: LayoutItem, visiting = new Set<string>()): number {
+    if (depths.has(item.id)) return depths.get(item.id)!;
+    if (visiting.has(item.id)) return 0;
+    const path = new Set(visiting).add(item.id);
+    const parents = (item.prerequisites ?? [])
+      .map((d) => byId.get(d.id))
+      .filter((p) => p && p.branch === item.branch);
+    const level = Math.max(item.keystone ? 3 : 0, ...parents.map((p) => depth(p!, path) + 1));
+    depths.set(item.id, level);
+    return level;
+  }
+  items.forEach((i) => depth(i));
+  const columns = Math.max(4, Math.max(...depths.values(), 0) + 1);
+  const width = 40 + columns * 310;
+  const nodes: Record<string, DevelopmentPosition> = {};
+  let top = 72;
+  const branches = BRANCH_ORDER.filter((id) => items.some((i) => i.branch === id)).map((id) => {
+    const members = items.filter((i) => i.branch === id);
+    const buckets = Array.from({ length: columns }, (_, stage) =>
+      members.filter((i) => depths.get(i.id) === stage),
+    );
+    const rows = Math.max(1, ...buckets.map((b) => b.length));
+    const height = 108 + rows * 144;
+    buckets.forEach((bucket, stage) => {
+      // Keep siblings together in the order of their already-placed parents.
+      const parentY = (i: LayoutItem) => {
+        const parents = (i.prerequisites ?? [])
+          .filter((d) => byId.get(d.id)?.branch === id)
+          .map((d) => nodes[d.id])
+          .filter(Boolean);
+        return parents.length ? parents.reduce((sum, p) => sum + p.y, 0) / parents.length : top;
+      };
+      bucket.sort((a, b) => parentY(a) - parentY(b));
+      bucket.forEach((item, slot) => {
+        const x = 175 + stage * 310,
+          y = top + 110 + slot * 144;
+        nodes[item.id] = {
+          x,
+          y,
+          stage,
+          ranks: Array.from({ length: item.max }, (_, n) => ({
+            rank: n + 1,
+            x: x - (item.max - 1) * 12 + n * 24,
+            y: y + 30,
+            state: n < item.rank ? 'learned' : n === item.rank ? 'next' : 'locked',
+          })),
         };
       });
-      return [item.id, { x, y, ranks }];
-    }),
-  );
+    });
+    const branch = { id, top, height, bottom: top + height, count: members.length };
+    top += height + 22;
+    return branch;
+  });
+  return { width, height: top, nodes, branches, columns };
 }
-export function constellationLink(from: { x: number; y: number }, to: { x: number; y: number }) {
-  const middle = (from.x + to.x) / 2;
-  return `M${from.x} ${from.y} C${middle} ${from.y},${middle} ${to.y},${to.x} ${to.y}`;
+
+/** Orthogonal local edges travel only through gutters; skipped stages use a bottom rail. */
+export function developmentRoute(
+  from: DevelopmentPosition,
+  to: DevelopmentPosition,
+  bottom: number,
+  rail: number,
+) {
+  const start = { x: from.x + DEVELOPMENT_CARD.width / 2, y: from.y };
+  const end = { x: to.x - DEVELOPMENT_CARD.width / 2, y: to.y };
+  if (to.stage === from.stage + 1) {
+    const gutter = (start.x + end.x) / 2;
+    return `M${start.x} ${start.y} H${gutter} V${end.y} H${end.x}`;
+  }
+  const y = bottom - 14 - rail * 5;
+  return `M${start.x} ${start.y} H${start.x + 12} V${y} H${end.x - 12} V${end.y} H${end.x}`;
 }

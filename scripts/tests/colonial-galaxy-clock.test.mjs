@@ -28,6 +28,7 @@ await db.exec(readFileSync('supabase/migrations/20261208090000_colonial_dense_ga
 await db.exec(readFileSync('supabase/migrations/20261209090000_colonial_world_palette.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261210090000_colonial_administration.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261211090000_colonial_expeditions.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261212090000_colonial_expansion_clock.sql', 'utf8'));
 const svc = pgliteClient({ db });
 const clock = await import(await bundleFile({ entry: 'src/lib/colonialGalaxyClock.ts' }));
 const now = () => Date.now();
@@ -586,4 +587,100 @@ test('offline resource flights and economic catch-up commit together in timestam
   );
   assert.deepEqual((await read()).profile, expected.profile);
   assert.equal((await read()).version, 2);
+});
+
+
+test('researched founding infrastructure and cadence persist across full offline batches and concurrent runners', async () => {
+  for (const [drive, fabrication] of [
+    [0, 0],
+    [1, 1],
+    [2, 2],
+    [3, 2],
+  ]) {
+    await reset();
+    const p = administratorProfile();
+    Object.assign(p.tech, {
+      expansion: 1,
+      expansionDrive: drive,
+      colonyFabrication: fabrication,
+      colonyLogistics: 3,
+    });
+    p.expansionProgress = 6;
+    p.administrationProgress = 5;
+    p.colony.stock = {
+      credits: 100000,
+      ore: 100000,
+      alloy: 100000,
+      parts: 100000,
+      supplies: 100000,
+      data: 100000,
+    };
+    await seed(alice, p);
+    await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE world_id=1 AND id<$2', [
+      alice,
+      drive === 3 ? 24 : 1,
+    ]);
+    const at = now(),
+      due = at - 143 * SHIFT_MS - 1000;
+    await tickAt(alice, due);
+    const before = await read(),
+      snap = await clock.galaxySnapshot(svc);
+    const expected = advanceDueEmpire(before.profile, due, at, { user: alice, sectors: snap.sectors });
+    assert.equal(expected.shifts, 144);
+    if (drive === 3) assert.ok(expected.sectors.length > 48 && expected.sectors.length <= 72);
+    await Promise.all([clock.settleEmpireClock(svc, alice, at), clock.settleEmpireClock(svc, alice, at)]);
+    const after = await read();
+    assert.deepEqual(after.profile, expected.profile);
+    assert.equal(after.nextShiftAt, expected.nextShiftAt);
+    const world = await clock.galaxySnapshot(svc);
+    for (const changed of expected.sectors) assert.deepEqual(world.sectors[changed.id], changed);
+    assert.equal((await clock.settleEmpireClock(svc, alice, at)).shifts, 0);
+    assert.deepEqual(await read(), after);
+  }
+});
+test('upgraded clock still refuses free development, forged research, version jumps and excessive claims atomically', async () => {
+  await reset();
+  const p = freshEmpire();
+  Object.assign(p.tech, { expansion: 1, expansionDrive: 3, colonyFabrication: 1 });
+  p.expansionProgress = 2;
+  p.colony.stock = { credits: 10000, ore: 1000, alloy: 1000, parts: 1000, supplies: 1000, data: 1000 };
+  await seed(alice, p);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE world_id=1 AND id=0', [alice]);
+  const at = now(),
+    due = at - 1000;
+  await tickAt(alice, due);
+  const before = await read(),
+    snap = await clock.galaxySnapshot(svc);
+  const next = advanceDueEmpire(before.profile, due, at, { user: alice, sectors: snap.sectors });
+  const row = next.sectors[0];
+  assert.equal(row.development, 2);
+  const args = {
+    p_world_id: 1,
+    p_user: alice,
+    p_expected: before.version,
+    p_world: snap.revision,
+    p_document: next.profile,
+    p_expected_tick: new Date(due).toISOString(),
+    p_next_tick: new Date(next.nextShiftAt).toISOString(),
+    p_sectors: next.sectors,
+  };
+  for (const bad of [
+    { p_sectors: [{ ...row, development: 3, version: row.version + 1 }] },
+    { p_sectors: [{ ...row, version: row.version + 1 }] },
+    { p_sectors: [row, row] },
+    { p_sectors: [{ ...row, development: 1 }] },
+    { p_document: { ...next.profile, tech: { ...next.profile.tech, colonyFabrication: 2 } } },
+    { p_document: { ...next.profile, tech: { ...next.profile.tech, expansionDrive: 0 } } },
+  ]) {
+    const result = await svc.rpc('colonial_world_clock_commit', { ...args, ...bad });
+    assert.ok(result.error);
+    assert.deepEqual(await read(), before);
+    assert.deepEqual(await clock.galaxySnapshot(svc), snap);
+  }
+  const noBudget = { ...args, p_expected_tick: new Date(due).toISOString() };
+  await db.query(
+    "UPDATE colonial_world_profiles SET document=jsonb_set(document,'{expansionProgress}','0') WHERE user_id=$1",
+    [alice],
+  );
+  assert.ok((await svc.rpc('colonial_world_clock_commit', noBudget)).error);
 });

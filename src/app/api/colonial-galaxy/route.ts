@@ -6,13 +6,14 @@ import { NEUTRAL_COLOR } from '@/lib/colonialGalaxyPalette';
 import { publicOrigin } from '@/lib/siteUrl';
 import { GALAXY_SIZE, freshEmpire, applyEmpire, type GalaxyWorld } from '@/lib/colonialGalaxy';
 import { galaxySnapshot as snapshot, settleEmpireClock } from '@/lib/colonialGalaxyClock';
+import { galaxyReadDiagnostic } from '@/lib/colonialGalaxyConnection';
 import { parseGalaxyCommand } from '@/lib/colonialGalaxyProtocol';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
-const json = (data: unknown, status = 200) =>
+const json = (data: unknown, status = 200, extraHeaders: Record<string, string> = {}) =>
   NextResponse.json(data, {
     status,
-    headers: { 'Cache-Control': 'private, no-store', Vary: 'Authorization, Cookie' },
+    headers: { 'Cache-Control': 'private, no-store', Vary: 'Authorization, Cookie', ...extraHeaders },
   });
 type Service = ReturnType<typeof createServiceClient>;
 async function overview(
@@ -20,7 +21,9 @@ async function overview(
   user: string | null,
   worldId = 1,
   compact = false,
+  markStage: (stage: string) => void = () => {},
 ): Promise<GalaxyWorld & { size: number }> {
+  markStage('snapshot');
   const snap = await snapshot(svc, worldId);
   const owners = [...new Set(snap.sectors.flatMap((s) => (s.owner ? [s.owner] : [])))];
   const names = new Map<string, string>();
@@ -28,6 +31,7 @@ async function overview(
   // Keep PostgREST URLs below proxy request-line limits as the world grows.
   for (let start = 0; start < owners.length; start += 80) {
     const batch = owners.slice(start, start + 80);
+    markStage('owner-flags');
     const flags = await svc
       .from('colonial_world_profiles')
       .select('user_id,visible,palette_slot')
@@ -37,13 +41,16 @@ async function overview(
     for (const p of flags.data ?? []) palette.set(p.user_id, p.palette_slot);
     const visible = (flags.data ?? []).filter((p) => p.visible).map((p) => p.user_id);
     if (visible.length) {
+      markStage('public-names');
       const people = await svc.from('public_profiles').select('id,cmdr_name').in('id', visible);
       if (people.error) throw people.error;
       for (const p of people.data ?? []) names.set(p.id, (p.cmdr_name || 'CMDR').slice(0, 64));
     }
   }
+  markStage('ranking');
   const rank = await svc.rpc('colonial_world_ranking', { p_user: user, p_world_id: worldId });
   if (rank.error) throw rank.error;
+  markStage('events');
   const events = await svc
     .from('colonial_world_events')
     .select('sector,kind,created_at')
@@ -102,6 +109,7 @@ async function body(request: Request) {
 }
 
 export async function GET(request: Request) {
+  let stage = 'auth';
   try {
     const { user } = await authFromRequest(request);
 
@@ -116,10 +124,12 @@ export async function GET(request: Request) {
     if (!Number.isSafeInteger(worldId) || worldId < 1 || worldId > 2147483647)
       return json({ error: 'Некорректный мир.' }, 400);
     const svc = createServiceClient();
+    stage = 'world-list';
     const listed = await svc.rpc('colonial_world_list', { p_user: user?.id ?? null });
     if (listed.error) throw listed.error;
     if (!(listed.data ?? []).some((w: { id: number }) => w.id === worldId))
       return json({ error: 'Мир не найден.' }, 404);
+    stage = 'clock';
     const settled = user ? await settleEmpireClock(svc, user.id, Date.now(), worldId) : null;
     return json({
       worldId,
@@ -130,12 +140,20 @@ export async function GET(request: Request) {
         user?.id ?? null,
         worldId,
         new URL(request.url).searchParams.get('compact') === '1',
+        (value) => {
+          stage = value;
+        },
       ),
     });
-  } catch {
+  } catch (error) {
+    console.warn('[colonial-galaxy]', galaxyReadDiagnostic(stage, error));
     return json(
-      { error: 'Галактика недоступна. Проверьте подключение и миграции миров/автоматических смен.' },
+      {
+        error: 'Сервер галактики временно недоступен. Подключение будет повторено автоматически.',
+        code: 'GALAXY_READ_UNAVAILABLE',
+      },
       503,
+      { 'Retry-After': '30' },
     );
   }
 }
