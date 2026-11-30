@@ -2,6 +2,35 @@ import type { ReactNode } from 'react';
 import type { DevelopmentIcon as IconKind } from '@/lib/colonialDevelopmentTree';
 
 const art: Record<IconKind, ReactNode> = {
+  pathfinder: (
+    <>
+      <circle cx="24" cy="24" r="17" />
+      <path d="m24 9 6 15-6 15-6-15zM5 7l4 4m30 26 4 4" />
+      <path d="M12 24h24m-12-9v18" stroke="#e5bd78" />
+    </>
+  ),
+  provisioner: (
+    <>
+      <path d="M8 12h32v28H8zM8 20h32M18 12V6h12v6" />
+      <path d="M24 24v12m-6-6h12M13 16h22" stroke="#e5bd78" />
+    </>
+  ),
+  scavenger: (
+    <>
+      <path d="m6 18 18-9 18 9v20H6zM6 24h36M24 24v14" />
+      <path d="m24 12 3-7 3 7 7 3-7 3-3 7-3-7-7-3z" stroke="#e5bd78" />
+    </>
+  ),
+  dispatcher: (
+    <>
+      <rect x="15" y="15" width="18" height="18" rx="3" />
+      <circle cx="7" cy="7" r="4" />
+      <circle cx="41" cy="7" r="4" />
+      <circle cx="7" cy="41" r="4" />
+      <circle cx="41" cy="41" r="4" />
+      <path d="m10 10 7 7m14 14 7 7M10 38l7-7m14-14 7-7M20 24h8m-4-4v8" stroke="#e5bd78" />
+    </>
+  ),
   extraction: (
     <>
       <path d="M6 10h36M12 5v10m8-10v10m8-10v10m8-10v10M24 15v22m-6-6 6 8 6-8" />
@@ -204,6 +233,10 @@ export default function DevelopmentIcon({
           ? undefined
           : `Иллюстрация: ${
               {
+                pathfinder: 'экспедиционный компас',
+                provisioner: 'экспедиционный запас',
+                scavenger: 'контейнер с находками',
+                dispatcher: 'диспетчерская сеть',
                 extraction: 'глубинный бур',
                 automation: 'промышленный манипулятор',
                 computation: 'вычислительный процессор',

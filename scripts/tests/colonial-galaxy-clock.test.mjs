@@ -27,6 +27,7 @@ await db.exec(readFileSync('supabase/migrations/20261206090000_colonial_galaxy_w
 await db.exec(readFileSync('supabase/migrations/20261208090000_colonial_dense_galaxy.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261209090000_colonial_world_palette.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261210090000_colonial_administration.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261211090000_colonial_expeditions.sql', 'utf8'));
 const svc = pgliteClient({ db });
 const clock = await import(await bundleFile({ entry: 'src/lib/colonialGalaxyClock.ts' }));
 const now = () => Date.now();
@@ -488,4 +489,101 @@ test('advanced production and coordinator skills settle offline atomically once 
   assert.deepEqual(saved.profile.skills, p.skills);
   await clock.settleEmpireClock(svc, alice, at);
   assert.deepEqual(await read(), saved);
+});
+
+test('civilian returns settle before the next economic tick exactly once across competing workers', async () => {
+  await reset();
+  const at = now(),
+    sent = at - 300001;
+  const p = applyEmpire(
+    freshEmpire(),
+    { op: 'expedition', mission: 'debris' },
+    { user: alice, sectors: [], now: sent },
+  ).profile;
+  await seed(alice, p);
+  const before = await read();
+  const index = (
+    await db.query('SELECT expedition_due_at FROM colonial_world_profiles WHERE user_id=$1', [alice])
+  ).rows[0];
+  assert.equal(index.expedition_due_at, sent + 300000);
+  const [a, b] = await Promise.all([
+    clock.settleEmpireClock(svc, alice, at),
+    clock.settleEmpireClock(svc, alice, at),
+  ]);
+  assert.equal(a.shifts + b.shifts, 0);
+  const saved = await read();
+  assert.equal(saved.version, before.version + 1);
+  assert.equal(saved.nextShiftAt, before.nextShiftAt);
+  assert.equal(saved.profile.colony.cycle, p.colony.cycle);
+  assert.equal(saved.profile.lastAdvanceAt, p.lastAdvanceAt);
+  assert.equal(saved.profile.expeditions.active.length, 0);
+  assert.equal(saved.profile.expeditions.reports.length, 1);
+  assert.equal(saved.profile.colony.stock.credits, p.colony.stock.credits + 60);
+  assert.equal(saved.profile.xp, p.xp + 5);
+  assert.equal(
+    (await db.query('SELECT expedition_due_at FROM colonial_world_profiles WHERE user_id=$1', [alice]))
+      .rows[0].expedition_due_at,
+    null,
+  );
+  await clock.runDueGalaxyShifts(svc, at);
+  assert.deepEqual(await read(), saved);
+});
+test('scheduler discovers offline flight returns without a due shift, retries atomic errors and exposes no private result data', async () => {
+  await reset();
+  const at = now();
+  const p = applyEmpire(
+    freshEmpire(),
+    { op: 'expedition', mission: 'debris' },
+    { user: alice, sectors: [], now: at - 300001 },
+  ).profile;
+  await seed(alice, p);
+  const before = await read();
+  const bad = {
+    ...svc,
+    rpc(name, args) {
+      return name === 'colonial_world_commit'
+        ? Promise.resolve({ data: null, error: { message: 'injected arrival failure' } })
+        : svc.rpc(name, args);
+    },
+  };
+  const fail = await clock.runDueGalaxyShifts(bad, at);
+  assert.equal(fail.failed, 1);
+  assert.equal(fail.ok, false);
+  assert.deepEqual(await read(), before);
+  const good = await clock.runDueGalaxyShifts(svc, at);
+  assert.equal(good.ok, true);
+  assert.equal(good.processed, 1);
+  assert.equal(good.shifts, 0);
+  assert.ok(!JSON.stringify(good).includes(alice));
+  assert.equal((await read()).profile.xp, p.xp + 5);
+  const grants = (
+    await db.query(
+      "SELECT has_function_privilege('anon','public.colonial_world_due_profiles(timestamptz)','execute') anon,has_function_privilege('authenticated','public.colonial_world_due_profiles(timestamptz)','execute') member,has_function_privilege('service_role','public.colonial_world_due_profiles(timestamptz)','execute') service",
+    )
+  ).rows[0];
+  assert.deepEqual(grants, { anon: false, member: false, service: true });
+});
+test('offline resource flights and economic catch-up commit together in timestamp order under CAS', async () => {
+  await reset();
+  const at = now();
+  const p = applyEmpire(
+    freshEmpire(),
+    { op: 'expedition', mission: 'debris' },
+    { user: alice, sectors: [], now: at - 4 * SHIFT_MS },
+  ).profile;
+  await seed(alice, p);
+  const due = at - 3 * SHIFT_MS;
+  await tickAt(alice, due);
+  const snapshot = await clock.galaxySnapshot(svc),
+    expected = advanceDueEmpire(p, due, at, { user: alice, sectors: snapshot.sectors });
+  const results = await Promise.all([
+    clock.settleEmpireClock(svc, alice, at),
+    clock.settleEmpireClock(svc, alice, at),
+  ]);
+  assert.equal(
+    results.reduce((n, r) => n + r.shifts, 0),
+    expected.shifts,
+  );
+  assert.deepEqual((await read()).profile, expected.profile);
+  assert.equal((await read()).version, 2);
 });

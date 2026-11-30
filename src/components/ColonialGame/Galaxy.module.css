@@ -1450,23 +1450,6 @@
   font-size: 11px;
   line-height: 1.7;
 }
-.colonyMetrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 24px;
-  padding: 12px 0;
-  margin: 0 0 12px;
-  border-bottom: 1px solid var(--border);
-}
-.colonyMetrics dt {
-  color: var(--muted);
-  font-size: 10px;
-}
-.colonyMetrics dd {
-  margin: 2px 0 0;
-  font-size: 17px;
-  font-variant-numeric: tabular-nums;
-}
 .economyResources {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
@@ -1802,4 +1785,241 @@
   .researchWorkspace > .rail button small {
     font-size: 9px;
   }
+}
+
+/* Colony command deck: operational status is encoded by shape, fill and labels. */
+.economyMetrics {
+  display: grid;
+  grid-template-columns: 130px repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 12px;
+  padding: 12px 0;
+}
+.integrityDial {
+  width: 112px;
+  height: 112px;
+  align-self: center;
+  justify-self: center;
+  border-radius: 50%;
+  padding: 7px;
+  background: conic-gradient(#86cfb5 var(--integrity), #293649 0);
+  box-shadow: 0 0 25px #62bfa413;
+}
+.integrityDial > div {
+  border-radius: 50%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #101b29;
+}
+.integrityDial strong {
+  font-size: 24px;
+  color: #a3e1cc;
+}
+.integrityDial small {
+  font-size: 10px;
+  color: #a4b3c9;
+}
+.statusTile {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  background: linear-gradient(145deg, #1a293b, #121d2b);
+  border: 1px solid #34445a;
+  border-radius: 12px;
+  padding: 14px;
+  min-width: 0;
+}
+.statusTile > span {
+  font-size: 11px;
+  color: #9fb2ca;
+}
+.statusTile > strong {
+  font-size: 25px;
+  color: #d9e8f4;
+}
+.statusTile strong small {
+  font-size: 11px;
+  font-weight: 400;
+  color: #9fb2ca;
+}
+.statusTile > small {
+  font-size: 10px;
+  line-height: 1.5;
+  color: #a1b3c9;
+}
+.miniMeter,
+.stockMeter {
+  height: 4px;
+  background: #2d3b50;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.miniMeter i,
+.stockMeter i {
+  height: 100%;
+  display: block;
+  background: linear-gradient(90deg, #6592ab, #9ad7bc);
+}
+.satelliteNodes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  color: #3d4e66;
+  font-size: 12px;
+}
+.satelliteNodes [data-lit='true'] {
+  color: #b7a1db;
+}
+.economyDetails {
+  font-size: 11px;
+  color: #9baec6;
+  padding: 5px 0 12px;
+}
+.economyDetails summary {
+  cursor: pointer;
+}
+.stockMeter {
+  margin: 8px 0 12px;
+  height: 3px;
+}
+.plotBadge {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  gap: 5px;
+  font-size: 9px;
+  color: #92a5bd;
+}
+.plotBadge > span {
+  font-size: 10px;
+  letter-spacing: 2px;
+}
+.plotBadge b {
+  font-size: 8px;
+  font-weight: 500;
+  background: #7cb4d019;
+  padding: 3px 6px;
+  border-radius: 5px;
+  color: #9ec6de;
+}
+.plotBadge [data-status='on'] {
+  color: #99d6be;
+  background: #81c6a614;
+}
+.plotBadge [data-status='building'] {
+  color: #e6be85;
+  background: #dfa75c14;
+}
+.plotBadge [data-status='off'] {
+  color: #bba5d5;
+  background: #ae88d51a;
+}
+.plotLevels {
+  display: flex;
+  gap: 3px;
+  margin-top: 4px;
+}
+.plotLevels i {
+  height: 3px;
+  width: 12px;
+  background: #354358;
+  border-radius: 2px;
+}
+.plotLevels [data-lit='true'] {
+  background: #91c7b4;
+}
+.buildingArt {
+  filter: drop-shadow(0 8px 12px #0008);
+}
+@media (max-width: 760px) {
+  .economyMetrics {
+    grid-template-columns: 110px 1fr;
+    gap: 8px;
+  }
+  .integrityDial {
+    width: 98px;
+    height: 98px;
+  }
+  .statusTile {
+    padding: 11px;
+  }
+  .statusTile > strong {
+    font-size: 22px;
+  }
+}
+@media (max-width: 420px) {
+  .plotBadge b {
+    font-size: 7px;
+    padding: 3px;
+  }
+  .plotLevels i {
+    width: 9px;
+  }
+  .statusTile > small {
+    font-size: 9px;
+  }
+}
+.statusTile > small > strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 16px;
+  color: #9fc6b4;
+}
+.economyResources h3 {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.economyResources article {
+  border-radius: 12px;
+  background: linear-gradient(160deg, #1b2a3b, #131f2e);
+  border-color: #34435b;
+}
+.colonyGrid .buildingTile {
+  border-radius: 12px;
+  background:
+    radial-gradient(ellipse at 50% 40%, #34506b40, transparent 70%), linear-gradient(150deg, #18293b, #101b28);
+}
+.colonyGrid .buildingTile[aria-pressed='true'] {
+  box-shadow: inset 0 0 20px #d6ad7510;
+  border-color: #d6ad75;
+}
+.plotBadge [data-status='idle'] {
+  color: #f0b77b;
+  background: #f0b77b14;
+}
+.economyDetails .economyHint {
+  margin-top: 10px;
+}
+.economyDetails summary {
+  min-height: 30px;
+  display: list-item;
+  align-content: center;
+}
+.integrityDial[data-critical='true'] {
+  background: conic-gradient(#edac79 var(--integrity), #293649 0);
+}
+.integrityDial[data-critical='true'] strong,
+.statusTile > strong.deficit {
+  color: #edac79;
+}
+.flowChart {
+  display: grid;
+  gap: 3px;
+  margin-bottom: 10px;
+  height: 9px;
+}
+.flowChart i {
+  height: 3px;
+  display: block;
+  border-radius: 3px;
+  background: #86c7b2;
+}
+.flowChart i + i {
+  background: #c89c68;
 }

@@ -1,3 +1,10 @@
+import {
+  planExpedition,
+  settleExpeditionReturns,
+  validExpeditions,
+  type ExpeditionState,
+  type ExpeditionMission,
+} from './colonialExpeditions.ts';
 import { ADVANCED_RESEARCH, researchDependencies, advancedResearchCost } from './colonialResearchRules.ts';
 import {
   EMPIRE_SKILLS,
@@ -115,6 +122,7 @@ export type Empire = {
   colony: GameState;
   tech: Record<Technology, number>;
   skills?: Partial<Record<EmpireSkill, number>>;
+  expeditions?: ExpeditionState;
   badges: Badge[];
   legacyBadges: string[];
   lastAdvanceAt: number;
@@ -175,6 +183,7 @@ export type EmpireCommand =
   | { op: 'battle'; sector: number }
   | { op: 'research'; tech: Technology }
   | { op: 'skill'; skill: EmpireSkill }
+  | { op: 'expedition'; mission: ExpeditionMission }
   | { op: 'visibility'; visible: boolean }
   | { op: 'relief' }
   | { op: 'expansion'; paused: boolean }
@@ -266,7 +275,7 @@ export function restoreEmpire(raw: unknown): Empire | null {
         if (!Object.hasOwn(tech, k)) tech[k] = 0;
       p = { ...p, tech };
     }
-    if (!validFleet(p.fleet)) return null;
+    if (!validFleet(p.fleet) || !validExpeditions(p.expeditions)) return null;
     if (
       p.skills !== undefined &&
       (!p.skills ||
@@ -277,11 +286,12 @@ export function restoreEmpire(raw: unknown): Empire | null {
             Object.hasOwn(EMPIRE_SKILLS, k) &&
             Number.isInteger(v) &&
             (v as number) >= 0 &&
-            (v as number) <= 3,
+            (v as number) <= EMPIRE_SKILLS[k as EmpireSkill].max,
         ) ||
         Object.values(p.skills).reduce((n: number, v) => n + (v as number), 0) > Math.floor(p.xp / 200))
     )
       return null;
+    if ((p.expeditions?.active.length ?? 0) > 1 + (p.skills?.dispatcher ?? 0)) return null;
     if (
       p.expansionProgress !== undefined &&
       (!Number.isInteger(p.expansionProgress) || p.expansionProgress < 0 || p.expansionProgress > 6)
@@ -656,6 +666,16 @@ export function applyEmpire(
   } else if (c.op === 'expansion') {
     if (!n.tech.expansion) throw Error('Сначала исследуйте автономную экспансию.');
     n.expansionPaused = c.paused;
+  } else if (c.op === 'expedition') {
+    const flight = planExpedition(n, c.mission, now);
+    n.colony.stock.supplies -= flight.supplies;
+    n.expeditions = {
+      nextId: flight.id + 1,
+      active: [...(n.expeditions?.active ?? []), flight],
+      reports: n.expeditions?.reports ?? [],
+    };
+    message = 'Экспедиция отправлена. Снабжение списано; награда поступит по возвращении.';
+    log(message);
   } else if (c.op === 'skill') {
     if (!Object.hasOwn(EMPIRE_SKILLS, c.skill)) throw Error('Неизвестный навык.');
     const state = empireSkillRequirements(n, c.skill);
@@ -769,6 +789,7 @@ export function advanceDueEmpire(
   let rows = context.sectors.map((s) => ({ ...s }));
   const changes = new Map<number, SectorState>();
   while (next <= now && shifts < limit) {
+    p = settleExpeditionReturns(p, next).profile;
     const administrator = administratorStatus(
       p,
       rows.filter((s) => s.owner === context.user),
@@ -831,5 +852,6 @@ export function advanceDueEmpire(
     shifts++;
     next += SHIFT_MS;
   }
+  if (next > now) p = settleExpeditionReturns(p, now).profile;
   return { profile: p, nextShiftAt: next, shifts, sectors: [...changes.values()] };
 }

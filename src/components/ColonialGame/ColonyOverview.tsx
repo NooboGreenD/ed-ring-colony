@@ -6,6 +6,8 @@ import {
   type GameState,
   type Resource,
 } from '@/lib/colonialGame';
+import type { CSSProperties } from 'react';
+import ResourceIcon from './ResourceIcon';
 import type { empireProduction } from '@/lib/colonialGalaxy';
 import styles from './Galaxy.module.css';
 
@@ -26,83 +28,110 @@ export function ColonyEconomy({
   return (
     <section className={styles.economy} aria-label="Экономика колонии">
       <h2>Экономика за смену</h2>
-      <p className={styles.economyHint}>
-        Регулярные доходы и расходы при текущих запасах и работающих объектах. Включены технологии и ваши
-        форпосты.
-      </p>
-      <dl className={styles.colonyMetrics}>
-        <div>
-          <dt>Баланс энергии</dt>
-          <dd className={power < 0 ? styles.deficit : undefined}>{signedAmount(power)}</dd>
+      <div className={styles.economyMetrics}>
+        <div
+          className={styles.integrityDial}
+          data-critical={game.integrity < 40}
+          style={{ '--integrity': `${game.integrity}%` } as CSSProperties}
+          role="meter"
+          aria-label="Целостность колонии"
+          aria-valuenow={game.integrity}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
+          <div>
+            <strong>{game.integrity}%</strong>
+            <small>Целостность</small>
+          </div>
         </div>
-        <div>
-          <dt>Авторемонт / смену</dt>
-          <dd>+{report.repair} п.п.</dd>
-        </div>
-        <div>
-          <dt>Работают / включены</dt>
-          <dd>
-            {enabled - report.idle.length} / {enabled}
-          </dd>
-        </div>
-        <div>
-          <dt>Законсервированы</dt>
-          <dd>{mothballed}</dd>
-        </div>
-        <div>
-          <dt>Строятся</dt>
-          <dd>{game.construction.length}</dd>
-        </div>
-        <div>
-          <dt>Ваши форпосты</dt>
-          <dd>{ownedCount}</dd>
-        </div>
-      </dl>
-      <div aria-label="Спутниковая сеть" className={styles.economyHint}>
-        <strong>Спутниковая сеть: +{report.relay.percent}% к доходам форпостов</strong>
-        <p>
-          Работающих уровней: {report.relay.levels} / 15. Каждый даёт +5%; максимум +75%. Не усиливает
-          домашнее производство и фиксированный доход технологии «Экономика».
-        </p>
-        <p>
-          Дополнительно в следующую смену:{' '}
-          {(Object.keys(RESOURCE_NAMES) as Resource[])
-            .filter((k) => report.relay.gain[k] > 0)
-            .map((k) => `${RESOURCE_NAMES[k]} +${report.relay.gain[k]}`)
-            .join(' · ') || (report.relay.percent ? 'дробный бонус накапливается' : 'нет активного бонуса')}
-          .
-        </p>
-        {Object.values(report.relay.remainder).some((v) => !!v) && (
-          <p>
-            Дробный резерв после следующей смены:{' '}
-            {(Object.keys(RESOURCE_NAMES) as Resource[])
-              .filter((k) => !!report.relay.remainder[k])
-              .map((k) => `${RESOURCE_NAMES[k]} ${report.relay.remainder[k]}/100`)
-              .join(' · ')}
-            .
-          </p>
-        )}
-        <small>
-          Только построенные, включённые и обеспеченные энергией/снабжением спутники. При консервации или
-          простое бонуса нет; накопленная доля сохраняется.
-        </small>
-      </div>
-      {(Object.values(report.development.gain).some((v) => v > 0) || report.development.repair > 0) && (
-        <div className={styles.economyHint} aria-label="Эффекты развития">
-          <strong>Технологии и навыки координатора</strong>
-          <p>
-            {(Object.keys(RESOURCE_NAMES) as Resource[])
-              .filter((k) => report.development.gain[k] > 0)
-              .map((k) => `${RESOURCE_NAMES[k]} +${report.development.gain[k]}`)
-              .join(' · ')}
-            {report.development.repair > 0 ? ` · Авторемонт +${report.development.repair} п.п.` : ''}
-          </p>
+        <div className={styles.statusTile}>
+          <span>ϟ Баланс энергии</span>
+          <strong className={power < 0 ? styles.deficit : undefined}>
+            {signedAmount(power)} <small>ед.</small>
+          </strong>
           <small>
-            Дополнительный выпуск в конце смены, без умножения ретрансляторами или Сферой Дайсона. Бонусы
-            зданий требуют их работы; новые постройки и поставки помогают со следующей смены.
+            Авторемонт / смену<strong>+{report.repair} п.п.</strong>
           </small>
         </div>
-      )}
+        <div className={styles.statusTile}>
+          <span>◈ Работающие объекты</span>
+          <strong>
+            {enabled - report.idle.length} <small>/ {enabled} включены</small>
+          </strong>
+          <div className={styles.miniMeter}>
+            <i
+              style={{
+                width: `${(Math.max(0, enabled - report.idle.length) / Math.max(1, enabled)) * 100}%`,
+              }}
+            />
+          </div>
+          <small>
+            {game.construction.length} строятся · {mothballed} законсервированы
+          </small>
+        </div>
+        <div className={styles.statusTile}>
+          <span>✧ Ваши форпосты</span>
+          <strong>
+            {ownedCount} <small>систем</small>
+          </strong>
+          <div className={styles.satelliteNodes} aria-hidden="true">
+            {Array.from({ length: 15 }, (_, i) => (
+              <i key={i} data-lit={i < report.relay.levels}>
+                ◈
+              </i>
+            ))}
+          </div>
+          <small>Спутниковая сеть: +{report.relay.percent}% к доходам форпостов</small>
+        </div>
+      </div>
+      <details className={styles.economyDetails}>
+        <summary>Источники бонусов и развитие</summary>
+        <div aria-label="Спутниковая сеть" className={styles.economyHint}>
+          <strong>Спутниковая сеть: +{report.relay.percent}% к доходам форпостов</strong>
+          <p>
+            Работающих уровней: {report.relay.levels} / 15. Каждый даёт +5%; максимум +75%. Не усиливает
+            домашнее производство и фиксированный доход технологии «Экономика».
+          </p>
+          <p>
+            Дополнительно в следующую смену:{' '}
+            {(Object.keys(RESOURCE_NAMES) as Resource[])
+              .filter((k) => report.relay.gain[k] > 0)
+              .map((k) => `${RESOURCE_NAMES[k]} +${report.relay.gain[k]}`)
+              .join(' · ') || (report.relay.percent ? 'дробный бонус накапливается' : 'нет активного бонуса')}
+            .
+          </p>
+          {Object.values(report.relay.remainder).some((v) => !!v) && (
+            <p>
+              Дробный резерв после следующей смены:{' '}
+              {(Object.keys(RESOURCE_NAMES) as Resource[])
+                .filter((k) => !!report.relay.remainder[k])
+                .map((k) => `${RESOURCE_NAMES[k]} ${report.relay.remainder[k]}/100`)
+                .join(' · ')}
+              .
+            </p>
+          )}
+          <small>
+            Только построенные, включённые и обеспеченные энергией/снабжением спутники. При консервации или
+            простое бонуса нет; накопленная доля сохраняется.
+          </small>
+        </div>
+        {(Object.values(report.development.gain).some((v) => v > 0) || report.development.repair > 0) && (
+          <div className={styles.economyHint} aria-label="Эффекты развития">
+            <strong>Технологии и навыки координатора</strong>
+            <p>
+              {(Object.keys(RESOURCE_NAMES) as Resource[])
+                .filter((k) => report.development.gain[k] > 0)
+                .map((k) => `${RESOURCE_NAMES[k]} +${report.development.gain[k]}`)
+                .join(' · ')}
+              {report.development.repair > 0 ? ` · Авторемонт +${report.development.repair} п.п.` : ''}
+            </p>
+            <small>
+              Дополнительный выпуск в конце смены, без умножения ретрансляторами или Сферой Дайсона. Бонусы
+              зданий требуют их работы; новые постройки и поставки помогают со следующей смены.
+            </small>
+          </div>
+        )}
+      </details>
       {power < 0 && (
         <p className={styles.economyWarning}>
           Дефицит энергии: потребляющие энергию объекты простаивают. Постройте солнечный массив или отключите
@@ -119,7 +148,36 @@ export function ColonyEconomy({
       <div className={styles.economyResources}>
         {(Object.keys(RESOURCE_NAMES) as Resource[]).map((k) => (
           <article key={k} aria-label={`Баланс: ${RESOURCE_NAMES[k]}`}>
-            <h3>{RESOURCE_NAMES[k]}</h3>
+            <h3>
+              <ResourceIcon kind={k} decorative />
+              {RESOURCE_NAMES[k]}
+            </h3>
+            <div
+              className={styles.stockMeter}
+              role="meter"
+              aria-label={`Запас: ${RESOURCE_NAMES[k]}`}
+              aria-valuenow={game.stock[k]}
+              aria-valuemin={0}
+              aria-valuemax={100000}
+            >
+              <i style={{ width: `${Math.min(100, game.stock[k] / 1000)}%` }} />
+            </div>
+            <div
+              className={styles.flowChart}
+              aria-hidden="true"
+              title="Соотношение дохода (зелёный) и расхода (янтарный) за смену"
+            >
+              <i
+                style={{
+                  width: `${(report.income[k] / Math.max(1, report.income[k], report.expense[k])) * 100}%`,
+                }}
+              />
+              <i
+                style={{
+                  width: `${(report.expense[k] / Math.max(1, report.income[k], report.expense[k])) * 100}%`,
+                }}
+              />
+            </div>
             <dl>
               <div>
                 <dt>В запасе</dt>
@@ -144,13 +202,16 @@ export function ColonyEconomy({
           </article>
         ))}
       </div>
-      <p className={styles.economyHint}>
-        Базовое финансирование: +35 кредитов, потребление колонии: 6 снабжения за смену. Баланс не включает
-        события, разовые покупки, поставки и ограничения запасов. Доход форпостов начисляется после домашнего
-        производства и не снабжает его в той же смене. Новые объекты начинают работать со следующей смены
-        после ввода. Авторемонт указан до учёта событий, дефицита и предела 100% целостности. Смена проходит
-        автоматически каждые 10 минут, в том числе вне игры.
-      </p>
+      <details className={styles.economyDetails}>
+        <summary>Как считается баланс · смена 10 минут</summary>
+        <p className={styles.economyHint}>
+          Базовое финансирование: +35 кредитов, потребление колонии: 6 снабжения за смену. Баланс не включает
+          события, разовые покупки, поставки и ограничения запасов. Доход форпостов начисляется после
+          домашнего производства и не снабжает его в той же смене. Новые объекты начинают работать со
+          следующей смены после ввода. Авторемонт указан до учёта событий, дефицита и предела 100%
+          целостности. Смена проходит автоматически каждые 10 минут, в том числе вне игры.
+        </p>
+      </details>
     </section>
   );
 }

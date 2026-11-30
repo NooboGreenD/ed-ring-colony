@@ -1,5 +1,6 @@
 'use client';
 import BuildingIcon from './BuildingIcon';
+import ExpeditionPanel from './ExpeditionPanel';
 import AdministratorPanel from './AdministratorPanel';
 import { DysonPanel, FleetPanel } from './EmpireDevelopment';
 import ResearchTree from './ResearchTree';
@@ -611,8 +612,40 @@ export default function GalaxyGame() {
                   {three && <ColonyScene game={game} selected={site} onSelect={setSite} />}
                   <div className={styles.colonyGrid}>
                     {SITES.map((s, i) => (
-                      <button type="button" key={i} aria-pressed={site === i} onClick={() => setSite(i)}>
-                        <span>
+                      <button
+                        type="button"
+                        className={styles.buildingTile}
+                        key={i}
+                        aria-pressed={site === i}
+                        onClick={() => setSite(i)}
+                      >
+                        <div className={styles.plotBadge}>
+                          <span>{String(i + 1).padStart(2, '0')}</span>
+                          <b
+                            data-status={
+                              game.construction.some((q) => q.site === i)
+                                ? 'building'
+                                : game.sites[i]
+                                  ? game.enabled[i] === false
+                                    ? 'off'
+                                    : economy?.idle.includes(i)
+                                      ? 'idle'
+                                      : 'on'
+                                  : 'empty'
+                            }
+                          >
+                            {game.construction.some((q) => q.site === i)
+                              ? 'Стройка'
+                              : game.sites[i]
+                                ? game.enabled[i] === false
+                                  ? 'Пауза'
+                                  : economy?.idle.includes(i)
+                                    ? 'Простой'
+                                    : 'В сети'
+                                : 'Свободно'}
+                          </b>
+                        </div>
+                        <span className={styles.buildingArt}>
                           {game.sites[i] || game.construction.find((q) => q.site === i)?.building ? (
                             <BuildingIcon
                               kind={game.sites[i] ?? game.construction.find((q) => q.site === i)!.building}
@@ -629,6 +662,16 @@ export default function GalaxyGame() {
                               ? `Стройка · ${game.construction.find((q) => q.site === i)!.eta} смен.`
                               : 'Свободная площадка'}
                         </small>
+                        {game.sites[i] && (
+                          <div
+                            className={styles.plotLevels}
+                            aria-label={`Уровень здания ${game.levels[i]} из ${game.sites[i] === 'dataCenter' ? 1 : 5}`}
+                          >
+                            {Array.from({ length: game.sites[i] === 'dataCenter' ? 1 : 5 }, (_, level) => (
+                              <i key={level} data-lit={level < game.levels[i]} />
+                            ))}
+                          </div>
+                        )}
                         {game.construction
                           .filter((q) => q.site === i)
                           .map((q) => (
@@ -637,6 +680,14 @@ export default function GalaxyGame() {
                       </button>
                     ))}
                   </div>
+                  {profile && (
+                    <ExpeditionPanel
+                      profile={profile}
+                      now={online ? serverNow : now}
+                      busy={busy || clockPending}
+                      send={send}
+                    />
+                  )}
                   <div className={styles.market}>
                     <h2>Торговая биржа</h2>
                     <p>

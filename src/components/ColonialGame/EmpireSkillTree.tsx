@@ -14,12 +14,16 @@ import DevelopmentTree from './DevelopmentTree';
 import DevelopmentIcon from './DevelopmentIcon';
 import styles from './DevelopmentTree.module.css';
 const paths: Record<EmpireSkill, { angle: number; branch: DevelopmentBranch; label: string[] }> = {
-  quartermaster: { angle: -150, branch: 'civil', label: ['Интендант'] },
-  scientist: { angle: -90, branch: 'civil', label: ['Научный', 'куратор'] },
-  metallurgist: { angle: -30, branch: 'industry', label: ['Мастер', 'металлургии'] },
-  engineer: { angle: 30, branch: 'industry', label: ['Аварийный', 'инженер'] },
-  navigator: { angle: 90, branch: 'navy', label: ['Астрокартограф'] },
-  tactician: { angle: 150, branch: 'navy', label: ['Тактик', 'спасения'] },
+  quartermaster: { angle: -162, branch: 'civil', label: ['Интендант'] },
+  scientist: { angle: -126, branch: 'civil', label: ['Научный', 'куратор'] },
+  metallurgist: { angle: -90, branch: 'industry', label: ['Мастер', 'металлургии'] },
+  engineer: { angle: -54, branch: 'industry', label: ['Аварийный', 'инженер'] },
+  navigator: { angle: -18, branch: 'navy', label: ['Астрокартограф'] },
+  tactician: { angle: 18, branch: 'navy', label: ['Тактик', 'спасения'] },
+  pathfinder: { angle: 54, branch: 'expedition', label: ['Руководитель', 'экспедиций'] },
+  provisioner: { angle: 90, branch: 'expedition', label: ['Экспедиционный', 'интендант'] },
+  scavenger: { angle: 126, branch: 'expedition', label: ['Искатель', 'ценностей'] },
+  dispatcher: { angle: 162, branch: 'expedition', label: ['Диспетчер', 'экспедиций'] },
 };
 export default function EmpireSkillTree({
   profile,
@@ -128,10 +132,10 @@ export default function EmpireSkillTree({
             {!state.maxed && (
               <p className={styles.blocker}>
                 {points < 1
-                  ? 'Нужно очко навыков. Получайте опыт за развитие колонии и исследования.'
+                  ? 'Нужно очко навыков. Получайте опыт за развитие колонии, исследования и экспедиции.'
                   : state.requirements.some((r) => !r.met)
                     ? 'Выполните указанные условия.'
-                    : 'После подтверждения сервера будет потрачено одно очко. Эффекты применяются со следующей смены или нового боевого приказа.'}
+                    : 'После подтверждения сервера будет потрачено одно очко. Эффекты действуют для следующих смен, боевых приказов и новых отправлений.'}
               </p>
             )}
           </article>

@@ -1,3 +1,4 @@
+import { settleExpeditionReturns } from './colonialExpeditions';
 import type { createServiceClient } from './supabaseServer';
 import {
   GALAXY_SIZE,
@@ -38,7 +39,24 @@ export async function settleEmpireClock(svc: Service, user: string, now = Date.n
   for (let attempt = 0; attempt < 3; attempt++) {
     const account = await clockAccount(svc, user, worldId);
     if (!account) return { account: null, shifts: 0 };
-    if (account.nextShiftAt > now) return { account, shifts: 0 };
+    if (account.nextShiftAt > now) {
+      const arrival = settleExpeditionReturns(account.profile, now);
+      if (!arrival.completed) return { account, shifts: 0 };
+      const snap = await galaxySnapshot(svc, worldId);
+      const saved = await svc.rpc('colonial_world_commit', {
+        p_world_id: worldId,
+        p_user: user,
+        p_expected: account.version,
+        p_world: snap.revision,
+        p_document: arrival.profile,
+        p_sector: null,
+        p_kind: null,
+      });
+      if (saved.error) throw saved.error;
+      if (saved.data !== null)
+        return { account: { ...account, version: saved.data, profile: arrival.profile }, shifts: 0 };
+      continue;
+    }
     const snap = await galaxySnapshot(svc, worldId);
     const next = advanceDueEmpire(account.profile, account.nextShiftAt, now, { user, sectors: snap.sectors });
     const result = await svc.rpc('colonial_world_clock_commit', {
@@ -64,15 +82,9 @@ export async function settleEmpireClock(svc: Service, user: string, now = Date.n
 }
 
 export async function runDueGalaxyShifts(svc: Service, now = Date.now()) {
-  const { data, error } = await svc
-    .from('colonial_world_profiles')
-    .select('user_id,world_id')
-    .eq('rules_version', 3)
-    .lte('next_shift_at', new Date(now).toISOString())
-    .order('next_shift_at')
-    .order('world_id')
-    .order('user_id')
-    .limit(50);
+  const { data, error } = await svc.rpc('colonial_world_due_profiles', {
+    p_now: new Date(now).toISOString(),
+  });
   if (error) throw error;
   let shifts = 0,
     processed = 0,

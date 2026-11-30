@@ -122,12 +122,12 @@ async function fixture(
     if (!slots.has(owner)) slots.set(owner, slots.size);
     return slots.get(owner)!;
   };
-  const publicWorld = (id: number): GalaxyWorld & { size: number } => {
+  const publicWorld = (id: number, serverTime = Date.now()): GalaxyWorld & { size: number } => {
     const w = worlds.get(id)!;
     return {
       revision: w.revision,
       size: GALAXY_SIZE,
-      serverTime: Date.now(),
+      serverTime,
       sectors: w.rows
         .filter((s) => s.owner || s.version !== 1)
         .map((s) => ({
@@ -177,12 +177,17 @@ async function fixture(
     if (route.request().method() === 'GET') {
       const id = Number(new URL(route.request().url()).searchParams.get('world') ?? 1),
         w = worlds.get(id)!;
-      if (w.account?.nextShiftAt && w.account.nextShiftAt <= now) {
+      if (w.account?.nextShiftAt) {
         const next = advanceDueEmpire(w.account.profile, w.account.nextShiftAt, now, {
           user,
           sectors: w.rows,
         });
-        w.account = { version: w.account.version + 1, profile: next.profile, nextShiftAt: next.nextShiftAt };
+        if (next.profile !== w.account.profile || next.shifts)
+          w.account = {
+            version: w.account.version + 1,
+            profile: next.profile,
+            nextShiftAt: next.nextShiftAt,
+          };
         for (const s of next.sectors) w.rows[s.id] = s;
         if (next.sectors.length) w.revision++;
       }
@@ -197,7 +202,7 @@ async function fixture(
             joined: !!w.account,
           })),
           account: w.account,
-          world: publicWorld(id),
+          world: publicWorld(id, now),
         },
       });
     }
@@ -857,6 +862,8 @@ test('New colony inflates the shared territory gradually and polling does not re
   const middle = await territory.getAttribute('d');
   expect(middle).toMatch(/Q/);
   await page.getByRole('button', { name: 'Обновить галактику' }).click();
+  // Wait for the snapshot to render before moving the paused animation clock.
+  await expect(page.getByRole('button', { name: 'Обновить галактику' })).toBeEnabled();
   expect(await territory.getAttribute('d')).toBe(middle);
   await page.clock.runFor(1600);
   const full = await territory.getAttribute('d');
@@ -868,6 +875,8 @@ test('New colony inflates the shared territory gradually and polling does not re
   w.rows[next].owner = f.user;
   w.rows[next].garrison = 1;
   await page.getByRole('button', { name: 'Обновить галактику' }).click();
+  // Wait for the snapshot to render before moving the paused animation clock.
+  await expect(page.getByRole('button', { name: 'Обновить галактику' })).toBeEnabled();
   expect(await territory.getAttribute('d'), 'established territory stays intact at the start').toBe(full);
   await page.clock.runFor(1400);
   const growing = await territory.getAttribute('d');
@@ -1112,7 +1121,7 @@ for (const width of [390, 1440]) {
       .getByRole('button', { name: /^Навыки координатора/ })
       .click();
     tree = page.getByRole('region', { name: 'Навыки координатора', exact: true });
-    await expect(tree.locator('[data-tree-rank]')).toHaveCount(18);
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(29);
     await tree.locator('[data-development-select="scientist"]').click();
     await expect(tree.getByRole('button', { name: 'Изучить навык · 1 очко', exact: true })).toBeDisabled();
     await expect(tree.getByLabel('Условия навыка')).toContainText('Интендант · ранг 1');
@@ -1140,3 +1149,109 @@ for (const width of [390, 1440]) {
     expect(errors).toEqual([]);
   });
 }
+
+for (const width of [1280, 390]) {
+  test(`visual colony and timed resource expeditions dispatch, reload and return once at ${width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    test.setTimeout(90000);
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const p = freshEmpire();
+    p.colony.stock.supplies = 1000;
+    p.colony.sites[0] = 'solar';
+    p.colony.levels[0] = 3;
+    p.colony.sites[1] = 'mine';
+    p.colony.sites[2] = 'farm';
+    p.colony.enabled[2] = false;
+    const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
+    await page.getByRole('button', { name: 'Колония', exact: true }).click();
+    const economy = page.getByRole('region', { name: 'Экономика колонии' }),
+      panel = page.getByRole('region', { name: 'Ресурсные экспедиции' });
+    await expect(economy.getByRole('meter', { name: 'Целостность колонии' })).toBeVisible();
+    await expect(economy.getByRole('meter', { name: 'Запас: Снабжение' })).toHaveAttribute(
+      'aria-valuenow',
+      '1000',
+    );
+    await expect(panel.getByRole('button', { name: /Отправить:/ })).toHaveCount(5);
+    await expect(panel.getByRole('button', { name: 'Отправить: Астероидная разработка' })).toBeDisabled();
+    await expect(panel.getByText('Требуется развитие технологий').first()).toBeVisible();
+    await panel.getByRole('button', { name: 'Отправить: Разведка обломков' }).click();
+    await expect.poll(() => f.worlds.get(1)!.account!.profile.expeditions?.active.length).toBe(1);
+    const stored = f.worlds.get(1)!.account!.profile,
+      flight = stored.expeditions!.active[0],
+      credits = stored.colony.stock.credits,
+      xp = stored.xp;
+    expect(stored.colony.stock.supplies).toBe(988);
+    expect(f.writes).toBe(1);
+    const progress = panel.getByRole('progressbar', { name: 'Разведка обломков: полёт' });
+    await expect(progress).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Отправить: Разведка обломков' })).toBeDisabled();
+    await page.clock.fastForward(150000);
+    await expect(progress).toHaveAttribute('aria-valuenow', /^(49|50|51)$/);
+    expect(f.worlds.get(1)!.account!.profile.colony.stock.credits).toBe(credits);
+    await page.reload();
+    await page.getByRole('button', { name: 'Колония', exact: true }).click();
+    await expect(progress).toBeVisible();
+    expect(f.worlds.get(1)!.account!.profile.expeditions!.active[0]).toEqual(flight);
+    await page.screenshot({ path: `.cache/colony-expedition-${width}.png`, fullPage: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await page.clock.fastForward(160000);
+    await page.getByRole('button', { name: 'Обновить галактику', exact: true }).click();
+    await expect(progress).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'Отправить: Разведка обломков' })).toBeEnabled();
+    const saved = f.worlds.get(1)!.account!.profile;
+    expect(saved.colony.stock.credits).toBe(credits + 60);
+    expect(saved.xp).toBe(xp + 5);
+    expect(saved.expeditions!.reports).toHaveLength(1);
+    await panel.getByText('Журнал возвращений').click();
+    await expect(panel.getByText('✓ Разведка обломков')).toBeVisible();
+    await page.getByRole('button', { name: 'Обновить галактику', exact: true }).click();
+    expect(f.worlds.get(1)!.account!.profile.colony.stock.credits).toBe(credits + 60);
+    expect(f.writes).toBe(1);
+    expect(Object.keys(f.commands[0]).sort()).toEqual([
+      'mission',
+      'op',
+      'version',
+      'worldId',
+      'worldVersion',
+    ]);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('expedition skill tree buys functional dispatch bonuses and preserves active mission quotes', async ({
+  page,
+  baseURL,
+}) => {
+  const p = freshEmpire(2400);
+  p.skills = { quartermaster: 1 };
+  p.colony.stock.supplies = 1000;
+  const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
+  await page.getByRole('button', { name: 'Технологии', exact: true }).click();
+  await page
+    .getByRole('group', { name: 'Вид развития' })
+    .getByRole('button', { name: /^Навыки координатора/ })
+    .click();
+  const tree = page.getByRole('region', { name: 'Навыки координатора', exact: true });
+  for (const skill of ['pathfinder', 'provisioner', 'scientist', 'scavenger', 'dispatcher']) {
+    await tree.locator(`[data-development-select="${skill}"]`).click();
+    await tree.getByRole('button', { name: 'Изучить навык · 1 очко', exact: true }).click();
+    await expect.poll(() => f.worlds.get(1)!.account!.profile.skills?.[skill as 'pathfinder']).toBe(1);
+  }
+  await tree.screenshot({ path: '.cache/expedition-skills.png' });
+  await page.getByRole('button', { name: 'Колония', exact: true }).click();
+  const panel = page.getByRole('region', { name: 'Ресурсные экспедиции' });
+  await expect(panel.getByLabel('Занято групп: 0 из 2')).toBeVisible();
+  await panel.getByRole('button', { name: 'Отправить: Разведка обломков' }).click();
+  await expect.poll(() => f.worlds.get(1)!.account!.profile.expeditions?.active.length).toBe(1);
+  const flight = f.worlds.get(1)!.account!.profile.expeditions!.active[0];
+  expect(flight.returnsAt - flight.sentAt).toBe(270000);
+  expect(flight.supplies).toBe(11);
+  expect(flight.rewards.credits).toBe(66);
+  await expect(panel.getByLabel('Занято групп: 1 из 2')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Отправить: Разведка обломков' })).toBeEnabled();
+});
