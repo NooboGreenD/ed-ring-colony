@@ -10,6 +10,7 @@ import {
   restoreEmpire,
 } from '../../src/lib/colonialGalaxy.ts';
 import { freshProfile, prepareCommand } from '../../src/lib/colonialGameProgression.ts';
+import { researchDependencies } from '../../src/lib/colonialResearchRules.ts';
 import { DYSON_REQUIRED } from '../../src/lib/colonialMegastructures.ts';
 import {
   RESEARCH_ORDER,
@@ -17,22 +18,21 @@ import {
   researchRequirements,
   researchEffect,
 } from '../../src/lib/colonialResearchTree.ts';
-import {
-  constellationLayout,
-  DEVELOPMENT_BRANCHES,
-  CONSTELLATION_SIZE,
-} from '../../src/lib/colonialDevelopmentTree.ts';
+import { developmentMap, DEVELOPMENT_BRANCHES } from '../../src/lib/colonialDevelopmentTree.ts';
 
 test('research graph covers all 27 real technologies and 107 separated sequential rank nodes', () => {
   assert.deepEqual([...RESEARCH_ORDER].sort(), Object.keys(TECH).sort());
-  const layout = constellationLayout(
+  const plan = developmentMap(
     RESEARCH_ORDER.map((id) => ({
       id,
       branch: RESEARCH_PATHS[id].branch,
       max: TECH[id].max,
       rank: 0,
+      keystone: id.endsWith('Nexus'),
+      prerequisites: researchDependencies(id, 1).map((d) => ({ id: d.tech, rank: d.rank })),
     })),
   );
+  const layout = plan.nodes;
   let total = 0;
   const points = [];
   for (const id of RESEARCH_ORDER) {
@@ -46,15 +46,12 @@ test('research graph covers all 27 real technologies and 107 separated sequentia
     );
     assert.equal(ranks.filter((r) => r.state === 'next').length, 1);
     for (const p of ranks) {
-      assert.ok(
-        p.x > 20 && p.x < CONSTELLATION_SIZE.width - 20 && p.y > 20 && p.y < CONSTELLATION_SIZE.height - 20,
-      );
+      assert.ok(p.x > 20 && p.x < plan.width - 20 && p.y > 20 && p.y < plan.height - 20);
       for (const q of points) assert.ok(Math.hypot(q.x - p.x, q.y - p.y) >= 23.9);
       points.push(p);
     }
-    const finished = constellationLayout([
-      { id, branch: path.branch, max: TECH[id].max, rank: TECH[id].max },
-    ])[id].ranks;
+    const finished = developmentMap([{ id, branch: path.branch, max: TECH[id].max, rank: TECH[id].max }])
+      .nodes[id].ranks;
     assert.ok(finished.every((r) => r.state === 'learned'));
   }
   assert.equal(total, 107);

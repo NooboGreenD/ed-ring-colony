@@ -1686,7 +1686,7 @@ for (const width of [390, 1440]) {
     await page.screenshot({ path: `.cache/command-deck-${width}.png` });
     await deck.getByRole('button', { name: 'Настроить автоэкспансию', exact: true }).click();
     const tree = page.getByRole('region', { name: 'Дерево технологий', exact: true });
-    await expect(tree.locator('[data-tree-layout="constellation"]')).toHaveCount(1);
+    await expect(tree.locator('[data-tree-layout="structured"]')).toHaveCount(1);
     const search = tree.getByRole('textbox', { name: 'Поиск направления' });
     await search.fill('маршрутизаторы');
     await expect(tree.locator('[data-development-select]')).toHaveCount(1);
@@ -1735,6 +1735,71 @@ for (const width of [390, 1440]) {
     expect(f.writes).toBe(11);
     expect(errors).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await page.unrouteAll({ behavior: 'wait' });
+  });
+}
+
+
+for (const width of [390, 1440]) {
+  test(`Structured development lanes filter safely and expose cross-branch requirements at ${width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const p = freshEmpire(1200);
+    p.colony.stock.credits = 5000;
+    p.colony.stock.data = 1000;
+    const before = structuredClone(p);
+    const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
+    await page.getByRole('button', { name: 'Технологии', exact: true }).click();
+    const tree = page.getByRole('region', { name: 'Дерево технологий', exact: true });
+    const diagram = tree.getByRole('group', { name: 'Связи и ранги развития', exact: true });
+    await expect(tree.locator('[data-tree-branch]')).toHaveCount(4);
+    await expect(tree.locator('[data-tree-path]')).toHaveCount(27);
+    await expect(diagram.locator('[data-tree-dependency="economy-extraction"]')).toHaveCount(0);
+    await tree.getByRole('button', { name: 'Инженерия', exact: true }).click();
+    await expect(tree.locator('[data-tree-branch]')).toHaveCount(1);
+    await expect(tree.locator('[data-tree-branch="industry"]')).toHaveCount(1);
+    await expect(tree.locator('[data-tree-path="economy"]')).toHaveCount(0);
+    await tree.locator('[data-development-select="extraction"]').click();
+    const strip = tree.getByLabel('Межветвевые условия выбранного узла');
+    await expect(strip).toContainText('Экономика');
+    await expect(strip.locator('[data-tree-dependency="economy-extraction"]')).toHaveCount(1);
+    await strip.getByRole('button', { name: 'Перейти к условию: Экономика, ранг 2', exact: true }).click();
+    await expect(tree.locator('[data-tree-branch="civil"]')).toHaveCount(1);
+    await expect(tree.getByRole('heading', { name: 'Экономика', exact: true })).toBeVisible();
+    await tree.getByRole('button', { name: 'Все ветви', exact: true }).click();
+    await tree.locator('[data-development-select="colonyFabrication"]').click();
+    await tree.getByRole('button', { name: 'К выбранному узлу', exact: true }).click();
+    await expect(tree.locator('[data-tree-dependency="administration-colonyFabrication"]')).toHaveAttribute(
+      'data-active',
+      'true',
+    );
+    await tree.getByRole('button', { name: 'Обзор', exact: true }).click();
+    await tree.getByRole('region',{name:'Карта развития: прокрутка при увеличении',exact:true}).screenshot({ path: `.cache/structured-research-${width}.png` });
+    await page
+      .getByRole('group', { name: 'Вид развития' })
+      .getByRole('button', { name: /^Навыки координатора/ })
+      .click();
+    const skills = page.getByRole('region', { name: 'Навыки координатора', exact: true });
+    await expect(skills.locator('[data-tree-branch]')).toHaveCount(4);
+    await skills.getByRole('button', { name: 'Инженерия', exact: true }).click();
+    await skills.locator('[data-development-select="fabricator"]').click();
+    await expect(skills.locator('[data-tree-dependency="metallurgist-fabricator"]')).toHaveAttribute(
+      'data-active',
+      'true',
+    );
+    await skills.getByRole('button', { name: 'Обзор', exact: true }).click();
+    await skills
+      .getByRole('region', { name: 'Карта развития: прокрутка при увеличении', exact: true })
+      .screenshot({ path: `.cache/structured-skills-${width}.png` });
+    expect(f.writes).toBe(0);
+    expect(f.worlds.get(1)!.account!.profile).toEqual(before);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    expect(errors).toEqual([]);
     await page.unrouteAll({ behavior: 'wait' });
   });
 }

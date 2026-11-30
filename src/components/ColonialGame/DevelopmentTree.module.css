@@ -837,3 +837,158 @@
 }
 .index { max-height: 248px; overflow-y: auto; scrollbar-color: #536875 #101b24; padding-right: 4px; }
 @media(max-width:600px){.index{max-height:228px;}}
+/* Structured branch lanes. Dependencies never run between different branch panels. */
+.tree .viewport {
+  aspect-ratio: auto;
+  height: auto;
+  min-height: 180px;
+  max-height: min(680px, 75vh);
+}
+.tree .canvas {
+  aspect-ratio: auto;
+  min-width: 100%;
+}
+.tree .diagram {
+  display: block;
+}
+.branchPanel {
+  fill: #0d1922;
+  stroke: #30434e;
+  stroke-width: 1;
+}
+.stageHeading {
+  fill: #9caeb9;
+  font-size: 13px;
+  font-family: inherit;
+  letter-spacing: 1px;
+}
+.branchHeading {
+  fill: var(--branch);
+  font-size: 19px;
+  font-family: inherit;
+  font-weight: 500;
+}
+.branchCount {
+  fill: #78909f;
+  font-size: 12px;
+  font-family: inherit;
+}
+.nodeCard {
+  fill: #14232e;
+  stroke: #3d5260;
+  stroke-width: 1;
+}
+.tree [data-keystone="true"] .nodeCard {
+  fill: #25271f;
+  stroke: #9e8250;
+}
+.tree .selectedPath .nodeCard {
+  stroke: #edc78a;
+  stroke-width: 2;
+  fill: #24343b;
+}
+.headNode:hover .nodeCard,
+.headNode:focus-visible .nodeCard {
+  stroke: #fff1cf;
+  stroke-width: 2;
+}
+.tree .pathLabel {
+  fill: #c0d0d9;
+  font-size: 16px;
+  letter-spacing: 0;
+  font-family: inherit;
+}
+.tree .nodeCount {
+  fill: #93a9b8;
+  font-size: 11px;
+  font-family: inherit;
+}
+.crossBadge {
+  fill: #8cb8cd;
+  font-size: 15px;
+  pointer-events: none;
+}
+.notableAccent {
+  fill: none;
+  stroke: #d0ac6d;
+  stroke-width: 2;
+}
+.rankTrack {
+  fill: none;
+  stroke: #4a6270;
+  stroke-width: 2;
+  pointer-events: none;
+}
+.tree .rankNode text {
+  font-size: 9px;
+}
+.tree .dependency {
+  opacity: 0.4;
+  stroke: #6c8a99;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+.tree .dependency[data-met="true"]:not([data-active="true"]) {
+  opacity: 0.45;
+  stroke: #7aa892;
+}
+.tree .dependency[data-active="true"] {
+  opacity: 1;
+  stroke: #eac081;
+  stroke-width: 2.6;
+  filter: none;
+}
+.conditionStrip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 12px 16px;
+  min-height: 62px;
+  border-bottom: 1px solid #30434e;
+  background: #111f2a;
+  font-size: 10px;
+}
+.conditionStrip > b {
+  width: 100%;
+  color: #d2dfdf;
+  font-size: 11px;
+  font-weight: 500;
+}
+.conditionStrip > span,
+.conditionStrip > small {
+  color: #8fa6b6;
+}
+.tree .conditionStrip button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  min-height: 32px;
+  border-radius: 5px;
+  background: #172a36;
+  border: 1px solid #4a6171;
+  color: #bfd1db;
+  font-size: 10px;
+}
+.tree .conditionStrip button[data-met="true"] {
+  border-color: #608e7b;
+}
+.tree .conditionStrip button:hover {
+  border-color: #eac081;
+}
+@media (max-width: 600px) {
+  .tree .viewport {
+    max-height: 460px;
+  }
+  .tree .canvas {
+    min-width: calc(960px * var(--map-zoom, 1));
+  }
+  .conditionStrip {
+    padding: 10px;
+  }
+  .tree .toolbar > span {
+    max-width: 180px;
+    line-height: 1.7;
+  }
+}
