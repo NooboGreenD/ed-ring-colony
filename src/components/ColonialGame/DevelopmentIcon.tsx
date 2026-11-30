@@ -2,6 +2,75 @@ import type { ReactNode } from 'react';
 import type { DevelopmentIcon as IconKind } from '@/lib/colonialDevelopmentTree';
 
 const art: Record<IconKind, ReactNode> = {
+  expansionDrive: (
+    <>
+      <circle cx="9" cy="34" r="4" />
+      <circle cx="38" cy="10" r="4" />
+      <path d="M13 34h14V10h7M20 25l7-7 7 7M5 10h13M5 16h9" />
+    </>
+  ),
+  colonyLogistics: (
+    <>
+      <path d="m5 14 18-9 19 9v24H5zM5 14l18 9 19-9M23 23v15" />
+      <path d="m29 28 5 5 9-12" stroke="#e5bd78" />
+    </>
+  ),
+  colonyFabrication: (
+    <>
+      <path d="M5 23h16v19H5zM27 23h16v19H27zM16 5h16v12H16zM24 17v6M13 23v-4h22v4" />
+      <path d="M10 29h6m16 0h6M20 10h8" stroke="#e5bd78" />
+    </>
+  ),
+  tradeNexus: (
+    <>
+      <circle cx="24" cy="24" r="19" />
+      <ellipse cx="24" cy="20" rx="11" ry="5" />
+      <path d="M13 20v12c0 7 22 7 22 0V20m-22 6c0 7 22 7 22 0" stroke="#e5bd78" />
+    </>
+  ),
+  industryNexus: (
+    <>
+      <circle cx="24" cy="24" r="19" />
+      <path d="M11 34V19l9 5v-9l8 8V10h7v24z" stroke="#e5bd78" />
+    </>
+  ),
+  scienceNexus: (
+    <>
+      <circle cx="24" cy="24" r="19" />
+      <ellipse cx="24" cy="24" rx="15" ry="6" transform="rotate(50 24 24)" />
+      <ellipse cx="24" cy="24" rx="15" ry="6" transform="rotate(-50 24 24)" />
+      <circle cx="24" cy="24" r="3" stroke="#e5bd78" />
+    </>
+  ),
+  repairNexus: (
+    <>
+      <circle cx="24" cy="24" r="19" />
+      <path d="M24 11v26M11 24h26" stroke="#e5bd78" />
+      <path d="m13 10-6 4 3 6m25 18 6-4-3-6" />
+    </>
+  ),
+  magnate: (
+    <>
+      <path d="m6 17 8-8 10 10L34 9l8 8-5 22H11zM12 32h24" />
+      <circle cx="24" cy="27" r="4" stroke="#e5bd78" />
+    </>
+  ),
+  fabricator: (
+    <>
+      <path d="m24 5 18 10v20L24 45 6 35V15zM6 15l18 10 18-10M24 25v20" />
+      <path d="m15 11 18 10M17 30h5" stroke="#e5bd78" />
+    </>
+  ),
+  logistician: (
+    <>
+      <circle cx="24" cy="24" r="6" />
+      <circle cx="7" cy="8" r="4" />
+      <circle cx="41" cy="8" r="4" />
+      <circle cx="7" cy="40" r="4" />
+      <circle cx="41" cy="40" r="4" />
+      <path d="m10 11 10 9m8 8 10 9m-28 0 10-9m8-8 10-9" />
+    </>
+  ),
   governor: (
     <>
       <circle cx="24" cy="9" r="5" />
@@ -301,6 +370,16 @@ export default function DevelopmentIcon({
                 navigation: 'гиперкомпас',
                 doctrine: 'спасательные протоколы',
                 recovery: 'наноремонт',
+                expansionDrive: 'колониальные маршруты',
+                colonyLogistics: 'грузовая сеть',
+                colonyFabrication: 'модульные колонии',
+                tradeNexus: 'торговый синдикат',
+                industryNexus: 'промышленное ядро',
+                scienceNexus: 'научный консорциум',
+                repairNexus: 'ремонтный контур',
+                magnate: 'корона колоний',
+                fabricator: 'модуль сборки',
+                logistician: 'единая сеть',
                 governor: 'сеть колоний и кредитный доход',
                 financier: 'кредиты и рост дохода',
                 quartermaster: 'склад снабжения',

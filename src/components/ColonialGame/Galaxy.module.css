@@ -2023,3 +2023,324 @@
 .flowChart i + i {
   background: #c89c68;
 }
+/* Unified orbital command interface. */
+.shell {
+  --border: #31434f;
+  --muted: #95a9b6;
+  --cyan: #87c7cd;
+  --gold: #dab67b;
+  background: #0c151e;
+  color: #dce6ed;
+  border-color: #31434f;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.shell button {
+  border-radius: 6px;
+  background: linear-gradient(145deg, #20313e, #14222e);
+  border-color: #384c5a;
+  color: #bdcdd9;
+}
+.shell button:hover:not(:disabled) {
+  border-color: #d9b67b;
+  color: #fff3da;
+}
+.shell button:focus-visible,
+.shell select:focus-visible {
+  outline-color: #e2bd80;
+}
+.shell h1 {
+  font-weight: 500;
+  letter-spacing: -0.5px;
+}
+.shell h2 {
+  letter-spacing: 0.3px;
+}
+.rail {
+  background: #0b141d;
+}
+.rail button[aria-pressed='true'] {
+  background: linear-gradient(110deg, #d4ac651e, #243542);
+  border-color: #bd995b;
+  color: #e6c694;
+}
+.worldToolbar,
+.statusLine,
+.bottomHud {
+  background: #101e29;
+  border-color: #2b3f4c;
+}
+.center,
+.colony,
+.page {
+  background: transparent;
+}
+.resourceHud > div {
+  border-color: #2d414f;
+}
+.resourceHud i {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.commandDeck {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.7fr) minmax(0, 1.3fr);
+  margin: 0 0 22px;
+  border: 1px solid #365565;
+  border-radius: 12px;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 20% 50%, #28536b55, transparent 65%),
+    linear-gradient(125deg, #122839, #101d28 65%);
+}
+.orbitalSchematic {
+  position: relative;
+  display: grid;
+  align-items: center;
+  background-image: radial-gradient(#a1c3d944 0.7px, transparent 0.8px);
+  background-size: 23px 31px;
+}
+.orbitalSchematic svg {
+  width: 100%;
+  max-height: 270px;
+  stroke: #83c2cc88;
+  fill: none;
+  stroke-width: 1;
+}
+.orbitalSchematic text {
+  font-size: 9px;
+  letter-spacing: 2px;
+  stroke: none;
+  fill: #7296ab;
+}
+.deckContent {
+  padding: 24px 22px 20px 6px;
+  align-self: center;
+  min-width: 0;
+}
+.deckContent > small {
+  color: #85b3c0;
+  font-size: 9px;
+  letter-spacing: 1.8px;
+}
+.shell .deckContent h2 {
+  font-size: clamp(20px, 2vw, 28px);
+  font-weight: 400;
+  color: #e5eced;
+  margin: 6px 0 20px;
+}
+.deckActions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+.shell .deckActions button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 13px 10px;
+  background: #0b182666;
+  text-align: left;
+  min-width: 0;
+  border-color: #38566599;
+  color: #b9cdd8;
+}
+.deckActions svg {
+  color: #d4b17c;
+}
+.deckActions span {
+  display: grid;
+  gap: 5px;
+}
+.deckActions b {
+  font-size: 12px;
+  font-weight: 500;
+}
+.deckActions small {
+  font-size: 9px;
+  color: #7f9dab;
+}
+.expansionStrip {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 16px;
+  font-size: 10px;
+  color: #9ab4c3;
+}
+.expansionStrip b {
+  font-size: 10px;
+  font-weight: 400;
+}
+.expansionStrip button {
+  margin-left: auto;
+}
+.expansionPulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #5c6b75;
+  flex-shrink: 0;
+}
+.expansionPulse[data-on='true'] {
+  background: #79cab0;
+  box-shadow: 0 0 9px #79cab044;
+}
+.expansionTrack {
+  height: 4px;
+  flex: 1;
+  background: #263b48;
+  min-width: 24px;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.expansionTrack i {
+  display: block;
+  width: var(--progress);
+  height: 100%;
+  background: #80c6b1;
+}
+.economy,
+.market,
+.colonyGrid .buildingTile {
+  background: #111f2b;
+  border-color: #304654;
+  border-radius: 10px;
+}
+.colonyGrid .buildingTile {
+  position: relative;
+  overflow: hidden;
+}
+.colonyGrid .buildingTile:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 45%, #7196ad16, transparent 70%);
+  pointer-events: none;
+}
+.colonyGrid .buildingTile[aria-pressed='true'] {
+  border-color: #dbb87c;
+  box-shadow: inset 0 0 26px #ceaa6312;
+}
+.buildingArt {
+  filter: drop-shadow(0 4px 12px #0007);
+}
+.buildingArt svg {
+  width: 72px;
+  height: 72px;
+}
+.economyResources article {
+  background: #0c1924;
+  border: 1px solid #2c4353;
+  border-radius: 9px;
+}
+.shell .economyResources h3 {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  font-size: 10px;
+}
+.resourceSummary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 12px 0 5px;
+}
+.resourceSummary > strong {
+  font-size: 22px;
+  font-weight: 400;
+  color: #dce8ee;
+  line-height: 1.2;
+}
+.resourceSummary > span {
+  display: grid;
+  text-align: right;
+  font-size: 13px;
+}
+.resourceSummary small {
+  color: #8096a5;
+  font-size: 8px;
+}
+.resourceBreakdown summary {
+  color: #8ea9b7;
+  font-size: 10px;
+  cursor: pointer;
+}
+.market strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.market details {
+  color: #89a3b2;
+  font-size: 11px;
+  margin-bottom: 14px;
+}
+.shell .inspector {
+  background: #101e29;
+  border-color: #2b4352;
+}
+@media (max-width: 700px) {
+  .commandDeck {
+    grid-template-columns: 1fr;
+  }
+  .orbitalSchematic {
+    height: 150px;
+    overflow: hidden;
+  }
+  .orbitalSchematic svg {
+    height: 230px;
+    transform: translateY(-42px);
+  }
+  .deckContent {
+    padding: 8px 15px 16px;
+  }
+  .shell .deckContent h2 {
+    font-size: 22px;
+  }
+  .deckActions {
+    gap: 6px;
+  }
+  .shell .deckActions button {
+    padding: 10px 7px;
+  }
+  .deckActions b {
+    font-size: 11px;
+  }
+  .deckActions small {
+    font-size: 8px;
+  }
+  .expansionStrip {
+    flex-wrap: wrap;
+  }
+  .resourceSummary > strong {
+    font-size: 20px;
+  }
+}
+@media (max-width: 600px) {
+  .resourceHud {
+    display: flex;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    width: 100%;
+    min-width: 0;
+    gap: 0;
+    padding-bottom: 5px;
+    scrollbar-width: thin;
+  }
+  .resourceHud > div {
+    flex: 0 0 auto;
+    min-width: 104px;
+    padding: 5px 10px;
+    gap: 7px;
+  }
+  .resourceHud b {
+    font-size: 13px;
+  }
+  .resourceHud i {
+    flex: 0 0 25px;
+  }
+}

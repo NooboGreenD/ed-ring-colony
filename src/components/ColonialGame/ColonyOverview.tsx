@@ -81,7 +81,7 @@ export function ColonyEconomy({
         <summary>Источники бонусов и развитие</summary>
         {report.colonialRevenue.perColony > 0 && (
           <div className={styles.economyHint} aria-label="Доход колониального управляющего">
-            <strong>Колониальный управляющий</strong>
+            <strong>Управление форпостами · навыки и пассивные узлы</strong>
             <p>
               Форпостов: {report.colonialRevenue.colonies} × {report.colonialRevenue.perColony} кредитов = +
               {report.colonialRevenue.credits} кредитов за смену до бонуса спутников.
@@ -205,26 +205,36 @@ export function ColonyEconomy({
                 }}
               />
             </div>
-            <dl>
-              <div>
-                <dt>В запасе</dt>
-                <dd>{game.stock[k]}</dd>
-              </div>
-              <div>
-                <dt>Доход / смену</dt>
-                <dd>{signedAmount(report.income[k])}</dd>
-              </div>
-              <div>
-                <dt>Расход / смену</dt>
-                <dd>{signedAmount(-report.expense[k])}</dd>
-              </div>
-              <div className={styles.economyNet}>
-                <dt>Баланс / смену</dt>
-                <dd className={report.net[k] < 0 ? styles.deficit : styles.surplus}>
-                  {signedAmount(report.net[k])}
-                </dd>
-              </div>
-            </dl>
+            <div className={styles.resourceSummary}>
+              <strong>{game.stock[k]}</strong>
+              <span className={report.net[k] < 0 ? styles.deficit : styles.surplus}>
+                {signedAmount(report.net[k])}
+                <small>/ смену</small>
+              </span>
+            </div>
+            <details className={styles.resourceBreakdown}>
+              <summary>Потоки</summary>
+              <dl>
+                <div>
+                  <dt>В запасе</dt>
+                  <dd>{game.stock[k]}</dd>
+                </div>
+                <div>
+                  <dt>Доход / смену</dt>
+                  <dd>{signedAmount(report.income[k])}</dd>
+                </div>
+                <div>
+                  <dt>Расход / смену</dt>
+                  <dd>{signedAmount(-report.expense[k])}</dd>
+                </div>
+                <div className={styles.economyNet}>
+                  <dt>Баланс / смену</dt>
+                  <dd className={report.net[k] < 0 ? styles.deficit : styles.surplus}>
+                    {signedAmount(report.net[k])}
+                  </dd>
+                </div>
+              </dl>
+            </details>
             {report.bonus[k] > 0 && <small>В доходе: +{report.bonus[k]} от технологий и форпостов</small>}
           </article>
         ))}

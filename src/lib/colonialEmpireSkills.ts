@@ -1,6 +1,29 @@
 import type { Empire } from './colonialGalaxy.ts';
 
+export const SKILL_KEYSTONES = ['magnate', 'fabricator', 'logistician'] as const;
+export const isSkillKeystone = (id: string) => SKILL_KEYSTONES.some((k) => k === id);
 export const EMPIRE_SKILLS = {
+  magnate: {
+    name: 'Колониальный магнат',
+    description:
+      'Пассивный узел: +5 кредитов с каждого своего форпоста за смену. Усиливается работающими спутниками.',
+    max: 1,
+    level: 8,
+  },
+  fabricator: {
+    name: 'Мастер сборки',
+    description:
+      'Пассивный узел: +1 компонент с каждой работающей орбитальной верфи в конце смены, независимо от её уровня.',
+    max: 1,
+    level: 7,
+  },
+  logistician: {
+    name: 'Единая сеть снабжения',
+    description:
+      'Пассивный узел: +2 снабжения с каждого своего форпоста за смену. Усиливается работающими спутниками.',
+    max: 1,
+    level: 7,
+  },
   governor: {
     name: 'Колониальный управляющий',
     description:
@@ -87,6 +110,12 @@ export const empireSkillPoints = (p: Pick<Empire, 'xp' | 'skills'>) =>
   Math.max(0, Math.floor(p.xp / 200) - Object.values(p.skills ?? {}).reduce((n, v) => n + (v ?? 0), 0));
 export function skillDependencies(skill: EmpireSkill): { skill: EmpireSkill; rank: number }[] {
   switch (skill) {
+    case 'magnate':
+      return [{ skill: 'governor', rank: 2 }];
+    case 'fabricator':
+      return [{ skill: 'metallurgist', rank: 2 }];
+    case 'logistician':
+      return [{ skill: 'provisioner', rank: 2 }];
     case 'governor':
       return [{ skill: 'financier', rank: 1 }];
     case 'financier':
@@ -128,6 +157,12 @@ export function empireSkillRequirements(p: Pick<Empire, 'xp' | 'skills'>, skill:
 }
 export function empireSkillEffect(skill: EmpireSkill, rank: number) {
   switch (skill) {
+    case 'magnate':
+      return `+${5 * rank} кредитов с каждого своего форпоста`;
+    case 'fabricator':
+      return `+${rank} компонент с каждой работающей верфи`;
+    case 'logistician':
+      return `+${2 * rank} снабжения с каждого своего форпоста`;
     case 'governor':
       return `+${10 * rank} кредитов за смену с каждого своего форпоста`;
     case 'financier':
