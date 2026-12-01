@@ -299,5 +299,6 @@ test('survival research and skills reduce deterministic casualties for both side
   assert.ok(trained.d.ships.frigate > base.d.ships.frigate);
   assert.equal(trained.result.won, base.result.won);
   assert.equal(f.ships.frigate, 20);
-  assert.match(trained.result.report, /400 \/ 360/);
+  assert.match(trained.result.report, /тактических раундов/);
+  assert.ok(trained.result.record.frames.length>=1 && trained.result.record.frames.length<=6);
 });

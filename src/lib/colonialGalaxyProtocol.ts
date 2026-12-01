@@ -1,3 +1,5 @@
+import { NAVY_RESEARCH } from './colonialNavyResearch.ts';
+import { COMMANDER_TALENTS, validBattleOrders, type CommanderTalent } from './colonialTacticalBattle.ts';
 import { FORMATIONS, validManifest, type FleetPlan } from './colonialFleetOrders.ts';
 import { OUTPOST_MODULES, type OutpostModule } from './colonialOutposts.ts';
 import { EXPEDITION_MISSIONS, type ExpeditionMission } from './colonialExpeditions.ts';
@@ -36,6 +38,32 @@ export function parseGalaxyCommand(raw: unknown): {
     (raw.amount as number) <= 100000
   )
     command = { op: 'dyson', resource: raw.resource as Resource, amount: raw.amount as number };
+  else if (
+    raw.op === 'navyResearch' &&
+    exact(raw, [...head, 'research']) &&
+    NAVY_RESEARCH.some((n) => n.id === raw.research)
+  )
+    command = { op: 'navyResearch', research: raw.research as string };
+  else if (raw.op === 'fleetTactics' && exact(raw, [...head, 'tactics']) && validBattleOrders(raw.tactics))
+    command = { op: 'fleetTactics', tactics: raw.tactics };
+  else if (
+    raw.op === 'fleetMove' &&
+    exact(raw, [...head, 'sector']) &&
+    Number.isInteger(raw.sector) &&
+    Number(raw.sector) >= 0 &&
+    Number(raw.sector) < GALAXY_SIZE
+  )
+    command = { op: 'fleetMove', sector: raw.sector as number };
+  else if (
+    raw.op === 'commanderTalent' &&
+    exact(raw, [...head, 'id', 'talent']) &&
+    Number.isInteger(raw.id) &&
+    Number(raw.id) >= 1 &&
+    Number(raw.id) <= 3 &&
+    typeof raw.talent === 'string' &&
+    Object.hasOwn(COMMANDER_TALENTS, raw.talent)
+  )
+    command = { op: 'commanderTalent', id: raw.id as number, talent: raw.talent as CommanderTalent };
   else if (
     raw.op === 'ship' &&
     exact(raw, [...head, 'ship', 'quantity']) &&
@@ -133,17 +161,9 @@ export function parseGalaxyCommand(raw: unknown): {
     Object.hasOwn(EXPEDITION_MISSIONS, raw.mission)
   )
     command = { op: 'expedition', mission: raw.mission as ExpeditionMission };
-  else if (
-    raw.op === 'visibility' &&
-    exact(raw, [...head, 'visible']) &&
-    typeof raw.visible === 'boolean'
-  )
+  else if (raw.op === 'visibility' && exact(raw, [...head, 'visible']) && typeof raw.visible === 'boolean')
     command = { op: 'visibility', visible: raw.visible };
-  else if (
-    raw.op === 'expansion' &&
-    exact(raw, [...head, 'paused']) &&
-    typeof raw.paused === 'boolean'
-  )
+  else if (raw.op === 'expansion' && exact(raw, [...head, 'paused']) && typeof raw.paused === 'boolean')
     command = { op: 'expansion', paused: raw.paused };
   else if (raw.op === 'relief' && exact(raw, head)) command = { op: 'relief' };
   else if (

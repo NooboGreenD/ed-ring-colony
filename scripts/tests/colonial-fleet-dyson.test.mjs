@@ -156,7 +156,7 @@ test('real battles cause simultaneous permanent losses, current-owner captures a
   p.fleet = freshFleet();
   defender.fleet = freshFleet();
   p.fleet.ships.cruiser = 8;
-  defender.fleet.ships.frigate = 10;
+  defender.fleet.ships.frigate = 15;
   defender.fleet.commanders = [{ id: 1, specialty: 'warden', xp: 0 }];
   defender.fleet.assigned = 1;
   sectors[4].owner = 'alice';
@@ -164,8 +164,9 @@ test('real battles cause simultaneous permanent losses, current-owner captures a
   sectors[0].garrison = 3;
   const result = step(p, { op: 'battle', sector: 0 }, { ...context(sectors), defender });
   assert.equal(result.sector.owner, 'alice');
-  assert.ok(fleetCount(result.defender.fleet) < 10);
+  assert.ok(fleetCount(result.defender.fleet) < 15);
   assert.ok(fleetCount(result.profile.fleet) < 8);
+  assert.ok(result.profile.fleet.lastBattle.frames.some((f)=>f.defenseDamage>0));
   assert.equal(result.defender.fleet.commanders[0].xp, 20);
   assert.equal(defender.fleet.commanders[0].xp, 0);
   assert.ok(restoreEmpire(result.defender));

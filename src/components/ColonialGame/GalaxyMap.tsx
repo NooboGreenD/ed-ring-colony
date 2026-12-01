@@ -12,6 +12,14 @@ import {
   SPECIAL_POINTS,
   type PublicSector,
 } from '@/lib/colonialGalaxy';
+import {
+  fleetMapPosition,
+  fleetTravelRoute,
+  fleetTravelQuote,
+  fleetAway,
+} from '@/lib/colonialFleetManeuvers';
+import { selectedTaskForce } from '@/lib/colonialFleetOrders';
+import { fleetCount, type Fleet } from '@/lib/colonialFleet';
 import { ownershipOverview } from '@/lib/colonialGalaxyCamera';
 import { FOG_EXTENT, FOG_RADIUS, GALAXY_DUST } from '@/lib/colonialGalaxyVisibility';
 import { CORE_ROUTES, ARM_CROSSINGS } from '@/lib/colonialGalaxyMap';
@@ -34,7 +42,13 @@ function GalaxyMap({
   onSelect,
   names = {},
   worldId,
+  fleet,
+  now = 0,
+  onFleetMove,
 }: {
+  fleet?: Fleet;
+  now?: number;
+  onFleetMove?: (id: number) => void;
   worldId: number;
   visibility: ReadonlySet<number>;
   sectors: PublicSector[];
@@ -137,6 +151,12 @@ function GalaxyMap({
     setPan({ x: frame.target[0] * 14, y: frame.target[2] * 14 });
     setZoom(frame.zoom);
   }, [owned, selected]);
+  const fleetPosition = fleet ? fleetMapPosition(fleet, now) : null;
+  const fleetRoute = fleet
+    ? fleetTravelRoute(fleet.location ?? fleet.plan?.home ?? owned[0], selected, owned)
+    : null;
+  const fleetQuote =
+    fleet && fleetRoute ? fleetTravelQuote(fleet, fleetRoute, selectedTaskForce(fleet, now).ships) : null;
   const frontier = useMemo(
     () =>
       new Set(
@@ -283,6 +303,8 @@ function GalaxyMap({
           <div className={styles.sceneStatus}>Подготовка карты…</div>
         ) : !fallback ? (
           <Scene
+            fleet={fleet}
+            now={now}
             sectors={sectors}
             visibility={visibility}
             influence={influence}
@@ -621,6 +643,33 @@ function GalaxyMap({
                 </g>
               );
             })}
+            {fleetPosition && (
+              <g data-player-flotilla="true" pointerEvents="none">
+                {fleet?.voyage && (
+                  <polyline
+                    points={fleet.voyage.route.map((id) => `${GALAXY[id].x},${GALAXY[id].y}`).join(' ')}
+                    fill="none"
+                    stroke="#81d5f4"
+                    strokeWidth={2}
+                    vectorEffect="non-scaling-stroke"
+                    strokeDasharray="6 5"
+                  />
+                )}
+                <path
+                  d="M0 -12L8 9L0 5L-8 9Z"
+                  transform={`translate(${fleetPosition.x} ${fleetPosition.y}) scale(${16 / zoom})`}
+                  fill="#95e1ff"
+                />
+                <text
+                  x={fleetPosition.x + 130 / zoom}
+                  y={fleetPosition.y}
+                  fill="#95e1ff"
+                  fontSize={90 / zoom}
+                >
+                  Флотилия
+                </text>
+              </g>
+            )}
           </svg>
         )}
         <div className={styles.mapCaption}>
@@ -649,6 +698,22 @@ function GalaxyMap({
           </span>
         ))}
       </div>
+      {fleet && onFleetMove && fleetQuote && (
+        <button
+          type="button"
+          disabled={fleetAway(fleet, now) || !fleetCount(selectedTaskForce(fleet, now))}
+          onClick={() => {
+            if (
+              window.confirm(
+                `Перебазировать флотилию к ${systemName(selected, names)}? ${fleetQuote.cost.supplies} снабжения, ${fleetQuote.cost.credits} кредитов; ${Math.ceil(fleetQuote.duration / 1000)} сек.`,
+              )
+            )
+              onFleetMove(selected);
+          }}
+        >
+          ➤ Переместить флотилию в выбранную систему · {fleetRoute!.length - 1} переходов
+        </button>
+      )}
       <div className={styles.mapControls}>
         <div className={styles.cameraTools}>
           {(

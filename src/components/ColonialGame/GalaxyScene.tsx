@@ -2,6 +2,8 @@
 import { galaxyStarSprite } from '@/lib/colonialGalaxyVolume';
 import GalaxyAtmosphere from './GalaxyAtmosphere';
 import GalaxySky from './GalaxySky';
+import GalaxyFleetRoute from './GalaxyFleetRoute';
+import type { Fleet } from '@/lib/colonialFleet';
 import { ownershipCameraPose } from '@/lib/colonialGalaxyCamera';
 import SectorOverlay from './SectorOverlay';
 import type { RegionControl } from '@/lib/colonialSectors';
@@ -587,7 +589,9 @@ export default function GalaxyScene({
   lanes,
   onFailure,
   names = {},
+  fleet, now = 0,
 }: {
+  fleet?: Fleet; now?: number;
   sectors: PublicSector[];
   visibility: ReadonlySet<number>;
   influence: InfluenceRegion[];
@@ -671,6 +675,7 @@ export default function GalaxyScene({
           )}
           <SpecialPlaces visibility={visibility} selected={selected} names={names} onSelect={onSelect} />
           <Labels visibility={visibility} selected={selected} hover={hover} enabled={labels} names={names} />
+          {fleet&&<GalaxyFleetRoute fleet={fleet} now={now}/>}
           <Camera command={command} selected={selected} owned={owned} />
         </Suspense>
       </Canvas>
