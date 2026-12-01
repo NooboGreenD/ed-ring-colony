@@ -30,6 +30,7 @@ await db.exec(readFileSync('supabase/migrations/20261210090000_colonial_administ
 await db.exec(readFileSync('supabase/migrations/20261211090000_colonial_expeditions.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261212090000_colonial_expansion_clock.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261213090000_colonial_administration_upgrades.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261214090000_colonial_router_ranks.sql', 'utf8'));
 const svc = pgliteClient({ db });
 const clock = await import(await bundleFile({ entry: 'src/lib/colonialGalaxyClock.ts' }));
 const now = () => Date.now();
@@ -597,6 +598,8 @@ test('researched founding infrastructure and cadence persist across full offline
     [1, 1],
     [2, 2],
     [3, 2],
+    [4, 1],
+    [5, 2],
   ]) {
     await reset();
     const p = administratorProfile();
@@ -781,4 +784,57 @@ test('one-per-shift administration commits more than the old 72-row ceiling in a
   const after=await clock.galaxySnapshot(svc);
   assert.equal(after.sectors.slice(0,144).filter(s=>s.development===3).length,expected.sectors.length);
   assert.equal((await clock.settleEmpireClock(svc,alice,at)).shifts,0);
+});
+
+test('router V and administrator V commit a combined 288-system catch-up, with one claim per shift and no replay', async () => {
+  await reset();
+  const p=freshEmpire(40000);
+  Object.assign(p.tech,{expansion:1,expansionDrive:5,colonyFabrication:2,colonyLogistics:3,administration:1,administrationSpeed:5});
+  p.skills={governor:3};
+  p.colony.sites[0]='dataCenter';p.colony.sites[1]='solar';p.colony.levels[1]=5;
+  p.colony.sites[3]='repairDock';p.colony.levels[3]=3;
+  p.colony.sites[2]='farm';p.colony.levels[2]=3;
+  p.colony.stock={credits:10000,ore:10000,alloy:10000,parts:10000,supplies:10000,data:10000};
+  await seed(alice,p);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1,development=2 WHERE world_id=1 AND id<144',[alice]);
+  const at=now(),due=at-143*SHIFT_MS-1000;await tickAt(alice,due);
+  const snap=await clock.galaxySnapshot(svc),account=await read();
+  const expected=advanceDueEmpire(account.profile,due,at,{user:alice,sectors:snap.sectors});
+  const claims=expected.sectors.filter(s=>snap.sectors[s.id].owner===null);
+  assert.equal(claims.length,144);
+  assert.equal(expected.sectors.length,288);
+  const results=await Promise.all([clock.settleEmpireClock(svc,alice,at),clock.settleEmpireClock(svc,alice,at)]);
+  assert.equal(results.reduce((n,r)=>n+r.shifts,0),144);
+  const after=await read();assert.deepEqual(after.profile,expected.profile);
+  const world=await clock.galaxySnapshot(svc);
+  for (const row of expected.sectors) assert.deepEqual(world.sectors[row.id],row);
+  assert.equal((await clock.settleEmpireClock(svc,alice,at)).shifts,0);
+  assert.deepEqual(await read(),after);
+});
+
+test('router V SQL still rejects two automatic claims in one shift and clock-time rank forgery', async () => {
+  await reset();
+  const p=freshEmpire();Object.assign(p.tech,{expansion:1,expansionDrive:5});
+  p.colony.stock={credits:10000,ore:1000,alloy:1000,parts:1000,supplies:1000,data:1000};
+  await seed(alice,p);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE world_id=1 AND id=0',[alice]);
+  const at=now(),due=at-1000;await tickAt(alice,due);
+  const account=await read(),snap=await clock.galaxySnapshot(svc);
+  const expected=advanceDueEmpire(account.profile,due,at,{user:alice,sectors:snap.sectors});
+  assert.equal(expected.sectors.length,1);
+  const first=expected.sectors[0];
+  const id=snap.sectors.find(s=>s.id>10 && s.owner===null && s.id!==first.id).id;
+  const second={...first,id,version:snap.sectors[id].version+1};
+  const args={p_world_id:1,p_user:alice,p_expected:account.version,p_world:snap.revision,p_document:expected.profile,
+    p_expected_tick:new Date(due).toISOString(),p_next_tick:new Date(expected.nextShiftAt).toISOString(),p_sectors:expected.sectors};
+  for (const bad of [
+    {p_sectors:[first,second]},
+    {p_document:{...expected.profile,tech:{...expected.profile.tech,expansionDrive:6}}},
+    {p_document:{...expected.profile,tech:{...expected.profile.tech,expansionDrive:4}}},
+  ]) {
+    assert.ok((await svc.rpc('colonial_world_clock_commit',{...args,...bad})).error);
+    assert.deepEqual(await read(),account);
+    assert.deepEqual(await clock.galaxySnapshot(svc),snap);
+  }
+  assert.equal((await svc.rpc('colonial_world_clock_commit',args)).error,null);
 });

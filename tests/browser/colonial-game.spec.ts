@@ -1060,7 +1060,7 @@ for (const width of [390, 1440]) {
     const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
     await page.getByRole('button', { name: 'Технологии', exact: true }).click();
     const tree = page.getByRole('region', { name: 'Дерево технологий', exact: true });
-    await expect(tree.locator('[data-tree-rank]')).toHaveCount(187);
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(189);
     await expect(tree.locator('[data-development-select]')).toHaveCount(53);
     expect(await tree.locator('[data-tree-rank][data-state="learned"]').count()).toBe(12);
     expect(
@@ -1983,7 +1983,7 @@ for (const width of [390, 1440]) {
     await page.getByRole('button',{name:'Технологии',exact:true}).click();
     const tree=page.getByRole('region',{name:'Дерево технологий',exact:true});
     await expect(tree.locator('[data-tree-layout="radial-geometric"]')).toHaveCount(1);
-    await expect(tree.locator('[data-tree-rank]')).toHaveCount(187);
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(189);
     await tree.locator('[data-development-select="sensorArrays"]').click();
     await tree.getByRole('button',{name:'Исследовать',exact:true}).click();
     await expect.poll(()=>f.worlds.get(1)!.account!.profile.tech.sensorArrays).toBe(1);
@@ -2072,5 +2072,46 @@ for (const width of [390, 1440]) {
     await page.screenshot({path:`.cache/automation-${width}.png`,fullPage:true});
     expect(f.commands.filter(c=>c.op==='research')).toHaveLength(3);
     expect(f.commands.every(c=>!('document' in c || 'stock' in c))).toBe(true);
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`Colonial routers IV and V unlock one paid automatic system per shift at ${width}px`, async ({ page, baseURL }) => {
+    test.setTimeout(120000);
+    await page.setViewportSize({width,height:1000});
+    const p=freshEmpire();
+    Object.assign(p.tech,{expansion:1,expansionDrive:3,logistics:5});
+    p.expansionUnlocked=true;
+    p.colony.stock={credits:10000,ore:1000,alloy:1000,parts:1000,supplies:1000,data:2000};
+    const f=await fixture(page,baseURL!,{profile:p,noWebgl:true,realClock:true});
+    const world=f.worlds.get(1)!;world.rows[0].owner=f.user;
+    await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+    await page.getByRole('button',{name:'Технологии',exact:true}).click();
+    const panel=page.getByRole('region',{name:'Автономная экспансия',exact:true});
+    const card=panel.getByRole('article',{name:'Модернизация: Колониальные маршрутизаторы',exact:true});
+    const upgrade=card.getByRole('button',{name:'Улучшить: Колониальные маршрутизаторы',exact:true});
+    await expect(card.getByRole('img',{name:'Ранг 3 из 5',exact:true})).toBeVisible();
+    await upgrade.click();
+    await expect.poll(()=>world.account!.profile.tech.expansionDrive).toBe(4);
+    await expect(panel.getByRole('img',{name:'Автоэкспансия: 0 из 2 рабочих смен',exact:true})).toBeVisible();
+    await expect(upgrade).toBeDisabled();
+    world.account!.profile.tech.logistics=6;
+    await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+    await upgrade.click();
+    await expect.poll(()=>world.account!.profile.tech.expansionDrive).toBe(5);
+    await expect(card.getByRole('button',{name:'Завершено: Колониальные маршрутизаторы',exact:true})).toBeDisabled();
+    expect(world.account!.profile.colony.stock.data).toBe(1280);
+    const before=world.rows.filter(s=>s.owner===f.user).length;
+    world.account!.nextShiftAt=await page.evaluate(()=>Date.now());
+    await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+    await expect.poll(()=>world.rows.filter(s=>s.owner===f.user).length).toBe(before+1);
+    await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+    expect(world.rows.filter(s=>s.owner===f.user)).toHaveLength(before+1);
+    await page.reload();
+    await expect(page.getByText('ОБЩИЙ МИР · КОМАНДИР В СЕТИ',{exact:true})).toBeVisible({timeout:45000});
+    await page.getByRole('button',{name:'Технологии',exact:true}).click();
+    await expect(card.getByRole('img',{name:'Ранг 5 из 5',exact:true})).toBeVisible();
+    await expect(panel.getByRole('img',{name:'Автоэкспансия: 0 из 1 рабочих смен',exact:true})).toBeVisible();
+    expect(f.commands.filter(c=>c.op==='research')).toHaveLength(2);
   });
 }

@@ -38,6 +38,7 @@ await db.exec(readFileSync('supabase/migrations/20261210090000_colonial_administ
 await db.exec(readFileSync('supabase/migrations/20261211090000_colonial_expeditions.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261212090000_colonial_expansion_clock.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261213090000_colonial_administration_upgrades.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261214090000_colonial_router_ranks.sql', 'utf8'));
 const state = { db, userId: alice, log: [] };
 globalThis.cgService = pgliteClient(state);
 globalThis.cgUser = alice;
@@ -1010,6 +1011,8 @@ test('old SQL reproduces recurring GET 503 on upgraded auto-expansion; replaceme
   try {
     for (const config of [
       { expansionDrive: 3, colonyFabrication: 0 },
+      { expansionDrive: 4, colonyFabrication: 0 },
+      { expansionDrive: 5, colonyFabrication: 2 },
       { expansionDrive: 0, colonyFabrication: 2 },
     ]) {
       await reset();
@@ -1055,6 +1058,7 @@ test('old SQL reproduces recurring GET 503 on upgraded auto-expansion; replaceme
       );
       await db.exec(readFileSync('supabase/migrations/20261212090000_colonial_expansion_clock.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261213090000_colonial_administration_upgrades.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261214090000_colonial_router_ranks.sql', 'utf8'));
       const recovered = await api.GET(req());
       assert.equal(recovered.status, 200, JSON.stringify(recovered.body));
       assert.equal(recovered.body.account.profile.colony.cycle, p.colony.cycle + 1);
@@ -1070,6 +1074,7 @@ await db.exec(readFileSync('supabase/migrations/20261213090000_colonial_administ
     console.warn = originalWarn;
     await db.exec(readFileSync('supabase/migrations/20261212090000_colonial_expansion_clock.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261213090000_colonial_administration_upgrades.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261214090000_colonial_router_ranks.sql', 'utf8'));
   }
 });
 
