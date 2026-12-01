@@ -30,11 +30,11 @@ export function flatDetails(selected: number, owned: number[], pan: { x: number;
     }
   return [...ids];
 }
-export function localRoutePath(selected: number, visible: number[], zoom: number) {
+export function localRoutePath(selected: number, visible: number[], zoom: number, sight?: ReadonlySet<number>) {
   const ids = new Set(visible);
   let count = 0;
   return GALAXY_ROUTES.filter(
-    ([a, b]) => a === selected || b === selected || (zoom > 3 && ids.has(a) && ids.has(b) && count++ < 2500),
+    ([a, b]) => (!sight || (sight.has(a) && sight.has(b))) && (a === selected || b === selected || (zoom > 3 && ids.has(a) && ids.has(b) && count++ < 2500)),
   )
     .map(([a, b]) => `M${GALAXY[a].x},${GALAXY[a].y}L${GALAXY[b].x},${GALAXY[b].y}`)
     .join('');

@@ -1,7 +1,7 @@
 'use client';
 import { sectorControl, publicInfluenceRows, SYSTEM_REGION, REGION_SIZE } from '@/lib/colonialSectors';
 import dynamic from 'next/dynamic';
-import { memo, useEffect, useMemo, useState, useRef } from 'react';
+import { memo, useEffect, useMemo, useState, useRef, useId } from 'react';
 import {
   GALAXY,
   GALAXY_SIZE,
@@ -12,7 +12,9 @@ import {
   SPECIAL_POINTS,
   type PublicSector,
 } from '@/lib/colonialGalaxy';
-import { ARM_PATHS, CORE_PATH, flatDetails, localRoutePath } from '@/lib/colonialGalaxyRender';
+import { FOG_EXTENT, FOG_RADIUS, GALAXY_DUST } from '@/lib/colonialGalaxyVisibility';
+import { CORE_ROUTES, ARM_CROSSINGS } from '@/lib/colonialGalaxyMap';
+import { ARM_PATHS, flatDetails, localRoutePath } from '@/lib/colonialGalaxyRender';
 import { useGrowingInfluence } from './useGrowingInfluence';
 import type { MapCommand } from './GalaxyScene';
 import { FACTION_COLORS, NEUTRAL_COLOR, PLAYER_COLORS } from './galaxyPalette';
@@ -25,29 +27,78 @@ const Scene = dynamic(() => import('./GalaxyScene'), {
   loading: () => <div className={styles.sceneStatus}>Загрузка 3D-карты…</div>,
 });
 function GalaxyMap({
-  sectors,
+  sectors: allSectors,
+  visibility,
   selected,
   onSelect,
   names = {},
   worldId,
 }: {
   worldId: number;
+  visibility: ReadonlySet<number>;
   sectors: PublicSector[];
   names?: Record<number, string>;
   selected: number;
   onSelect: (id: number) => void;
 }) {
+  const uid = useId().replace(/:/g, '');
+  const fogMask = `fog-mask-${uid}`,
+    fogSoft = `fog-soft-${uid}`,
+    dustGradient = `dust-${uid}`;
+  const sectors = useMemo(
+    () =>
+      allSectors.map((s) =>
+        visibility.has(s.id)
+          ? s
+          : {
+              ...s,
+              relation: 'neutral' as const,
+              color: NEUTRAL_COLOR,
+              name: 'Неизвестная система',
+              garrison: 0,
+              shieldUntil: 0,
+            },
+      ),
+    [allSectors, visibility],
+  );
+  const openings = useMemo(
+    () =>
+      [...visibility]
+        .map((id) => {
+          const s = GALAXY[id],
+            r = FOG_RADIUS;
+          return `M${s.x - r},${s.y}a${r},${r} 0 1,0 ${2 * r},0a${r},${r} 0 1,0 ${-2 * r},0`;
+        })
+        .join(''),
+    [visibility],
+  );
+  const corePath = useMemo(
+    () =>
+      [...CORE_ROUTES, ...ARM_CROSSINGS]
+        .filter(([a, b]) => visibility.has(a) && visibility.has(b))
+        .map(([a, b]) => `M${GALAXY[a].x},${GALAXY[a].y}L${GALAXY[b].x},${GALAXY[b].y}`)
+        .join(''),
+    [visibility],
+  );
   const [webgl, setWebgl] = useState<boolean | null>(null);
   const [flat, setFlat] = useState(false);
   const [hover, setHover] = useState<number | null>(null);
+  useEffect(() => {
+    if (hover !== null && !visibility.has(hover)) setHover(null);
+  }, [visibility, hover]);
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
   const [labels, setLabels] = useState(true);
   const [lanes, setLanes] = useState(true);
   const [sectorGrid, setSectorGrid] = useState(true);
-  const regions = useMemo(() => sectorControl(publicInfluenceRows(sectors)), [sectors]);
-  const selectedRegion = regions.find((s) => s.id === SYSTEM_REGION[selected])!;
+  const regions = useMemo(
+    () => sectorControl(publicInfluenceRows(sectors))
+      .filter((region) => region.systems.some((id) => visibility.has(id)))
+      .map((region) => region.systems.every((id) => visibility.has(id)) ? region : { ...region, owner: null }),
+    [sectors, visibility],
+  );
+  const selectedRegion = regions.find((s) => s.id === SYSTEM_REGION[selected]);
   const [command, setCommand] = useState<MapCommand>({ kind: 'reset', sequence: 0 });
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -84,21 +135,28 @@ function GalaxyMap({
     const q = query.toLocaleLowerCase('ru').trim();
     return GALAXY.filter(
       (s) =>
+        visibility.has(s.id) &&
         index[s.id].includes(q) &&
         (filter === 'all' ||
           (filter === 'own' && sectors[s.id]?.relation === 'own') ||
           (filter === 'frontier' && frontier.has(s.id)) ||
           (filter === 'starts' && s.gateway)),
     );
-  }, [query, index, filter, sectors, frontier]);
-  const details = useMemo(() => flatDetails(selected, owned, pan, zoom), [selected, owned, pan, zoom]);
-  const routes = useMemo(() => localRoutePath(selected, details, zoom), [selected, details, zoom]);
+  }, [query, index, filter, sectors, frontier, visibility]);
+  const details = useMemo(
+    () => flatDetails(selected, owned, pan, zoom).filter((id) => visibility.has(id)),
+    [selected, owned, pan, zoom, visibility],
+  );
+  const routes = useMemo(
+    () => localRoutePath(selected, details, zoom, visibility),
+    [selected, details, zoom, visibility],
+  );
   const influence = useGrowingInfluence(sectors, worldId);
   const colored = useMemo(
     () =>
       Array.from({ length: PLAYER_COLORS.length }, (_, color) =>
         sectors
-          .filter((s) => s.relation !== 'neutral' && s.color === color)
+          .filter((s) => visibility.has(s.id) && s.relation !== 'neutral' && s.color === color)
           .map((s) => `M${GALAXY[s.id].x},${GALAXY[s.id].y}h.01`)
           .join(''),
       ),
@@ -121,6 +179,7 @@ function GalaxyMap({
       }));
   };
   const choose = (id: number) => {
+    if (!visibility.has(id)) return;
     onSelect(id);
     setCommand((c) => ({ kind: 'focus', sequence: c.sequence + 1 }));
     setPan({ x: GALAXY[id].x, y: GALAXY[id].y });
@@ -150,7 +209,7 @@ function GalaxyMap({
   const specialMarkers = useMemo(
     () =>
       visibleSpecialMarkers(
-        SPECIAL_SYSTEMS.map((s) => ({
+        SPECIAL_SYSTEMS.filter((s) => visibility.has(s.id)).map((s) => ({
           id: s.id,
           x: (s.x - pan.x) / markerScale + flatSize / 2,
           y: (s.y - pan.y) / markerScale + flatSize / 2 - 26,
@@ -159,11 +218,17 @@ function GalaxyMap({
         flatSize,
         selected,
       ),
-    [markerScale, pan, flatSize, selected],
+    [markerScale, pan, flatSize, selected, visibility],
   );
 
   return (
-    <div className={styles.mapFrame} role="group" aria-label="Стратегическая карта галактики">
+    <div
+      className={styles.mapFrame}
+      data-visible-systems={visibility.size}
+      data-vision-hops="3"
+      role="group"
+      aria-label="Стратегическая карта галактики"
+    >
       <div className={styles.mapHeader}>
         <div>
           <span className={styles.mapTitle}>Галактический рубеж</span>
@@ -181,17 +246,24 @@ function GalaxyMap({
           {fallback ? 'Включить 3D' : '2D-схема'}
         </button>
       </div>
+      <div className={styles.fogNotice} role="status" aria-label="Обзор карты">
+        Туман войны · 3 перехода от ваших колоний · видно {visibility.size} / {GALAXY_SIZE} систем.
+        {!owned.length && ' До первой колонии открыты только стартовые маяки для высадки.'}
+      </div>
       <div className={styles.galaxyMap}>
         {webgl === null ? (
           <div className={styles.sceneStatus}>Подготовка карты…</div>
         ) : !fallback ? (
           <Scene
             sectors={sectors}
+            visibility={visibility}
             influence={influence}
             regions={sectorGrid ? regions : []}
             names={names}
             selected={selected}
-            onSelect={onSelect}
+            onSelect={(id) => {
+              if (visibility.has(id)) onSelect(id);
+            }}
             onHover={setHover}
             hover={hover}
             command={command}
@@ -217,6 +289,7 @@ function GalaxyMap({
               let nearest = selected,
                 distance = Infinity;
               for (const s of GALAXY) {
+                if (!visibility.has(s.id)) continue;
                 const d = (s.x - point.x) ** 2 + (s.y - point.y) ** 2;
                 if (d < distance) {
                   distance = d;
@@ -243,7 +316,33 @@ function GalaxyMap({
               </radialGradient>
             </defs>
             <ellipse cx="0" cy="0" rx="580" ry="360" fill="url(#galaxy-core)" transform="rotate(25)" />
-            {sectorGrid && regions.map((region) => <rect key={`sector-${region.id}`} x={region.x} y={region.y} width={REGION_SIZE} height={REGION_SIZE} fill={region.owner !== null ? FACTION_COLORS[Number(region.owner)] : 'none'} fillOpacity=".1" stroke={region.owner !== null ? FACTION_COLORS[Number(region.owner)] : '#698393'} strokeOpacity={region.owner !== null ? .6 : .2} strokeWidth="1" vectorEffect="non-scaling-stroke" pointerEvents="none" data-galactic-sector={region.id}><title>{region.name} · {region.count}/{region.systems.length} · {region.contested ? 'оспаривается' : region.owner !== null ? 'полное влияние' : 'независимый'}</title></rect>)}
+            {sectorGrid &&
+              regions.map((region) => (
+                <rect
+                  key={`sector-${region.id}`}
+                  x={region.x}
+                  y={region.y}
+                  width={REGION_SIZE}
+                  height={REGION_SIZE}
+                  fill={region.owner !== null ? FACTION_COLORS[Number(region.owner)] : 'none'}
+                  fillOpacity=".1"
+                  stroke={region.owner !== null ? FACTION_COLORS[Number(region.owner)] : '#698393'}
+                  strokeOpacity={region.owner !== null ? 0.6 : 0.2}
+                  strokeWidth="1"
+                  vectorEffect="non-scaling-stroke"
+                  pointerEvents="none"
+                  data-galactic-sector={region.id}
+                >
+                  <title>
+                    {region.name} · {region.count}/{region.systems.length} ·{' '}
+                    {region.contested
+                      ? 'оспаривается'
+                      : region.owner !== null
+                        ? 'полное влияние'
+                        : 'независимый'}
+                  </title>
+                </rect>
+              ))}
             {influence.map((region) => (
               <g
                 key={`territory${region.color}`}
@@ -292,7 +391,7 @@ function GalaxyMap({
             ))}
             {lanes && (
               <path
-                d={CORE_PATH}
+                d={corePath}
                 fill="none"
                 stroke="#dac998"
                 strokeWidth="1"
@@ -312,26 +411,80 @@ function GalaxyMap({
                 pointerEvents="none"
               />
             )}
+            <defs>
+              <filter id={fogSoft}>
+                <feGaussianBlur stdDeviation="9" />
+              </filter>
+              <mask
+                id={fogMask}
+                maskUnits="userSpaceOnUse"
+                x={-FOG_EXTENT}
+                y={-FOG_EXTENT}
+                width={2 * FOG_EXTENT}
+                height={2 * FOG_EXTENT}
+              >
+                <rect
+                  x={-FOG_EXTENT}
+                  y={-FOG_EXTENT}
+                  width={2 * FOG_EXTENT}
+                  height={2 * FOG_EXTENT}
+                  fill="white"
+                />
+                <path d={openings} fill="black" filter={`url(#${fogSoft})`} />
+              </mask>
+              <radialGradient id={dustGradient}>
+                <stop stopColor="#87a2b8" stopOpacity=".12" />
+                <stop offset=".5" stopColor="#a38a8c" stopOpacity=".055" />
+                <stop offset="1" stopColor="#87a2b8" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+            <rect
+              data-fog-layer="true"
+              x={-FOG_EXTENT}
+              y={-FOG_EXTENT}
+              width={2 * FOG_EXTENT}
+              height={2 * FOG_EXTENT}
+              fill="#080f1e"
+              opacity=".95"
+              mask={`url(#${fogMask})`}
+              pointerEvents="none"
+            />
+            <g data-galaxy-dust="true" pointerEvents="none" aria-hidden="true">
+              {GALAXY_DUST.map((cloud, i) => (
+                <ellipse
+                  key={i}
+                  cx={cloud.x}
+                  cy={cloud.y}
+                  rx={cloud.rx}
+                  ry={cloud.ry}
+                  transform={`rotate(${cloud.angle} ${cloud.x} ${cloud.y})`}
+                  fill={`url(#${dustGradient})`}
+                />
+              ))}
+            </g>
             {labels &&
               influence.flatMap((region) =>
-                region.labels.slice(0, zoom > 3 ? 3 : 1).map((label) => (
-                  <text
-                    key={`owner${label.color}/${label.id}`}
-                    x={label.x}
-                    y={label.y - 260 / zoom}
-                    textAnchor="middle"
-                    fill={FACTION_COLORS[label.color]}
-                    stroke="#141719"
-                    strokeWidth={28 / zoom}
-                    paintOrder="stroke"
-                    fontSize={115 / zoom}
-                    pointerEvents="none"
-                  >
-                    {label.name} · {label.count}
-                  </text>
-                )),
+                region.labels
+                  .filter((label) => visibility.has(label.id))
+                  .slice(0, zoom > 3 ? 3 : 1)
+                  .map((label) => (
+                    <text
+                      key={`owner${label.color}/${label.id}`}
+                      x={label.x}
+                      y={label.y - 260 / zoom}
+                      textAnchor="middle"
+                      fill={FACTION_COLORS[label.color]}
+                      stroke="#141719"
+                      strokeWidth={28 / zoom}
+                      paintOrder="stroke"
+                      fontSize={115 / zoom}
+                      pointerEvents="none"
+                    >
+                      {label.name} · {label.count}
+                    </text>
+                  )),
               )}
-            {labels && (
+            {labels && visibility.has(CORE_ID) && (
               <text
                 x="0"
                 y={110 / zoom}
@@ -483,7 +636,9 @@ function GalaxyMap({
               {label}
             </button>
           ))}
-          <button type="button" aria-pressed={sectorGrid} onClick={() => setSectorGrid((v) => !v)}>Секторы</button>
+          <button type="button" aria-pressed={sectorGrid} onClick={() => setSectorGrid((v) => !v)}>
+            Секторы
+          </button>
           <button type="button" aria-pressed={labels} onClick={() => setLabels((v) => !v)}>
             Имена
           </button>
@@ -505,7 +660,12 @@ function GalaxyMap({
             Свободные системы
           </span>
         </div>
-        <p className={styles.mapLegend} aria-label="Сектор выбранной системы">{selectedRegion.name} · лидер {Math.floor(100 * selectedRegion.count / selectedRegion.systems.length)}% · {selectedRegion.contested ? 'конкурирующие стороны' : selectedRegion.owner !== null ? 'полное влияние' : 'порог влияния 80% без соперников'}</p>
+        {selectedRegion && (
+          <p className={styles.mapLegend} aria-label="Сектор выбранной системы">
+            {selectedRegion.name} · данные в пределах обзора ·{' '}
+            {selectedRegion.contested ? 'конкурирующие стороны' : 'видимая часть сектора'}
+          </p>
+        )}
         <div className={styles.mapLegend} aria-label="Владельцы территорий">
           {influence.map((region) => (
             <span key={region.color} data-owner-color={region.color}>
@@ -522,7 +682,7 @@ function GalaxyMap({
           К моим владениям
         </button>
         <small className={styles.catalogNote}>
-          На обзоре показана галактика; маршруты и соседние системы — при приближении. Названий из каталога:{' '}
+          Поиск и выбор доступны только в пределах обзора; маршруты — при приближении. Названий из каталога:{' '}
           {Object.keys(names).length}. Территория показывает влияние, но не захватывает соседние системы.
         </small>
         <details className={styles.catalog}>
@@ -550,7 +710,7 @@ function GalaxyMap({
                 setPage(0);
               }}
             >
-              <option value="all">Все системы</option>
+              <option value="all">Видимые системы</option>
               <option value="own">Мои владения</option>
               <option value="frontier">Соседние свободные</option>
               <option value="starts">Стартовые маяки</option>

@@ -52,6 +52,7 @@ import {
   type SectorState,
 } from '@/lib/colonialGalaxy';
 import { expandGalaxyView } from '@/lib/colonialGalaxyView';
+import { galaxyVisibility } from '@/lib/colonialGalaxyVisibility';
 import GalaxyMap, { FACTION_COLORS } from './GalaxyMap';
 import { NEUTRAL_COLOR, PLAYER_COLORS } from './galaxyPalette';
 import styles from './Galaxy.module.css';
@@ -125,6 +126,22 @@ export default function GalaxyGame() {
   const [worlds, setWorlds] = useState<
     { id: number; players: number; occupied: number; cycle: number; joined: boolean }[]
   >([]);
+  const worldMenu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const dismiss = (event: PointerEvent) => {
+      if (worldMenu.current && !worldMenu.current.contains(event.target as Node)) worldMenu.current.open = false;
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && worldMenu.current?.open) {
+        event.preventDefault();
+        worldMenu.current.open = false;
+        worldMenu.current.querySelector('summary')?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('keydown', escape);
+    return () => { document.removeEventListener('pointerdown', dismiss); document.removeEventListener('keydown', escape); };
+  }, []);
   const [view, setView] = useState<View>('galaxy');
   const [developmentMode, setDevelopmentMode] = useState<'research' | 'skills'>('research');
   const [selected, setSelected] = useState(0);
@@ -145,7 +162,7 @@ export default function GalaxyGame() {
     const old = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const close = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setExpanded(false);
+      if (e.key === 'Escape' && !e.defaultPrevented) setExpanded(false);
     };
     window.addEventListener('keydown', close);
     return () => {
@@ -427,6 +444,11 @@ export default function GalaxyGame() {
     if (online && (v === 'galaxy' || v === 'ranking')) void refresh();
   };
   const owned = useMemo(() => map.sectors.filter((s) => s.relation === 'own'), [map.sectors]);
+  const sightSources = owned.map((s) => s.id).join(',');
+  const visibility = useMemo(() => galaxyVisibility(sightSources ? sightSources.split(',').map(Number) : []), [sightSources]);
+  useEffect(() => {
+    if (!visibility.has(selected)) setSelected(visibility.values().next().value ?? 0);
+  }, [visibility, selected]);
   const occupied = useMemo(() => map.sectors.filter((s) => s.relation !== 'neutral'), [map.sectors]);
   const factionShares = useMemo(() => {
     const shares = new Array<number>(PLAYER_COLORS.length).fill(0);
@@ -557,64 +579,8 @@ export default function GalaxyGame() {
           ↻
         </button>
       </header>
-      <div className={styles.worldToolbar}>
-        <label>
-          Зеркало мира{' '}
-          <select
-            aria-label="Зеркало мира"
-            value={worldId}
-            onChange={(e) => chooseWorld(Number(e.target.value))}
-          >
-            {!worlds.length && <option value={worldId}>Мир {worldId}</option>}
-            {worlds.map((w) => (
-              <option key={w.id} value={w.id}>
-                Мир {w.id} · {w.players}/15 пилотов
-                {w.joined ? ' · ваше участие' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
-        <span>
-          {worlds.length ? (
-            <>
-              {GALAXY_SIZE} систем · занято {occupied.length} · рекорд смен:{' '}
-              {worlds.find((w) => w.id === worldId)?.cycle ?? 0}
-            </>
-          ) : (
-            'Данные мира ещё не загружены'
-          )}
-        </span>
-        {user && readStatus === 'ready' && !account && (
-          <button type="button" disabled={busy} onClick={() => void joinWorld(worldId)}>
-            Вступить в этот мир
-          </button>
-        )}
-        {user && readStatus === 'ready' && (
-          <button type="button" disabled={busy} onClick={() => void joinWorld(0)}>
-            Найти свободный мир
-          </button>
-        )}
-        {!user && <Link href="/login">Войти для участия</Link>}
-      </div>
-      <div className={styles.statusLine}>
-        <span className={readStatus === 'ready' && online ? styles.connected : styles.training}>
-          {user === undefined
-            ? 'ПРОВЕРКА СЕССИИ'
-            : readStatus !== 'ready'
-              ? readStatus === 'loading'
-                ? 'ПОДКЛЮЧЕНИЕ К МИРУ'
-                : 'НЕТ СВЯЗИ · ПОВТОРНОЕ ПОДКЛЮЧЕНИЕ'
-              : online && account
-                ? 'ОБЩИЙ МИР · КОМАНДИР В СЕТИ'
-                : online
-                  ? 'НАБЛЮДАТЕЛЬ · ВСТУПИТЕ ДЛЯ УЧАСТИЯ'
-                  : 'НАБЛЮДАТЕЛЬ · УЧАСТИЕ ТОЛЬКО ПОСЛЕ ВХОДА'}
-        </span>
-        <span>Автосмена каждые 10 минут · в том числе вне игры</span>
-        {!online && <Link href="/login">Войти в общий мир ↗</Link>}
-      </div>
-      <div className={`${styles.workspace} ${view === 'research' || view === 'civil' ? styles.researchWorkspace : ''}`}>
-        <nav className={styles.rail} aria-label="Разделы стратегии">
+      <div className={styles.commandNavigation}>
+        <nav className={styles.topNavigation} aria-label="Разделы стратегии">
           {tabs.map(([v, label, icon]) => (
             <button
               type="button"
@@ -629,6 +595,73 @@ export default function GalaxyGame() {
             </button>
           ))}
         </nav>
+        <details className={styles.worldMenu} ref={worldMenu}>
+          <summary aria-label="Информация о мире">
+            <span aria-hidden="true" className={readStatus === 'ready' ? styles.connected : styles.training}>●</span>
+            Мир {worldId} <span aria-hidden="true">⌄</span>
+            {readStatus === 'retrying' && <small>Нет связи</small>}
+          </summary>
+          <div className={styles.worldPopover}>
+            <div className={styles.worldToolbar}>
+              <label>
+                Зеркало мира{' '}
+                <select
+                  aria-label="Зеркало мира"
+                  value={worldId}
+                  onChange={(e) => chooseWorld(Number(e.target.value))}
+                >
+                  {!worlds.length && <option value={worldId}>Мир {worldId}</option>}
+                  {worlds.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      Мир {w.id} · {w.players}/15 пилотов
+                      {w.joined ? ' · ваше участие' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <span>
+                {worlds.length ? (
+                  <>
+                    {GALAXY_SIZE} систем · занято {occupied.length} · рекорд смен:{' '}
+                    {worlds.find((w) => w.id === worldId)?.cycle ?? 0}
+                  </>
+                ) : (
+                  'Данные мира ещё не загружены'
+                )}
+              </span>
+              {user && readStatus === 'ready' && !account && (
+                <button type="button" disabled={busy} onClick={() => void joinWorld(worldId)}>
+                  Вступить в этот мир
+                </button>
+              )}
+              {user && readStatus === 'ready' && (
+                <button type="button" disabled={busy} onClick={() => void joinWorld(0)}>
+                  Найти свободный мир
+                </button>
+              )}
+              {!user && <Link href="/login">Войти для участия</Link>}
+            </div>
+            <div className={styles.statusLine}>
+              <span className={readStatus === 'ready' && online ? styles.connected : styles.training}>
+                {user === undefined
+                  ? 'ПРОВЕРКА СЕССИИ'
+                  : readStatus !== 'ready'
+                    ? readStatus === 'loading'
+                      ? 'ПОДКЛЮЧЕНИЕ К МИРУ'
+                      : 'НЕТ СВЯЗИ · ПОВТОРНОЕ ПОДКЛЮЧЕНИЕ'
+                    : online && account
+                      ? 'ОБЩИЙ МИР · КОМАНДИР В СЕТИ'
+                      : online
+                        ? 'НАБЛЮДАТЕЛЬ · ВСТУПИТЕ ДЛЯ УЧАСТИЯ'
+                        : 'НАБЛЮДАТЕЛЬ · УЧАСТИЕ ТОЛЬКО ПОСЛЕ ВХОДА'}
+              </span>
+              <span>Автосмена каждые 10 минут · в том числе вне игры</span>
+              {!online && <Link href="/login">Войти в общий мир ↗</Link>}
+            </div>
+          </div>
+        </details>
+      </div>
+      <div className={`${styles.workspace} ${view === 'research' || view === 'civil' ? styles.researchWorkspace : ''}`}>
         <div className={styles.center}>
           {error && (
             <div className={styles.error} role="alert">
@@ -667,10 +700,12 @@ export default function GalaxyGame() {
             <>
               {view === 'galaxy' && (
                 <GalaxyMap
+                  key={worldId}
                   worldId={worldId}
+                  visibility={visibility}
                   sectors={map.sectors}
                   selected={selected}
-                  onSelect={setSelected}
+                  onSelect={(id) => { if (visibility.has(id)) setSelected(id); }}
                   names={catalogNames}
                 />
               )}
@@ -995,6 +1030,13 @@ export default function GalaxyGame() {
                     базу. Выжившие возвращаются по таймеру и до возвращения не защищают владения.
                     Резерв атакующего не участвует в вылете. Укрепление не продлевает щит.
                   </p>
+                  <h2>Туман войны</h2>
+                  <p>Карта открыта в пределах трёх переходов по связям от ваших колоний, а не по
+                    расстоянию на экране. После потери или оставления колонии обзор пересчитывается;
+                    посещённые ранее системы не остаются открытыми. До первой колонии видны только
+                    стартовые маяки для высадки. Скрытые системы не выбираются и не находятся в
+                    навигаторе карты. Это визуальный обзор карты: публичный рейтинг и серверные
+                    правила владения не изменены.</p>
                   <h2>Общий мир и приватность</h2>
                   <p>
                     Карта обновляется каждые 15 секунд в открытой игре, при возвращении во вкладку и после
@@ -1036,7 +1078,9 @@ export default function GalaxyGame() {
           )}
         </div>
         <aside className={styles.inspector}>
-          {view === 'colony' && game ? (
+          {!visibility.has(selected) && view !== 'colony' ? (
+            <p>Система скрыта туманом войны. Обзор — три перехода от ваших колоний.</p>
+          ) : view === 'colony' && game ? (
             <>
               <div className={styles.inspectorHeading}>
                 <small>УПРАВЛЕНИЕ ПЛОЩАДКОЙ</small>
