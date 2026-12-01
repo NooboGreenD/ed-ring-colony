@@ -24,7 +24,7 @@ export default function NavyResearchTree({
   const affordable =
     profile.colony.stock.supplies >= node.cost.supplies && profile.colony.stock.credits >= node.cost.credits;
   const point = (branch: number, tier: number) => {
-    const a = ((-90 + branch * 60) * Math.PI) / 180,
+    const a = ((-90 + branch * (360 / Object.keys(NAVY_BRANCHES).length)) * Math.PI) / 180,
       r = 105 + tier * 50;
     return { x: 460 + Math.cos(a) * r, y: 460 + Math.sin(a) * r };
   };
@@ -32,10 +32,12 @@ export default function NavyResearchTree({
     <section className={styles.console} aria-label="Доктрины адмиралтейства">
       <header className={styles.heading}>
         <div>
-          <small>АДМИРАЛТЕЙСТВО / 36 ИССЛЕДОВАНИЙ</small>
+          <small>АДМИРАЛТЕЙСТВО / {NAVY_RESEARCH.length} ИССЛЕДОВАНИЙ</small>
           <h2>Доктрины флота</h2>
         </div>
-        <b>{done.size} / 36</b>
+        <b>
+          {done.size} / {NAVY_RESEARCH.length}
+        </b>
       </header>
       <div className={styles.stats}>
         <span>
@@ -84,7 +86,7 @@ export default function NavyResearchTree({
             style={{ minWidth: 580 * zoom }}
             viewBox="0 0 920 920"
             role="group"
-            aria-label="Радиальное дерево развития флота: шесть веток"
+            aria-label="Радиальное дерево развития флота: семь веток"
           >
             {[170, 270, 370].map((r) => (
               <circle

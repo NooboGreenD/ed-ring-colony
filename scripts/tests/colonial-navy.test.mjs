@@ -54,12 +54,12 @@ function run(p, command, sectors = rows(), time = now) {
   return r.profile;
 }
 
-test('36 unique one-time navy nodes form six complete chains, with supplies and credits only', () => {
-  assert.equal(NAVY_RESEARCH.length, 36);
-  assert.equal(new Set(NAVY_RESEARCH.map((n) => n.id)).size, 36);
+test('39 unique one-time navy nodes form seven complete chains, with supplies and credits only', () => {
+  assert.equal(NAVY_RESEARCH.length, 39);
+  assert.equal(new Set(NAVY_RESEARCH.map((n) => n.id)).size, 39);
   for (const branch of Object.keys(NAVY_BRANCHES)) {
     const chain = NAVY_RESEARCH.filter((n) => n.branch === branch);
-    assert.equal(chain.length, 6);
+    assert.equal(chain.length, branch==='exploration'?3:6);
     chain.forEach((n, i) => {
       assert.equal(n.parent, i ? chain[i - 1].id : null);
       assert.deepEqual(Object.keys(n.cost).sort(), ['credits', 'supplies']);

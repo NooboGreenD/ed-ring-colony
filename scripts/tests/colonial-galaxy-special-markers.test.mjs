@@ -9,8 +9,8 @@ import {
 
 test('each special system has a distinct, type-specific icon, including occupied sites', () => {
   assert.deepEqual(Object.keys(SPECIAL_MARKERS).sort(), Object.keys(SPECIAL_POINTS).sort());
-  assert.equal(new Set(Object.values(SPECIAL_MARKERS).map((m) => m.path)).size, 4);
-  assert.equal(new Set(Object.values(SPECIAL_MARKERS).map((m) => m.color)).size, 4);
+  assert.equal(new Set(Object.values(SPECIAL_MARKERS).map((m) => m.path)).size, 5);
+  assert.equal(new Set(Object.values(SPECIAL_MARKERS).map((m) => m.color)).size, 5);
   assert.equal(SPECIAL_SYSTEMS.length, GALAXY.filter((s) => s.special).length);
   assert.ok(SPECIAL_SYSTEMS.length > 250);
   assert.ok(SPECIAL_SYSTEMS.every((s) => SPECIAL_MARKERS[s.special] && !s.gateway));

@@ -75,7 +75,7 @@ async function overview(
         color: s.owner ? palette.get(s.owner)! : NEUTRAL_COLOR,
         garrison: s.owner ? s.garrison : 0,
         development: s.owner ? (s.development ?? 1) : 0,
-        shieldUntil: s.owner ? s.shieldUntil : 0,
+        shieldUntil: s.shieldUntil,
         version: s.version,
       })),
     leaderboard: rank.data ?? [],

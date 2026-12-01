@@ -15,6 +15,54 @@ export const ACHIEVEMENT_TIERS = [
   { name: 'Золото', roman: 'III', color: '#edc371', points: 50 },
 ] as const;
 export const ACHIEVEMENTS = {
+  scouts: {
+    name: 'Исследовательский корпус',
+    description: 'Построенные исследовательские корабли.',
+    unit: 'кораблей',
+    category: 'fleet',
+    icon: 'fleet',
+    thresholds: [1, 5, 10],
+  },
+  surveyed: {
+    name: 'Картограф неизведанного',
+    description: 'Уникальные системы, посещённые исследователями.',
+    unit: 'систем',
+    category: 'galaxy',
+    icon: 'exploration',
+    thresholds: [10, 100, 1000],
+  },
+  piratesFound: {
+    name: 'Красные сигнатуры',
+    description: 'Обнаруженные исследователями пиратские позиции.',
+    unit: 'систем',
+    category: 'space',
+    icon: 'battle',
+    thresholds: [1, 5, 20],
+  },
+  piratesDefeated: {
+    name: 'Охотник на пиратов',
+    description: 'Пиратские базы, уничтоженные основным флотом.',
+    unit: 'баз',
+    category: 'fleet',
+    icon: 'battle',
+    thresholds: [1, 5, 20],
+  },
+  scoutEscapes: {
+    name: 'Ускользнувший',
+    description: 'Успешные уходы исследователей от пиратов.',
+    unit: 'спасений',
+    category: 'space',
+    icon: 'exploration',
+    thresholds: [1, 3, 10],
+  },
+  alienRelics: {
+    name: 'Наследие чужих',
+    description: 'Захваченные системы с инопланетными реликвиями.',
+    unit: 'захватов',
+    category: 'science',
+    icon: 'science',
+    thresholds: [1, 5, 10],
+  },
   foundation: {
     name: 'Первая колония',
     description: 'Максимум построенных объектов одновременно. Стройплощадки не считаются.',
@@ -214,6 +262,12 @@ export function achievementValues(p: Empire, owned?: readonly Owned[]): Record<A
   );
   const ships = p.fleet ? Object.values(p.fleet.ships).reduce((a, b) => a + b, 0) : 0;
   const current: Record<AchievementId, number> = {
+    scouts: p.exploration?.built ?? 0,
+    surveyed: p.exploration?.surveyed.length ?? 0,
+    piratesFound: p.exploration?.knownPirates.length ?? 0,
+    piratesDefeated: p.exploration?.victories ?? 0,
+    scoutEscapes: p.exploration?.escaped ?? 0,
+    alienRelics: p.exploration?.relics ?? 0,
     foundation: sites.filter(Boolean).length,
     builder: Math.max(0, ...sites.map((s, i) => (s ? levels[i] : 0))),
     industrialist: setLevel,

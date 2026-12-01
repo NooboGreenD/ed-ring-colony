@@ -93,7 +93,14 @@ export function fleetMapPose(f: Fleet, now: number) {
   const position = fleetMapPosition(f, now);
   if (!position) return null;
   const v = f.voyage;
-  if (!v) return { ...position, yaw: 0, bearing: 180, moving: false };
+  if (!v)
+    return {
+      ...position,
+      height: GALAXY[f.location ?? f.plan?.home ?? 0].height,
+      yaw: 0,
+      bearing: 180,
+      moving: false,
+    };
   const progress =
     Math.max(0, Math.min(1, (now - v.startedAt) / (v.arrivesAt - v.startedAt))) * (v.route.length - 1);
   const i = Math.min(v.route.length - 2, Math.floor(progress));
@@ -103,6 +110,7 @@ export function fleetMapPose(f: Fleet, now: number) {
     dy = b.y - a.y;
   return {
     ...position,
+    height: a.height + (b.height - a.height) * (progress - i),
     yaw: shipYaw(dx, dy),
     bearing: svgShipBearing(dx, dy),
     moving: now >= v.startedAt && now < v.arrivesAt,

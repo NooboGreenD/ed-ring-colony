@@ -2,6 +2,8 @@
 import { useId } from 'react';
 import type { AchievementIcon } from '@/lib/colonialAchievements';
 const glyphs: Record<AchievementIcon, string> = {
+  exploration: 'M24 4 40 38 24 30 8 38Z M24 13v12 M5 10h9M9 6v8',
+  battle: 'M8 6 40 38M40 6 8 38M4 32l12 12M32 44l12-12M8 6l9 3-6 6Zm32 0-9 3 6 6Z',
   colony: 'M8 37V21l16-10 16 10v16H8Zm10 0V25h12v12M24 4v7M17 8h14',
   builder: 'M6 40h36M10 40V17h12v23m4 0V7h12v33M14 23h4m-4 7h4M30 14h4m-4 7h4m-4 7h4',
   industry: 'M5 40V20l13 6V15l13 7V7h7l4 33H5ZM11 33h4m7 0h4m7 0h4',

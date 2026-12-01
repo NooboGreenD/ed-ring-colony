@@ -1,4 +1,7 @@
 'use client';
+import GalaxyPirates from './GalaxyPirates';
+import GalaxyScouts from './GalaxyScouts';
+import type { Exploration } from '@/lib/colonialExploration';
 import { galaxyStarSprite } from '@/lib/colonialGalaxyVolume';
 import GalaxyAtmosphere from './GalaxyAtmosphere';
 import GalaxySky from './GalaxySky';
@@ -186,7 +189,7 @@ function Influence({ regions, labels }: { regions: InfluenceRegion[]; labels: bo
   return (
     <>
       {regions.map((region) => (
-        <group key={region.color}>
+        <group key={region.key}>
           <TerritorySurface region={region} />
           {labels &&
             region.labels.slice(0, 1).map((label) => (
@@ -589,9 +592,13 @@ export default function GalaxyScene({
   lanes,
   onFailure,
   names = {},
-  fleet, now = 0,
+  fleet,
+  exploration,
+  now = 0,
 }: {
-  fleet?: Fleet; now?: number;
+  fleet?: Fleet;
+  exploration?: Exploration;
+  now?: number;
   sectors: PublicSector[];
   visibility: ReadonlySet<number>;
   influence: InfluenceRegion[];
@@ -675,7 +682,9 @@ export default function GalaxyScene({
           )}
           <SpecialPlaces visibility={visibility} selected={selected} names={names} onSelect={onSelect} />
           <Labels visibility={visibility} selected={selected} hover={hover} enabled={labels} names={names} />
-          {fleet&&<GalaxyFleetRoute fleet={fleet} now={now}/>}
+          <GalaxyPirates sectors={sectors} selected={selected} />
+          <GalaxyScouts exploration={exploration} />
+          {fleet && <GalaxyFleetRoute fleet={fleet} now={now} />}
           <Camera command={command} selected={selected} owned={owned} />
         </Suspense>
       </Canvas>

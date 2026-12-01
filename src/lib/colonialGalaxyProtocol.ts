@@ -47,13 +47,25 @@ export function parseGalaxyCommand(raw: unknown): {
   else if (raw.op === 'fleetTactics' && exact(raw, [...head, 'tactics']) && validBattleOrders(raw.tactics))
     command = { op: 'fleetTactics', tactics: raw.tactics };
   else if (
-    raw.op === 'fleetMove' &&
+    (raw.op === 'fleetMove' || raw.op === 'scoutBuild') &&
     exact(raw, [...head, 'sector']) &&
     Number.isInteger(raw.sector) &&
     Number(raw.sector) >= 0 &&
     Number(raw.sector) < GALAXY_SIZE
   )
-    command = { op: 'fleetMove', sector: raw.sector as number };
+    command = { op: raw.op, sector: raw.sector as number };
+  else if (
+    raw.op === 'scoutOrder' &&
+    exact(raw, [...head, 'id', 'mode']) &&
+    Number.isSafeInteger(raw.id) &&
+    Number(raw.id) > 0 &&
+    ['explore', 'recall', 'pause', 'scrap'].includes(String(raw.mode))
+  )
+    command = {
+      op: 'scoutOrder',
+      id: raw.id as number,
+      mode: raw.mode as 'explore' | 'recall' | 'pause' | 'scrap',
+    };
   else if (
     raw.op === 'commanderTalent' &&
     exact(raw, [...head, 'id', 'talent']) &&
