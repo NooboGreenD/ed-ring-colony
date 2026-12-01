@@ -1,5 +1,5 @@
 'use client';
-import { sectorControl, publicInfluenceRows, SYSTEM_REGION, REGION_SIZE } from '@/lib/colonialSectors';
+import { sectorControl, publicInfluenceRows, SYSTEM_REGION, regionVertices } from '@/lib/colonialSectors';
 import dynamic from 'next/dynamic';
 import { memo, useEffect, useMemo, useState, useRef, useId } from 'react';
 import {
@@ -12,6 +12,7 @@ import {
   SPECIAL_POINTS,
   type PublicSector,
 } from '@/lib/colonialGalaxy';
+import { ownershipOverview } from '@/lib/colonialGalaxyCamera';
 import { FOG_EXTENT, FOG_RADIUS, GALAXY_DUST } from '@/lib/colonialGalaxyVisibility';
 import { CORE_ROUTES, ARM_CROSSINGS } from '@/lib/colonialGalaxyMap';
 import { ARM_PATHS, flatDetails, localRoutePath } from '@/lib/colonialGalaxyRender';
@@ -93,15 +94,31 @@ function GalaxyMap({
   const [lanes, setLanes] = useState(true);
   const [sectorGrid, setSectorGrid] = useState(true);
   const regions = useMemo(
-    () => sectorControl(publicInfluenceRows(sectors))
-      .filter((region) => region.systems.some((id) => visibility.has(id)))
-      .map((region) => region.systems.every((id) => visibility.has(id)) ? region : { ...region, owner: null }),
+    () =>
+      sectorControl(publicInfluenceRows(sectors))
+        .filter((region) => region.systems.some((id) => visibility.has(id)))
+        .map((region) =>
+          region.systems.every((id) => visibility.has(id)) ? region : { ...region, owner: null },
+        ),
     [sectors, visibility],
   );
   const selectedRegion = regions.find((s) => s.id === SYSTEM_REGION[selected]);
-  const [command, setCommand] = useState<MapCommand>({ kind: 'reset', sequence: 0 });
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [command, setCommand] = useState<MapCommand>({
+    kind: 'reset',
+    sequence: 0,
+  });
+  const [initialView] = useState(() =>
+    ownershipOverview(
+      allSectors.filter((s) => s.relation === 'own').map((s) => s.id),
+      selected,
+    ),
+  );
+  const autoFramed = useRef(initialView.owned);
+  const [zoom, setZoom] = useState(initialView.zoom);
+  const [pan, setPan] = useState({
+    x: initialView.target[0] * 14,
+    y: initialView.target[2] * 14,
+  });
   useEffect(() => {
     try {
       const canvas = document.createElement('canvas');
@@ -113,6 +130,13 @@ function GalaxyMap({
     }
   }, []);
   const owned = useMemo(() => sectors.filter((s) => s.relation === 'own').map((s) => s.id), [sectors]);
+  useEffect(() => {
+    if (autoFramed.current || !owned.length) return;
+    const frame = ownershipOverview(owned, selected);
+    autoFramed.current = true;
+    setPan({ x: frame.target[0] * 14, y: frame.target[2] * 14 });
+    setZoom(frame.zoom);
+  }, [owned, selected]);
   const frontier = useMemo(
     () =>
       new Set(
@@ -167,6 +191,10 @@ function GalaxyMap({
     if (kind === 'reset') {
       setZoom(1);
       setPan({ x: 0, y: 0 });
+    } else if (kind === 'home') {
+      const frame = ownershipOverview(owned, selected);
+      setPan({ x: frame.target[0] * 14, y: frame.target[2] * 14 });
+      setZoom(frame.zoom);
     } else if (kind === 'in') setZoom((z) => Math.min(64, z * 1.6));
     else if (kind === 'out') setZoom((z) => Math.max(0.7, z / 1.6));
     else if (kind === 'focus') {
@@ -234,7 +262,7 @@ function GalaxyMap({
           <span className={styles.mapTitle}>Галактический рубеж</span>
           <small>
             {GALAXY_SIZE} систем · {GALAXY_ARMS} рукавов ·{' '}
-            {fallback ? 'резервная 2D-схема' : 'объёмная карта'} · округлые территории
+            {fallback ? 'резервная 2D-схема' : 'объёмная карта · гекс-секторы'} · округлые территории
           </small>
         </div>
         <button
@@ -318,12 +346,11 @@ function GalaxyMap({
             <ellipse cx="0" cy="0" rx="580" ry="360" fill="url(#galaxy-core)" transform="rotate(25)" />
             {sectorGrid &&
               regions.map((region) => (
-                <rect
+                <polygon
                   key={`sector-${region.id}`}
-                  x={region.x}
-                  y={region.y}
-                  width={REGION_SIZE}
-                  height={REGION_SIZE}
+                  points={regionVertices(region)
+                    .map((p) => p.join(','))
+                    .join(' ')}
                   fill={region.owner !== null ? FACTION_COLORS[Number(region.owner)] : 'none'}
                   fillOpacity=".1"
                   stroke={region.owner !== null ? FACTION_COLORS[Number(region.owner)] : '#698393'}
@@ -341,7 +368,7 @@ function GalaxyMap({
                         ? 'полное влияние'
                         : 'независимый'}
                   </title>
-                </rect>
+                </polygon>
               ))}
             {influence.map((region) => (
               <g
@@ -412,6 +439,11 @@ function GalaxyMap({
               />
             )}
             <defs>
+              <radialGradient id={`fog-edge-${uid}`}>
+                <stop stopColor="#080f1e" stopOpacity=".95" />
+                <stop offset=".6" stopColor="#080f1e" stopOpacity=".86" />
+                <stop offset="1" stopColor="#080f1e" stopOpacity="0" />
+              </radialGradient>
               <filter id={fogSoft}>
                 <feGaussianBlur stdDeviation="9" />
               </filter>
@@ -444,8 +476,7 @@ function GalaxyMap({
               y={-FOG_EXTENT}
               width={2 * FOG_EXTENT}
               height={2 * FOG_EXTENT}
-              fill="#080f1e"
-              opacity=".95"
+              fill={`url(#fog-edge-${uid})`}
               mask={`url(#${fogMask})`}
               pointerEvents="none"
             />
@@ -648,7 +679,11 @@ function GalaxyMap({
         </div>
         <div className={styles.mapLegend}>
           <span>
-            <i style={{ background: FACTION_COLORS[sectors[owned[0]]?.color ?? 0] }} />
+            <i
+              style={{
+                background: FACTION_COLORS[sectors[owned[0]]?.color ?? 0],
+              }}
+            />
             Ваши владения
           </span>
           <span>
@@ -678,7 +713,7 @@ function GalaxyMap({
           ⌂ Зелёные маяки — старт новых пилотов · значки над звёздами — особые места с бонусом владельцу ·
           захваты только по линиям маршрутов
         </p>
-        <button type="button" disabled={!owned.length} onClick={() => choose(owned[0])}>
+        <button type="button" disabled={!owned.length} onClick={() => move('home')}>
           К моим владениям
         </button>
         <small className={styles.catalogNote}>

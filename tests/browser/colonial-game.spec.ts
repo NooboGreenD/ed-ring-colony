@@ -3,6 +3,7 @@ import { freshFleet } from '../../src/lib/colonialFleet';
 import { DYSON_REQUIRED, DYSON_STAGES } from '../../src/lib/colonialMegastructures';
 import { NEUTRAL_COLOR } from '../../src/lib/colonialGalaxyPalette';
 import { galaxyVisibility } from '../../src/lib/colonialGalaxyVisibility';
+import { ownershipOverview, ownershipCameraPose } from '../../src/lib/colonialGalaxyCamera';
 import { GALAXY_NEIGHBORS, STARTER_IDS } from '../../src/lib/colonialGalaxyMap';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { test, expect, type Page } from '@playwright/test';
@@ -533,10 +534,10 @@ test('Expanded spiral: clicking a point-cloud star selects its real sector', asy
       .getByText('Сол · ⌂ Старт', { exact: true }),
   ).toBeVisible();
   const box = (await canvas.boundingBox())!;
-  const camera = new PerspectiveCamera(50, box.width / box.height, 0.1, 3000),
-    fit = 1 / Math.min(1, box.width / box.height);
-  camera.position.set(0, 430 * fit, 150 * fit);
-  camera.lookAt(0, 0, 0);
+  const camera = new PerspectiveCamera(50, box.width / box.height, 0.1, 3000);
+  const pose = ownershipCameraPose([0,30],0,box.width/box.height);
+  camera.position.set(...pose.position);
+  camera.lookAt(...pose.target);
   camera.updateMatrixWorld();
   const point = new Vector3(...systemPosition(30)).project(camera);
   await page.mouse.click(box.x + ((point.x + 1) * box.width) / 2, box.y + ((1 - point.y) * box.height) / 2);
@@ -2323,7 +2324,7 @@ for (const width of [1440, 390]) {
       (window as unknown as { galaxyShaderSources: string[] }).galaxyShaderSources = sources;
       const original = WebGL2RenderingContext.prototype.shaderSource;
       WebGL2RenderingContext.prototype.shaderSource = function(shader, source) {
-        if (source.includes('noiseAtlas') || source.includes('gl_PointCoord')) sources.push(source);
+        if (source.includes('noiseAtlas') || source.includes('gl_PointCoord') || source.includes('skyDirection')) sources.push(source);
         return original.call(this, shader, source);
       };
     });
@@ -2335,6 +2336,9 @@ for (const width of [1440, 390]) {
     await expect.poll(async () => (await sources()).some((s) => s.includes('const int STEPS=32'))).toBe(true);
     await expect.poll(async () => (await sources()).some((s) => s.includes('const int STEPS=16'))).toBe(true);
     expect((await sources()).some((s) => s.includes('gl_PointCoord') && /#define USE_MAP\b/.test(s))).toBe(true);
+    expect((await sources()).some((s) => s.includes('skyDirection') && s.includes('float star='))).toBe(true);
+    await canvas.screenshot({path:`.cache/galaxy-ownership-opening-${width}.png`});
+    await page.getByRole('button',{name:'Обзор галактики',exact:true}).click();
     const overview = await canvas.screenshot({path:`.cache/galaxy-volume-above-${width}.png`});
     const bounds = (await canvas.boundingBox())!;
     await page.mouse.move(bounds.x+bounds.width*.5, bounds.y+bounds.height*.5);
@@ -2357,6 +2361,32 @@ for (const width of [1440, 390]) {
     expect(f.writes).toBe(0);
     expect(f.worlds.get(1)!.account).toEqual(before);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const width of [390,1440]) {
+  test(`Hex sector scheme opens over holdings, preserves navigation on refresh and restores home at ${width}px`, async ({page,baseURL}) => {
+    test.setTimeout(90000);
+    await page.setViewportSize({width,height:1000});
+    const errors:string[]=[];
+    page.on('pageerror',(error)=>errors.push(error.message));
+    const f=await fixture(page,baseURL!,{owned:[15000],noWebgl:true});
+    const svg=page.getByRole('img',{name:'Резервная схема галактики'});
+    const view=ownershipOverview([15000],15000);
+    const box=`${-2600/view.zoom+view.target[0]*14} ${-2600/view.zoom+view.target[2]*14} ${5200/view.zoom} ${5200/view.zoom}`;
+    await expect(svg).toHaveAttribute('viewBox',box);
+    const hexes=svg.locator('[data-galactic-sector]');
+    expect(await hexes.count()).toBeGreaterThan(0);
+    expect(await hexes.evaluateAll((nodes)=>nodes.every((node)=>node.tagName==='polygon' && node.getAttribute('points')!.split(' ').length===6 && node.getAttribute('data-galactic-sector')!.startsWith('hex:')))).toBe(true);
+    await page.getByRole('button',{name:'Обзор галактики',exact:true}).click();
+    await expect(svg).toHaveAttribute('viewBox','-2600 -2600 5200 5200');
+    await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+    await expect(svg).toHaveAttribute('viewBox','-2600 -2600 5200 5200');
+    await page.getByRole('button',{name:'К моим владениям',exact:true}).click();
+    await expect(svg).toHaveAttribute('viewBox',box);
+    await svg.screenshot({path:`.cache/galaxy-hex-home-${width}.png`});
+    expect(f.writes).toBe(0);
     expect(errors).toEqual([]);
   });
 }
