@@ -1754,7 +1754,7 @@
   max-width: 100%;
 }
 
-/* Research owns its inspector: do not reserve the strategic sector sidebar. */
+/* Research and civilian operations own their content: no strategic sector sidebar. */
 .researchWorkspace {
   grid-template-columns: 60px minmax(0, 1fr);
 }

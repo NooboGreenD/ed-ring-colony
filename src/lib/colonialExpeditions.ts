@@ -3,8 +3,17 @@ import type { Empire, Technology } from './colonialGalaxy.ts';
 import { RESOURCE_NAMES, type Stock, type Resource } from './colonialGame.ts';
 import { skillRank } from './colonialEmpireSkills.ts';
 
+export const EXPEDITION_CATEGORIES = {
+  exploration: { name: 'Разведка', icon: 'pathfinder' },
+  industry: { name: 'Промышленность', icon: 'extraction' },
+  science: { name: 'Наука', icon: 'scientist' },
+  relief: { name: 'Помощь', icon: 'engineer' },
+  commerce: { name: 'Торговля', icon: 'economy' },
+} as const;
+export type ExpeditionCategory = keyof typeof EXPEDITION_CATEGORIES;
 export const EXPEDITION_MISSIONS = {
   debris: {
+    category: 'exploration',
     name: 'Разведка обломков',
     tag: 'БЛИЖНИЙ СЕКТОР',
     description: 'Обследование старого орбитального поля. Быстрый рейс за рудой и находками.',
@@ -15,6 +24,7 @@ export const EXPEDITION_MISSIONS = {
     requires: [],
   },
   mining: {
+    category: 'industry',
     name: 'Астероидная разработка',
     tag: 'ДОБЫЧА',
     description: 'Высадка автоматических буров в богатом металлами поясе.',
@@ -25,6 +35,7 @@ export const EXPEDITION_MISSIONS = {
     requires: [{ tech: 'logistics', rank: 1 }],
   },
   salvage: {
+    category: 'relief',
     name: 'Спасательная операция',
     tag: 'УТИЛИЗАЦИЯ',
     description: 'Возврат промышленного оборудования с покинутой станции.',
@@ -35,6 +46,7 @@ export const EXPEDITION_MISSIONS = {
     requires: [{ tech: 'shipyard', rank: 1 }],
   },
   survey: {
+    category: 'science',
     name: 'Научная экспедиция',
     tag: 'ИССЛЕДОВАНИЯ',
     description: 'Исследование сигнала на границе системы. Данные для лабораторий колонии.',
@@ -45,6 +57,7 @@ export const EXPEDITION_MISSIONS = {
     requires: [{ tech: 'logistics', rank: 2 }],
   },
   trade: {
+    category: 'commerce',
     name: 'Дальний торговый рейс',
     tag: 'КОНТРАКТ',
     description: 'Разовая доставка груза на дальнюю станцию за кредитное вознаграждение.',
@@ -55,6 +68,180 @@ export const EXPEDITION_MISSIONS = {
     requires: [
       { tech: 'economy', rank: 3 },
       { tech: 'logistics', rank: 2 },
+    ],
+  },
+  beacon: {
+    category: 'exploration',
+    name: 'Калибровка маяков',
+    tag: 'НАВИГАЦИЯ',
+    description: 'Проверка навигационных маяков на ближних маршрутах. Короткий рейс за данными.',
+    minutes: 3,
+    supplies: 10,
+    rewards: { credits: 25, data: 4 },
+    xp: 3,
+    requires: [],
+  },
+  courier: {
+    category: 'commerce',
+    name: 'Срочная почта',
+    tag: 'КУРЬЕР',
+    description: 'Доставка гражданской корреспонденции соседнему аванпосту. Быстрый оборот кредитов.',
+    minutes: 8,
+    supplies: 18,
+    rewards: { credits: 105 },
+    xp: 6,
+    requires: [],
+  },
+  ice: {
+    category: 'industry',
+    name: 'Ледовый караван',
+    tag: 'ЛЕДЯНОЙ ПОЯС',
+    description:
+      'Заготовка льда и минералов для гидропоники. Пополняет снабжение, но связывает группу надолго.',
+    minutes: 20,
+    supplies: 24,
+    rewards: { ore: 18, supplies: 54 },
+    xp: 9,
+    requires: [{ tech: 'logistics', rank: 1 }],
+  },
+  rescue: {
+    category: 'relief',
+    name: 'Поиск спасательных капсул',
+    tag: 'СПАСЕНИЕ',
+    description: 'Эвакуация гражданского экипажа. Благодарность станции и координаторский опыт.',
+    minutes: 12,
+    supplies: 22,
+    rewards: { credits: 70, parts: 6 },
+    xp: 16,
+    requires: [],
+  },
+  relay: {
+    category: 'science',
+    name: 'Архив ретранслятора',
+    tag: 'АРХИВ',
+    description: 'Снятие резервных копий заброшенного ретранслятора без вмешательства в общую сеть.',
+    minutes: 18,
+    supplies: 30,
+    rewards: { data: 24, parts: 4 },
+    xp: 11,
+    requires: [{ tech: 'logistics', rank: 1 }],
+  },
+  metals: {
+    category: 'industry',
+    name: 'Редкие металлы',
+    tag: 'ПЕРЕРАБОТКА',
+    description: 'Сбор концентрата в плотном астероидном поле. Основная награда — сплавы.',
+    minutes: 35,
+    supplies: 55,
+    rewards: { ore: 30, alloy: 50 },
+    xp: 17,
+    requires: [{ tech: 'shipyard', rank: 1 }],
+  },
+  hospital: {
+    category: 'relief',
+    name: 'Гуманитарный коридор',
+    tag: 'МЕДИЦИНА',
+    description: 'Сопровождение медицинского груза к удалённому поселению. Много опыта, скромная оплата.',
+    minutes: 25,
+    supplies: 42,
+    rewards: { credits: 100, data: 10 },
+    xp: 32,
+    requires: [{ tech: 'logistics', rank: 1 }],
+  },
+  cartography: {
+    category: 'exploration',
+    name: 'Картография туманности',
+    tag: 'КАРТОГРАФИЯ',
+    description: 'Измерение безопасных гражданских маршрутов. Не захватывает территории на общей карте.',
+    minutes: 40,
+    supplies: 58,
+    rewards: { credits: 120, data: 38 },
+    xp: 24,
+    requires: [{ tech: 'logistics', rank: 2 }],
+  },
+  workshop: {
+    category: 'relief',
+    name: 'Мобильная мастерская',
+    tag: 'РЕМОНТ',
+    description: 'Восстановление гражданского дока в обмен на запасные узлы. Не меняет здания своей колонии.',
+    minutes: 50,
+    supplies: 76,
+    rewards: { credits: 160, parts: 46 },
+    xp: 26,
+    requires: [{ tech: 'shipyard', rank: 2 }],
+  },
+  exchange: {
+    category: 'commerce',
+    name: 'Промышленный обмен',
+    tag: 'ОБМЕН',
+    description: 'Доставка контрактных грузов промышленному консорциуму. Оплата компонентами и сплавами.',
+    minutes: 45,
+    supplies: 68,
+    rewards: { credits: 180, parts: 28, alloy: 24 },
+    xp: 21,
+    requires: [{ tech: 'economy', rank: 2 }],
+  },
+  comet: {
+    category: 'science',
+    name: 'Проба кометного ядра',
+    tag: 'ЭКЗОХИМИЯ',
+    description: 'Длительный сбор образцов на нестабильной орбите. Исследования и минералы для лабораторий.',
+    minutes: 75,
+    supplies: 98,
+    rewards: { data: 72, ore: 45 },
+    xp: 34,
+    requires: [{ tech: 'logistics', rank: 3 }],
+  },
+  foundry: {
+    category: 'industry',
+    name: 'Перезапуск плавильни',
+    tag: 'ИНФРАСТРУКТУРА',
+    description:
+      'Помощь независимой плавильне в запуске оборудования. Крупная партия сплавов после возвращения.',
+    minutes: 90,
+    supplies: 125,
+    rewards: { alloy: 110, parts: 20 },
+    xp: 38,
+    requires: [{ tech: 'shipyard', rank: 3 }],
+  },
+  observatory: {
+    category: 'science',
+    name: 'Дежурство обсерватории',
+    tag: 'ГЛУБОКИЙ КОСМОС',
+    description: 'Долгая серия наблюдений вдали от помех. Максимум данных вместо быстрой прибыли.',
+    minutes: 120,
+    supplies: 150,
+    rewards: { data: 125, credits: 160 },
+    xp: 48,
+    requires: [{ tech: 'logistics', rank: 3 }],
+  },
+  convoy: {
+    category: 'commerce',
+    name: 'Межсекторный конвой',
+    tag: 'КОНСОРЦИУМ',
+    description: 'Крупный гражданский контракт. Высокая выплата ценой длительной занятости группы.',
+    minutes: 100,
+    supplies: 155,
+    rewards: { credits: 1150, supplies: 25 },
+    xp: 40,
+    requires: [
+      { tech: 'economy', rank: 4 },
+      { tech: 'logistics', rank: 3 },
+    ],
+  },
+  pioneer: {
+    category: 'exploration',
+    name: 'Поддержка первопроходцев',
+    tag: 'ДАЛЬНИЙ РУБЕЖ',
+    description:
+      'Доставка оборудования научному лагерю на дальнем рубеже. Разнообразный груз и большой опыт без основания колонии.',
+    minutes: 180,
+    supplies: 210,
+    rewards: { credits: 450, ore: 80, parts: 55, data: 65 },
+    xp: 70,
+    requires: [
+      { tech: 'logistics', rank: 3 },
+      { tech: 'shipyard', rank: 2 },
     ],
   },
 } as const;
@@ -68,8 +255,15 @@ export type ExpeditionFlight = {
   rewards: Partial<Stock>;
   xp: number;
 };
-export type ExpeditionReport = ExpeditionFlight & { credited: Partial<Stock>; settledAt: number };
-export type ExpeditionState = { nextId: number; active: ExpeditionFlight[]; reports: ExpeditionReport[] };
+export type ExpeditionReport = ExpeditionFlight & {
+  credited: Partial<Stock>;
+  settledAt: number;
+};
+export type ExpeditionState = {
+  nextId: number;
+  active: ExpeditionFlight[];
+  reports: ExpeditionReport[];
+};
 export const expeditionCapacity = (p: Empire) => 1 + skillRank(p, 'dispatcher');
 export function expeditionOffer(p: Empire, mission: ExpeditionMission) {
   const m = EXPEDITION_MISSIONS[mission];
@@ -98,9 +292,45 @@ export function expeditionOffer(p: Empire, mission: ExpeditionMission) {
             : null;
   return { duration, supplies, rewards, xp: m.xp, requirements, reason };
 }
+/** Catalog preferences are local UI only; dispatch always recalculates the offer. */
+export function expeditionCatalog(
+  p: Empire,
+  options: {
+    category?: ExpeditionCategory | 'all';
+    search?: string;
+    availableOnly?: boolean;
+    reward?: Resource | 'all';
+    sort?: 'duration' | 'xp' | 'supplies';
+  } = {},
+) {
+  const query = (options.search ?? '').trim().toLocaleLowerCase('ru-RU');
+  return (Object.keys(EXPEDITION_MISSIONS) as ExpeditionMission[])
+    .map((id) => ({
+      id,
+      mission: EXPEDITION_MISSIONS[id],
+      offer: expeditionOffer(p, id),
+    }))
+    .filter(
+      ({ mission, offer }) =>
+        (!options.category || options.category === 'all' || mission.category === options.category) &&
+        (!query ||
+          `${mission.name} ${mission.description} ${mission.tag}`
+            .toLocaleLowerCase('ru-RU')
+            .includes(query)) &&
+        (!options.availableOnly || !offer.reason) &&
+        (!options.reward || options.reward === 'all' || (offer.rewards[options.reward] ?? 0) > 0),
+    )
+    .sort((a, b) =>
+      options.sort === 'xp'
+        ? b.offer.xp - a.offer.xp
+        : options.sort === 'supplies'
+          ? a.offer.supplies - b.offer.supplies
+          : a.offer.duration - b.offer.duration,
+    );
+}
 export function planExpedition(p: Empire, mission: ExpeditionMission, now: number): ExpeditionFlight {
   if (!Object.hasOwn(EXPEDITION_MISSIONS, mission)) throw Error('Неизвестная экспедиция.');
-  if (!Number.isSafeInteger(now) || now < 1 || now > 8640000000000000 - 3600000)
+  if (!Number.isSafeInteger(now) || now < 1 || now > 8640000000000000 - 180 * 60000)
     throw Error('Некорректное время отправления.');
   const offer = expeditionOffer(p, mission);
   if (offer.reason) throw Error(offer.reason);

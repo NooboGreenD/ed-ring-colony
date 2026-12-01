@@ -60,10 +60,11 @@ const ColonyScene = dynamic(() => import('./ColonyScene'), {
   ssr: false,
   loading: () => <p>Загрузка 3D-орбиты…</p>,
 });
-type View = 'outposts' | 'galaxy' | 'colony' | 'research' | 'achievements' | 'ranking' | 'guide' | 'dyson' | 'navy';
+type View = 'outposts' | 'galaxy' | 'colony' | 'research' | 'achievements' | 'ranking' | 'guide' | 'dyson' | 'navy' | 'civil';
 const tabs: [View, string, string][] = [
   ['galaxy', 'Галактика', '✧'],
   ['colony', 'Колония', '◉'],
+  ['civil', 'Гражданские операции', '⌁'],
   ['outposts', 'Колонии', '◎'],
   ['research', 'Технологии', '⌬'],
   ['dyson', 'Сфера Дайсона', '☼'],
@@ -612,7 +613,7 @@ export default function GalaxyGame() {
         <span>Автосмена каждые 10 минут · в том числе вне игры</span>
         {!online && <Link href="/login">Войти в общий мир ↗</Link>}
       </div>
-      <div className={`${styles.workspace} ${view === 'research' ? styles.researchWorkspace : ''}`}>
+      <div className={`${styles.workspace} ${view === 'research' || view === 'civil' ? styles.researchWorkspace : ''}`}>
         <nav className={styles.rail} aria-label="Разделы стратегии">
           {tabs.map(([v, label, icon]) => (
             <button
@@ -688,6 +689,15 @@ export default function GalaxyGame() {
                 </section>
               )}
               {view === 'outposts' && profile && <OutpostPanel profile={profile} sectors={map.sectors} selected={selected} names={catalogNames} busy={busy || clockPending} onSelect={setSelected} send={(c) => void send(c)} />}
+              {view === 'civil' && profile && (
+                <ExpeditionPanel
+                  profile={profile}
+                  onResearch={() => changeView('research')}
+                  now={online ? serverNow : now}
+                  busy={busy || clockPending}
+                  send={send}
+                />
+              )}
               {view === 'colony' && game && (
                 <section className={styles.colony}>
                   <div className={styles.sectionHeading}>
@@ -775,14 +785,6 @@ export default function GalaxyGame() {
                       </button>
                     ))}
                   </div>
-                  {profile && (
-                    <ExpeditionPanel
-                      profile={profile}
-                      now={online ? serverNow : now}
-                      busy={busy || clockPending}
-                      send={send}
-                    />
-                  )}
                   <div className={styles.market}>
                     <h2>Торговая биржа</h2>
                     <details>
@@ -1011,6 +1013,15 @@ export default function GalaxyGame() {
                     Захват 80% всех систем сектора при полном отсутствии соперников даёт влияние на весь
                     сектор и дополнительный доход, включая нейтральные системы. Это не меняет их владельцев
                     и не выдаёт опыт колонизации. Появление соперника сразу отменяет полный контроль.
+                  </p>
+                  <h2>Гражданские операции</h2>
+                  <p>
+                    Экспедиционный центр вынесен в отдельный раздел «Гражданские операции».
+                    20 контрактов: разведка, промышленность, наука, помощь и торговля. Выбирайте
+                    нужную награду и длительность; снабжение списывается при отправке. Группы
+                    возвращаются автоматически, в том числе после выхода. Навыки диспетчера,
+                    руководителя экспедиций, интенданта и искателя ценностей улучшают новые рейсы. Гражданские миссии
+                    не занимают боевой флот, не захватывают системы и не ремонтируют свою колонию.
                   </p>
                   <h2>Прокачка</h2>
                   <p>

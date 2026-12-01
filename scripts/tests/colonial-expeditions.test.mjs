@@ -11,6 +11,8 @@ import {
   EXPEDITION_MISSIONS,
   expeditionOffer,
   expeditionCapacity,
+  expeditionCatalog,
+  EXPEDITION_CATEGORIES,
   settleExpeditionReturns,
 } from '../../src/lib/colonialExpeditions.ts';
 import { parseGalaxyCommand } from '../../src/lib/colonialGalaxyProtocol.ts';
@@ -28,7 +30,7 @@ const funded = () => {
   return p;
 };
 
-test('five discrete missions charge supplies once, freeze server time/rewards, preserve unrelated state and survive reload', () => {
+test('twenty discrete missions charge supplies once, freeze server time/rewards, preserve unrelated state and survive reload', () => {
   for (const [mission, m] of Object.entries(EXPEDITION_MISSIONS)) {
     const p = funded(),
       before = structuredClone(p),
@@ -209,4 +211,99 @@ test('legacy saves are unchanged and malformed expedition histories cannot be re
   const completed = settleExpeditionReturns(valid, now + 300000).profile;
   completed.expeditions.reports[0].credited.credits = 100;
   assert.equal(restoreEmpire(completed), null);
+});
+
+test('civilian catalog adds fifteen missions with five useful directions and distinct rewards', () => {
+  const missions = Object.values(EXPEDITION_MISSIONS);
+  assert.equal(missions.length, 20);
+  for (const category of Object.keys(EXPEDITION_CATEGORIES))
+    assert.equal(missions.filter((m) => m.category === category).length, 4);
+  assert.equal(new Set(missions.map((m) => JSON.stringify(m.rewards))).size, 20);
+  assert.equal(Math.min(...missions.map((m) => m.minutes)), 3);
+  assert.equal(Math.max(...missions.map((m) => m.minutes)), 180);
+  assert.ok(missions.some((m) => m.rewards.supplies > m.supplies));
+  assert.ok(missions.some((m) => m.xp >= 70));
+});
+test('catalog filters compose, sort without mutating profile and reflect authoritative dispatch gates', () => {
+  const p = funded(), before = structuredClone(p);
+  assert.equal(expeditionCatalog(p).length, 20);
+  assert.equal(expeditionCatalog(p, { category: 'science' }).length, 4);
+  assert.deepEqual(expeditionCatalog(p, { search: '  КОМЕТНОГО  ' }).map((m) => m.id), ['comet']);
+  const list = expeditionCatalog(p, { category: 'industry', reward: 'supplies', availableOnly: true });
+  assert.deepEqual(list.map((m) => m.id), ['ice']);
+  for (const sort of ['duration', 'xp', 'supplies']) {
+    const offers = expeditionCatalog(p, { sort }).map((m) => m.offer[sort]);
+    for (let i = 1; i < offers.length; i++)
+      assert.ok(sort === 'xp' ? offers[i] <= offers[i-1] : offers[i] >= offers[i-1]);
+  }
+  assert.deepEqual(p, before);
+  const occupied = dispatch(p);
+  assert.equal(expeditionCatalog(occupied, { availableOnly: true }).length, 0);
+  assert.equal(expeditionCatalog(occupied).length, 20);
+  p.colony.stock.supplies = 0;
+  assert.equal(expeditionCatalog(p, { availableOnly: true }).length, 0);
+});
+test('every civilian mission returns once, caps stock and rejects forged saved rewards and timers', () => {
+  for (const mission of Object.keys(EXPEDITION_MISSIONS)) {
+    const p = dispatch(funded(), mission), flight = p.expeditions.active[0];
+    const copy = structuredClone(p);
+    assert.equal(settleExpeditionReturns(p, flight.returnsAt - 1).completed, 0);
+    for (const key of Object.keys(p.colony.stock)) p.colony.stock[key] = 99999;
+    const settled = settleExpeditionReturns(p, flight.returnsAt);
+    assert.equal(settled.completed, 1);
+    assert.equal(settled.profile.xp, p.xp + flight.xp);
+    assert.ok(restoreEmpire(settled.profile));
+    for (const key of Object.keys(flight.rewards)) {
+      assert.equal(settled.profile.colony.stock[key], 100000);
+      assert.equal(settled.profile.expeditions.reports[0].credited[key], 1);
+    }
+    assert.equal(settleExpeditionReturns(settled.profile, flight.returnsAt + 1).profile, settled.profile);
+    for (const change of ['rewards', 'timer', 'supplies', 'xp']) {
+      const forged = structuredClone(copy), f = forged.expeditions.active[0];
+      if (change === 'rewards') f.rewards.credits = 99999;
+      if (change === 'timer') f.returnsAt--;
+      if (change === 'supplies') f.supplies = 0;
+      if (change === 'xp') f.xp++;
+      assert.equal(restoreEmpire(forged), null, `${mission}: ${change}`);
+    }
+  }
+});
+
+test('all twenty missions use frozen skill bonuses and remain restorable after later upgrades', () => {
+  for (let rank = 0; rank <= 3; rank++) {
+    for (const [mission, m] of Object.entries(EXPEDITION_MISSIONS)) {
+      const p = funded();
+      p.xp = 10000;
+      p.skills = { quartermaster: 1, scientist: 1, pathfinder: rank, provisioner: rank, scavenger: rank };
+      const n = dispatch(p, mission), f = n.expeditions.active[0];
+      assert.equal(f.returnsAt - f.sentAt, m.minutes * 60000 * (100 - 10 * rank) / 100);
+      assert.equal(f.supplies, Math.ceil(m.supplies * (100 - 10 * rank) / 100));
+      for (const [key, value] of Object.entries(m.rewards))
+        assert.equal(f.rewards[key], Math.floor(value * (100 + 10 * rank) / 100));
+      assert.equal(f.xp, m.xp);
+      n.skills.pathfinder = 3;
+      n.skills.provisioner = 3;
+      n.skills.scavenger = 3;
+      assert.ok(restoreEmpire(n), `${mission}: rank ${rank}`);
+    }
+  }
+});
+test('three-hour civilian mission settles identically in bounded catch-up and sequential shifts', () => {
+  const initial = dispatch(funded(), 'pioneer');
+  initial.colony.seed = 0;
+  const due = now + SHIFT_MS, finish = now + 19 * SHIFT_MS;
+  const batch = advanceDueEmpire(initial, due, finish, context);
+  let p = initial;
+  for (let at = due; at <= finish; at += SHIFT_MS) {
+    p = settleExpeditionReturns(p, at).profile;
+    p = applyEmpire(p, { op: 'action', action: { type: 'advance' } }, { ...context, now: at, training: true }).profile;
+  }
+  assert.deepEqual(batch.profile, p);
+  let chunk = advanceDueEmpire(initial, due, finish, context, 5);
+  assert.equal(chunk.profile.expeditions.active.length, 1);
+  while (chunk.nextShiftAt <= finish)
+    chunk = advanceDueEmpire(chunk.profile, chunk.nextShiftAt, finish, context, 5);
+  assert.deepEqual(chunk.profile, batch.profile);
+  assert.equal(chunk.profile.expeditions.reports[0].mission, 'pioneer');
+  assert.equal(settleExpeditionReturns(chunk.profile, finish).completed, 0);
 });
