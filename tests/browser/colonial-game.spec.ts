@@ -2115,3 +2115,40 @@ for (const width of [390, 1440]) {
     expect(f.commands.filter(c=>c.op==='research')).toHaveLength(2);
   });
 }
+
+for (const width of [390, 1440]) {
+  test(`Galaxy 429 cooldown preserves progress and blocks manual, navigation and polling retries at ${width}px`, async ({ page, baseURL }) => {
+    test.setTimeout(90000);
+    await page.setViewportSize({width,height:1000});
+    const f=await fixture(page,baseURL!,{noWebgl:true});
+    const before=structuredClone(f.worlds.get(1)!.account);
+    await page.clock.pauseAt((await page.evaluate(()=>Date.now()))+1000);
+    let limited=true, reads=0;
+    await page.route('**/api/colonial-galaxy?**',async route=>{
+      if(route.request().method()!=='GET') return route.fallback();
+      reads++;
+      if(limited) return route.fulfill({status:429,headers:{'Retry-After':'60'},json:{error:'Слишком много запросов.'}});
+      return route.fallback();
+    });
+    await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+    const alert=page.getByRole('alert').filter({hasText:'Слишком много запросов.'});
+    await expect(alert).toBeVisible();
+    await expect(alert.getByRole('status')).toContainText('Повторное подключение через');
+    await expect(alert.getByRole('button',{name:'Обновить',exact:true})).toBeDisabled();
+    await expect(page.getByRole('button',{name:'Обновить галактику',exact:true})).toBeDisabled();
+    await expect(page.getByRole('button',{name:'Основать форпост',exact:true})).toBeDisabled();
+    await page.getByRole('button',{name:'Влияние',exact:true}).click();
+    await page.getByRole('button',{name:'Галактика',exact:true}).click();
+    await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    await page.clock.fastForward(59000);
+    expect(reads).toBe(1);
+    expect(f.worlds.get(1)!.account).toEqual(before);
+    limited=false;
+    await page.clock.fastForward(16000);
+    await expect.poll(()=>reads).toBe(2);
+    await expect(alert).toHaveCount(0);
+    await expect(page.getByRole('button',{name:'Основать форпост',exact:true})).toBeEnabled();
+    expect(f.worlds.get(1)!.account).toEqual(before);
+    expect(f.writes).toBe(0);
+  });
+}

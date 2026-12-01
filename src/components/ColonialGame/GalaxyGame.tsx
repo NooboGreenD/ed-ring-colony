@@ -132,7 +132,7 @@ export default function GalaxyGame() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [readStatus, setReadStatus] = useState<'loading' | 'ready' | 'retrying'>('loading');
-  const retryRead = useRef({ failures: 0, nextAt: 0 });
+  const retryRead = useRef<{ failures: number; nextAt: number; limitedUntil?: number }>({ failures: 0, nextAt: 0 });
   const readController = useRef<AbortController | null>(null);
   const [notice, setNotice] = useState('');
   const [now, setNow] = useState(Date.now());
@@ -215,12 +215,15 @@ export default function GalaxyGame() {
   }, []);
   async function refresh(force = true) {
     if (identity.current === undefined || locked.current || refreshing.current) return;
+    // Even explicit refresh/tab navigation must respect a server rate-limit cooldown.
+    if (Date.now() < (retryRead.current.limitedUntil ?? 0)) return;
     if (!force && Date.now() < retryRead.current.nextAt) return;
     refreshing.current = true;
     const controller = new AbortController();
     readController.current = controller;
     const timeout = setTimeout(() => controller.abort(), GALAXY_READ_TIMEOUT);
     let retryAfter: string | null = null;
+    let rateLimited = false;
     const gen = epoch.current,
       read = ++ticket.current;
     setBusy(true);
@@ -233,6 +236,7 @@ export default function GalaxyGame() {
         controller.signal,
       );
       retryAfter = r.headers.get('Retry-After');
+      rateLimited = r.status === 429;
       const d = await r.json().catch(() => ({ error: 'Нет связи с сервером галактики.' }));
       if (gen !== epoch.current || read !== ticket.current) return;
       if (!r.ok) throw Error(d.error || 'Нет связи с галактикой.');
@@ -254,7 +258,8 @@ export default function GalaxyGame() {
       if (gen === epoch.current && read === ticket.current) {
         setReadStatus('retrying');
         const failures = retryRead.current.failures + 1;
-        retryRead.current = { failures, nextAt: Date.now() + galaxyReadRetryDelay(failures, retryAfter) };
+        const nextAt = Date.now() + galaxyReadRetryDelay(failures, retryAfter);
+        retryRead.current = { failures, nextAt, limitedUntil: rateLimited ? nextAt : undefined };
         setError(
           controller.signal.aborted
             ? 'Сервер галактики не ответил вовремя. Подключение будет повторено.'
@@ -278,6 +283,7 @@ export default function GalaxyGame() {
   const map = world;
   const game = useMemo(() => (profile ? industryColony(profile) : undefined), [profile]);
   const serverNow = now + offset;
+  const rateLimitWait = Math.max(0, Math.ceil(((retryRead.current.limitedUntil ?? 0) - now) / 1000));
   const owner = user ?? 'spectator';
   const sectors: SectorState[] = useMemo(
     () =>
@@ -305,7 +311,7 @@ export default function GalaxyGame() {
   }, [user, localReady]); // eslint-disable-line react-hooks/exhaustive-deps
   function chooseWorld(id: number) {
     readController.current?.abort();
-    retryRead.current = { failures: 0, nextAt: 0 };
+    retryRead.current = { failures: 0, nextAt: retryRead.current.limitedUntil ?? 0, limitedUntil: retryRead.current.limitedUntil };
     setReadStatus('loading');
     worldRef.current = id;
     epoch.current++;
@@ -543,7 +549,7 @@ export default function GalaxyGame() {
         <button
           type="button"
           className={styles.refresh}
-          disabled={busy}
+          disabled={busy || rateLimitWait > 0}
           onClick={() => void refresh()}
           aria-label="Обновить галактику"
         >
@@ -633,7 +639,8 @@ export default function GalaxyGame() {
                     : 'Профиль ещё не загружен — это не означает потерю участия или прогресса.'}
                 </p>
               )}
-              <button type="button" disabled={busy} onClick={() => void refresh()}>
+              {rateLimitWait > 0 && <p role="status">Повторное подключение через {rateLimitWait} сек.</p>}
+              <button type="button" disabled={busy || rateLimitWait > 0} onClick={() => void refresh()}>
                 Обновить
               </button>
             </div>
@@ -651,7 +658,7 @@ export default function GalaxyGame() {
                   ? 'Загружаем вашу колонию и общую карту…'
                   : 'Не удалось загрузить мир с сервера. Подключение повторяется автоматически; локальные данные не заменяют ваш профиль.'}
               </p>
-              <button type="button" disabled={busy} onClick={() => void refresh()}>
+              <button type="button" disabled={busy || rateLimitWait > 0} onClick={() => void refresh()}>
                 Повторить подключение
               </button>
             </div>

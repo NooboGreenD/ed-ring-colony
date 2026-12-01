@@ -285,7 +285,12 @@ test('Origin/content-type/size/rate limits reject invalid requests; missing migr
     400,
   );
   globalThis.cgRate = false;
-  assert.equal((await read()).status, 429);
+  const limitedRead = await read();
+  assert.equal(limitedRead.status, 429);
+  assert.equal(limitedRead.headers['Retry-After'], '60');
+  const limitedWrite = await api.POST(req({ worldId: 1, version: 0, worldVersion: 1, ...claim }));
+  assert.equal(limitedWrite.status, 429);
+  assert.equal(limitedWrite.headers['Retry-After'], '60');
   globalThis.cgRate = true;
   const original = globalThis.cgService;
   globalThis.cgService = {
