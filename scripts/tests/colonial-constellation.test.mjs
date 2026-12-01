@@ -42,18 +42,18 @@ function ready() {
 }
 
 test('expansion research changes interval, exact rounded bill and new infrastructure for each rank', () => {
-  for (let rank = 0; rank <= 3; rank++) {
+  for (let rank = 0; rank <= 5; rank++) {
     const p = ready(),
       sectors = rows();
     Object.assign(p.tech, {
       expansionDrive: rank,
-      colonyLogistics: rank,
+      colonyLogistics: Math.min(rank, 3),
       colonyFabrication: Math.min(rank, 2),
     });
     const rules = autoExpansionRules(p);
     assert.deepEqual(rules, {
       interval: 6 - rank,
-      discount: 10 * rank,
+      discount: 10 * Math.min(rank, 3),
       development: 1 + Math.min(rank, 2),
     });
     const until = now + (rules.interval - 2) * SHIFT_MS;
@@ -252,11 +252,42 @@ test('legacy saves receive zero new tech without changing ownership rewards, XP 
   assert.deepEqual(restored.colonizationRewards, [0]);
   assert.deepEqual(p, before);
   for (const [key, value] of [
-    ['expansionDrive', 4],
+    ['expansionDrive', 6],
     ['colonyLogistics', -1],
     ['colonyFabrication', 3],
     ['tradeNexus', 2],
     ['scienceNexus', 0.5],
   ])
     assert.equal(restoreEmpire({ ...restored, tech: { ...restored.tech, [key]: value } }), null);
+});
+
+
+test('router ranks IV and V are paid, require logistics V/VI, survive restore and cannot exceed one founding per shift', () => {
+  let p=ready(); p.tech.expansionDrive=3; p.tech.logistics=4;
+  const sectors=rows();
+  const research=()=>applyEmpire(p,{op:'research',tech:'expansionDrive'},{user,sectors,now}).profile;
+  assert.throws(research,/Требуется/);
+  p.tech.logistics=5;
+  const before=structuredClone(p);
+  p=research();
+  assert.equal(p.tech.expansionDrive,4);
+  assert.equal(p.colony.stock.data,before.colony.stock.data-320);
+  assert.equal(p.colony.stock.credits,before.colony.stock.credits-1280);
+  assert.throws(research,/Требуется/);
+  p.tech.logistics=6;
+  p=research();
+  assert.equal(p.tech.expansionDrive,5);
+  assert.equal(p.colony.stock.data,before.colony.stock.data-720);
+  assert.equal(p.colony.stock.credits,before.colony.stock.credits-2880);
+  assert.ok(restoreEmpire(p));
+  assert.throws(research,/Максимальный/);
+  // A previously stalled six-shift timer cannot found six systems at once.
+  p.expansionProgress=6;
+  const one=advanceDueEmpire(p,now,now,{user,sectors});
+  assert.equal(one.sectors.length,1);
+  assert.equal(one.profile.expansionProgress,0);
+  const paused=advanceDueEmpire({...p,expansionPaused:true},now,now,{user,sectors});
+  assert.equal(paused.sectors.length,0);
+  const empty=structuredClone(p);empty.colony.stock.parts=0;
+  assert.equal(advanceDueEmpire(empty,now,now,{user,sectors}).sectors.length,0);
 });

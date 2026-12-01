@@ -20,7 +20,7 @@ import {
 } from '../../src/lib/colonialResearchTree.ts';
 import { developmentMap, DEVELOPMENT_BRANCHES } from '../../src/lib/colonialDevelopmentTree.ts';
 
-test('research graph covers all 53 real technologies and 187 separated sequential rank nodes', () => {
+test('research graph covers all 53 real technologies and 189 separated sequential rank nodes', () => {
   assert.deepEqual([...RESEARCH_ORDER].sort(), Object.keys(TECH).sort());
   const plan = developmentMap(
     RESEARCH_ORDER.map((id) => ({
@@ -54,7 +54,7 @@ test('research graph covers all 53 real technologies and 187 separated sequentia
       .nodes[id].ranks;
     assert.ok(finished.every((r) => r.state === 'learned'));
   }
-  assert.equal(total, 187);
+  assert.equal(total, 189);
 });
 
 test('UI availability and prices agree with authoritative research commands; graph adds no invented gates', () => {
@@ -160,7 +160,7 @@ test('research selection and future-node preview are read-only; only the explici
     before = structuredClone(p);
   const h = await mount('src/components/ColonialGame/ResearchTree.tsx', props);
   try {
-    assert.equal(h.dom.window.document.querySelectorAll('[data-tree-rank]').length, 187);
+    assert.equal(h.dom.window.document.querySelectorAll('[data-tree-rank]').length, 189);
     const icons = new Set(
       [...h.dom.window.document.querySelectorAll('[data-development-icon]')].map((e) =>
         e.getAttribute('data-development-icon'),

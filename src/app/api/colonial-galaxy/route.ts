@@ -119,7 +119,7 @@ export async function GET(request: Request) {
         120,
       )
     )
-      return json({ error: 'Слишком много запросов.' }, 429);
+      return json({ error: 'Слишком много запросов. Подключение будет повторено автоматически.' }, 429, { 'Retry-After': '60' });
     const worldId = Number(new URL(request.url).searchParams.get('world') ?? 1);
     if (!Number.isSafeInteger(worldId) || worldId < 1 || worldId > 2147483647)
       return json({ error: 'Некорректный мир.' }, 400);
@@ -167,7 +167,7 @@ export async function POST(request: Request) {
     const { user } = await authFromRequest(request);
     if (!user) return json({ error: 'Войдите в аккаунт проекта.' }, 401);
     if (!checkRateLimit(`colonial-galaxy:write:${user.id}`, 90))
-      return json({ error: 'Слишком много приказов.' }, 429);
+      return json({ error: 'Слишком много приказов.' }, 429, { 'Retry-After': '60' });
     let parsed, worldId: number;
     const svc = createServiceClient();
     try {
@@ -177,7 +177,7 @@ export async function POST(request: Request) {
       if (raw.op === 'join') {
         if (Object.keys(raw).sort().join(',') !== 'op,worldId') throw Error('Некорректное вступление.');
         if (!checkRateLimit(`colonial-galaxy:join:${user.id}`, 5))
-          return json({ error: 'Слишком много вступлений. Попробуйте позже.' }, 429);
+          return json({ error: 'Слишком много вступлений. Попробуйте позже.' }, 429, { 'Retry-After': '60' });
         const joined = await svc.rpc('colonial_world_join', {
           p_user: user.id,
           p_requested: worldId,
