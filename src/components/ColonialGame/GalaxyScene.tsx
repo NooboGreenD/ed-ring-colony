@@ -1,4 +1,6 @@
 'use client';
+import SectorOverlay from './SectorOverlay';
+import type { RegionControl } from '@/lib/colonialSectors';
 import {
   Component,
   Suspense,
@@ -500,6 +502,7 @@ function ContextHealth({ onFailure }: { onFailure: () => void }) {
 export default function GalaxyScene({
   sectors,
   influence,
+  regions = [],
   selected,
   onSelect,
   onHover,
@@ -512,6 +515,7 @@ export default function GalaxyScene({
 }: {
   sectors: PublicSector[];
   influence: InfluenceRegion[];
+  regions?: RegionControl[];
   selected: number;
   onSelect: (id: number) => void;
   onHover: (id: number | null) => void;
@@ -540,6 +544,7 @@ export default function GalaxyScene({
         <ContextHealth onFailure={onFailure} />
         <Suspense fallback={null}>
           <Background />
+          {regions.length > 0 && <SectorOverlay regions={regions} />}
           <Routes selected={selected} lanes={lanes} />
           <Influence regions={influence} labels={labels} />
           <Systems sectors={sectors} onSelect={onSelect} onHover={onHover} />

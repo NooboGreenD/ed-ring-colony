@@ -1,9 +1,9 @@
 .shell {
   --border: #3a3d40;
   --muted: #9ca3af;
-  --cyan: #e67e22;
-  --gold: #e67e22;
-  background: #1e2022;
+  --cyan: #8bbdce;
+  --gold: #c6a46b;
+  background: #111a22;
   color: #eeeeee;
   border: 1px solid #3a3d40;
   margin: 10px auto 30px;
@@ -1133,11 +1133,19 @@
     transition: none;
   }
 }
-.expanded {
+.shell.expanded {
   position: fixed;
   inset: 0;
   z-index: 10000;
-  overflow: auto;
+  height: 100dvh;
+  max-height: 100dvh;
+  width: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  -webkit-overflow-scrolling: touch;
   max-width: none;
   margin: 0 !important;
   isolation: isolate;

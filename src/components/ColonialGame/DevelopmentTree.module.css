@@ -992,3 +992,115 @@
     line-height: 1.7;
   }
 }
+/* Geometric star atlas: fixed discipline wedges, concentric tiers, rank satellites. */
+.tree .viewport {
+  height: min(720px, 76dvh);
+  min-height: 340px;
+  background: radial-gradient(ellipse at center, #18212a, #0c1118 75%);
+  touch-action: pan-x pan-y;
+}
+.tree .canvas {
+  aspect-ratio: 1;
+}
+.radialGuide {
+  fill: none;
+  stroke: #52616d;
+  stroke-opacity: 0.14;
+  stroke-width: 2;
+}
+.radialGuide circle {
+  stroke-dasharray: 3 16;
+}
+.radialSpoke {
+  fill: none;
+  stroke: var(--branch);
+  stroke-opacity: 0.14;
+  stroke-width: 3;
+}
+.radialBranch {
+  fill: var(--branch);
+  font-size: 27px;
+  letter-spacing: 3px;
+  paint-order: stroke;
+  stroke: #0c1118;
+  stroke-width: 12px;
+}
+.atlasCore circle {
+  fill: #101923;
+  stroke: #a88c50;
+  stroke-opacity: 0.45;
+  stroke-width: 2;
+}
+.atlasCore path {
+  fill: #bc965314;
+  stroke: #c9a766;
+  stroke-width: 2;
+}
+.atlasCore text {
+  text-anchor: middle;
+  fill: #d4bd91;
+  font-size: 22px;
+  letter-spacing: 2px;
+}
+.clusterOrbit {
+  fill: #0f1822;
+  stroke: var(--branch);
+  stroke-opacity: 0.35;
+  stroke-width: 2;
+}
+.atlasNode {
+  fill: #1b2730;
+  stroke: #a98c5b;
+  stroke-width: 3;
+}
+.headNode {
+  color: var(--branch);
+}
+.headNode:hover .atlasNode,
+.headNode:focus .atlasNode,
+.selectedPath .atlasNode {
+  fill: #2b3337;
+  stroke: #e8c88e;
+  stroke-width: 4;
+  filter: drop-shadow(0 0 12px #d5b26a55);
+}
+.radialLabel {
+  fill: #b8c7cf;
+  font-size: 20px;
+  paint-order: stroke;
+  stroke: #0e151e;
+  stroke-width: 7px;
+}
+.radialCount {
+  fill: #dbc18e;
+  font-size: 18px;
+}
+.tree .dependency {
+  stroke-width: 3;
+}
+.tree .rankNode > circle:not(.hitArea) {
+  stroke-width: 2;
+}
+.tree .rankNode:focus {
+  outline: none;
+}
+.tree .rankNode:focus .hitArea {
+  stroke: #fff0bd;
+  stroke-width: 4;
+}
+@media (max-width: 600px) {
+  .tree .viewport {
+    min-height: 360px;
+    height: 60dvh;
+  }
+}
+
+.radialLabel {
+  opacity: 0;
+  pointer-events: none;
+}
+.selectedPath .radialLabel,
+.headNode:hover .radialLabel,
+.headNode:focus .radialLabel {
+  opacity: 1;
+}

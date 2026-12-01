@@ -4,8 +4,6 @@ import {
   DEVELOPMENT_BRANCHES,
   developmentMap,
   developmentRoute,
-  DEVELOPMENT_CARD,
-  DEVELOPMENT_STAGES,
   type DevelopmentBranch,
   type DevelopmentIcon as IconKind,
 } from '@/lib/colonialDevelopmentTree';
@@ -46,12 +44,11 @@ export default function DevelopmentTree({
   const viewport = useRef<HTMLDivElement>(null),
     inspector = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
-  const plan = useMemo(
-    () => developmentMap(filter === 'all' ? items : items.filter((i) => i.branch === filter)),
-    [items, filter],
-  );
+  const plan = useMemo(() => developmentMap(items), [items]);
   const layout = plan.nodes;
-  const visibleItems = items.filter((i) => layout[i.id]);
+  const visibleItems = items.filter(
+    (i) => layout[i.id] && (filter === 'all' || filter === i.branch),
+  );
   const setBranch = (branch: string) => {
     setFilter(branch);
     setZoom(1);
@@ -138,7 +135,7 @@ export default function DevelopmentTree({
       <div className={styles.workspace}>
         <div className={styles.mapPanel}>
           <div className={styles.toolbar}>
-            <span>{coreLabel} / ОСНОВА → РАЗВИТИЕ → ПАССИВНЫЕ УЗЛЫ</span>
+            <span>{coreLabel} / ЦЕНТР → СПЕЦИАЛИЗАЦИИ → ВНЕШНИЕ УЗЛЫ</span>
             <div role="group" aria-label="Масштаб дерева">
               <button type="button" onClick={() => resize(1)} aria-pressed={zoom === 1}>
                 Обзор
@@ -159,7 +156,11 @@ export default function DevelopmentTree({
               >
                 −
               </button>
-              <button type="button" onClick={() => resize(2.5, true)} aria-label="К выбранному узлу">
+              <button
+                type="button"
+                onClick={() => resize(2.5, true)}
+                aria-label="К выбранному узлу"
+              >
                 <svg
                   width="14"
                   height="14"
@@ -233,67 +234,64 @@ export default function DevelopmentTree({
                 className={styles.diagram}
                 aria-label="Связи и ранги развития"
                 role="group"
-                data-tree-layout="structured"
+                data-tree-layout="radial-geometric"
               >
-                {Array.from({ length: plan.columns }, (_, stage) => (
-                  <text
-                    key={stage}
-                    x={175 + stage * 310}
-                    y="36"
-                    textAnchor="middle"
-                    className={styles.stageHeading}
-                  >
-                    {String(stage + 1).padStart(2, '0')} / {DEVELOPMENT_STAGES[stage] ?? 'Развитие'}
-                  </text>
-                ))}
-                {plan.branches.map((branch) => (
-                  <g
-                    key={branch.id}
-                    data-tree-branch={branch.id}
-                    style={{ '--branch': DEVELOPMENT_BRANCHES[branch.id].color } as CSSProperties}
-                  >
-                    <rect
-                      x="20"
-                      y={branch.top}
-                      width={plan.width - 40}
-                      height={branch.height}
-                      rx="12"
-                      className={styles.branchPanel}
+                {plan.radii.map((radius, n) => (
+                  <g key={n} className={styles.radialGuide}>
+                    <polygon
+                      points={Array.from(
+                        { length: plan.axes },
+                        (_, i) =>
+                          `${plan.center + Math.cos(-Math.PI / 2 + (i * Math.PI * 2) / plan.axes) * radius},${plan.center + Math.sin(-Math.PI / 2 + (i * Math.PI * 2) / plan.axes) * radius}`,
+                      ).join(' ')}
                     />
-                    <rect
-                      x="20"
-                      y={branch.top + 20}
-                      width="3"
-                      height="23"
-                      fill={DEVELOPMENT_BRANCHES[branch.id].color}
-                    />
-                    <text x="42" y={branch.top + 36} className={styles.branchHeading}>
-                      {DEVELOPMENT_BRANCHES[branch.id].name}
-                    </text>
-                    <text
-                      x={plan.width - 42}
-                      y={branch.top + 35}
-                      textAnchor="end"
-                      className={styles.branchCount}
-                    >
-                      Узлов: {branch.count}
-                    </text>
+                    <circle cx={plan.center} cy={plan.center} r={radius} />
                   </g>
                 ))}
+                <g className={styles.atlasCore} aria-hidden="true">
+                  <circle cx={plan.center} cy={plan.center} r="126" />
+                  <circle cx={plan.center} cy={plan.center} r="106" />
+                  <path d={`M${plan.center} ${plan.center - 68}l58 34v68l-58 34-58-34v-68z`} />
+                  <text x={plan.center} y={plan.center + 6}>
+                    {coreLabel}
+                  </text>
+                </g>
+                {plan.branches
+                  .filter((b) => filter === 'all' || filter === b.id)
+                  .map((branch) => (
+                    <g
+                      key={branch.id}
+                      data-tree-branch={branch.id}
+                      style={{ '--branch': DEVELOPMENT_BRANCHES[branch.id].color } as CSSProperties}
+                    >
+                      <path
+                        d={`M${plan.center + Math.cos(branch.angle) * 140} ${plan.center + Math.sin(branch.angle) * 140} L${branch.x} ${branch.y}`}
+                        className={styles.radialSpoke}
+                      />
+                      <text
+                        x={branch.x}
+                        y={branch.y}
+                        textAnchor="middle"
+                        className={styles.radialBranch}
+                      >
+                        {DEVELOPMENT_BRANCHES[branch.id].name}
+                      </text>
+                    </g>
+                  ))}
                 {visibleItems.flatMap((i) =>
                   (i.prerequisites ?? []).map((dep) => {
                     const parent = items.find((p) => p.id === dep.id),
                       from = layout[dep.id],
                       to = layout[i.id];
                     if (!parent || !from || parent.branch !== i.branch) return null;
-                    const branch = plan.branches.find((b) => b.id === i.branch)!;
-                    const rail = visibleItems
-                      .filter((n) => n.branch === i.branch)
-                      .findIndex((n) => n.id === i.id);
                     return (
                       <path
                         key={`${dep.id}-${i.id}`}
-                        d={developmentRoute(from, to, branch.bottom, rail)}
+                        d={developmentRoute(
+                          from,
+                          to,
+                          items.filter((n) => n.branch === i.branch).map((n) => layout[n.id]),
+                        )}
                         className={styles.dependency}
                         data-active={item.id === i.id}
                         data-met={parent.rank >= dep.rank}
@@ -336,63 +334,56 @@ export default function DevelopmentTree({
                           {i.name}
                           {i.keystone ? ' · Пассивный узел' : ''}
                         </title>
-                        <rect
-                          x={cluster.x - DEVELOPMENT_CARD.width / 2}
-                          y={cluster.y - DEVELOPMENT_CARD.height / 2}
-                          width={DEVELOPMENT_CARD.width}
-                          height={DEVELOPMENT_CARD.height}
-                          rx="8"
-                          className={styles.nodeCard}
+                        <circle
+                          cx={cluster.x}
+                          cy={cluster.y}
+                          r="79"
+                          className={styles.clusterOrbit}
                         />
                         <circle
-                          cx={cluster.x - 98}
-                          cy={cluster.y - 22}
-                          r={i.keystone ? 23 : 20}
-                          className={styles.iconDisc}
+                          cx={cluster.x}
+                          cy={cluster.y}
+                          r={i.keystone ? 49 : 40}
+                          className={styles.atlasNode}
                         />
-                        <foreignObject x={cluster.x - 114} y={cluster.y - 38} width="32" height="32">
-                          <DevelopmentIcon kind={i.icon} size={32} decorative />
-                        </foreignObject>
-                        <text x={cluster.x - 67} y={cluster.y - 26} className={styles.pathLabel}>
-                          {i.label.map((line, n) => (
-                            <tspan key={n} x={cluster.x - 67} dy={n ? 18 : 0}>
-                              {line}
-                            </tspan>
-                          ))}
-                        </text>
-                        <text
-                          x={cluster.x + 114}
-                          y={cluster.y + 3}
-                          textAnchor="end"
-                          className={styles.nodeCount}
-                        >
-                          {i.rank}/{i.max}
-                        </text>
-                        {(i.prerequisites ?? []).some(
-                          (d) => items.find((p) => p.id === d.id)?.branch !== i.branch,
-                        ) && (
-                          <text
-                            x={cluster.x + 114}
-                            y={cluster.y - 33}
-                            textAnchor="end"
-                            className={styles.crossBadge}
-                          >
-                            <title>Есть условия из других ветвей — выберите узел</title>↗
-                          </text>
-                        )}
                         {i.keystone && (
-                          <path
-                            d={`M${cluster.x - 120} ${cluster.y + 3} H${cluster.x - 76}`}
-                            className={styles.notableAccent}
+                          <circle
+                            cx={cluster.x}
+                            cy={cluster.y}
+                            r="55"
+                            className={styles.keystoneRing}
                           />
                         )}
+                        <foreignObject x={cluster.x - 25} y={cluster.y - 25} width="50" height="50">
+                          <DevelopmentIcon kind={i.icon} size={50} decorative />
+                        </foreignObject>
+                        <text
+                          x={cluster.x}
+                          y={cluster.y + 108}
+                          textAnchor="middle"
+                          className={styles.radialLabel}
+                        >
+                          {i.label[0]}
+                        </text>
+                        {i.label[1] && (
+                          <text
+                            x={cluster.x}
+                            y={cluster.y + 131}
+                            textAnchor="middle"
+                            className={styles.radialLabel}
+                          >
+                            {i.label[1]}
+                          </text>
+                        )}
+                        <text x={cluster.x + 47} y={cluster.y - 46} className={styles.radialCount}>
+                          {i.rank}/{i.max}
+                          {(i.prerequisites ?? []).some(
+                            (d) => items.find((p) => p.id === d.id)?.branch !== i.branch,
+                          )
+                            ? ' ↗'
+                            : ''}
+                        </text>
                       </g>
-                      {cluster.ranks.length > 1 && (
-                        <path
-                          d={`M${cluster.ranks[0].x} ${cluster.ranks[0].y} H${cluster.ranks[cluster.ranks.length - 1].x}`}
-                          className={styles.rankTrack}
-                        />
-                      )}
                       {cluster.ranks.map((r) => (
                         <g
                           key={r.rank}
@@ -452,7 +443,9 @@ export default function DevelopmentTree({
               <i className={styles.nextKey} /> Доступно
             </span>
             <span>◆ Пассивный узел</span>
-            <small>Слева направо — развитие · ↗ условия из других ветвей · выбор без покупки</small>
+            <small>
+              От центра к краям — развитие · ↗ условия из других ветвей · выбор без покупки
+            </small>
           </div>
         </div>
         <div ref={inspector} className={styles.inspector} aria-live="polite">

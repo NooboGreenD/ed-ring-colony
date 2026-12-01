@@ -1069,3 +1069,39 @@ test('old SQL reproduces recurring GET 503 on upgraded auto-expansion; replaceme
     await db.exec(readFileSync('supabase/migrations/20261212090000_colonial_expansion_clock.sql', 'utf8'));
   }
 });
+
+test('colony district intents are strict, owner-only, profile-CAS protected and not exposed in public snapshots', async () => {
+  await reset();
+  const p=freshEmpire();p.colony.stock={credits:10000,ore:1000,alloy:1000,parts:1000,supplies:1000,data:1000};
+  await seed(alice,p);await seed(bob);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE world_id=1 AND id=0',[alice]);
+  const initial=(await read()).body;
+  assert.equal((await post(initial.account,initial.world,{op:'outpost',sector:0,module:'science',rank:3})).status,400);
+  const responses=await Promise.all([post(initial.account,initial.world,{op:'outpost',sector:0,module:'science'}),post(initial.account,initial.world,{op:'outpost',sector:0,module:'science'})]);
+  assert.deepEqual(responses.map((r)=>r.status).sort(),[200,409]);
+  const next=(await read()).body;
+  assert.equal(next.account.profile.outposts[0].science,1);
+  assert.equal(next.account.profile.colony.stock.credits,9880);
+  assert.equal(next.world.revision,initial.world.revision);
+  assert.equal(next.world.sectors[0].development,1);
+  globalThis.cgUser=bob;
+  const other=(await read()).body;
+  assert.equal(other.world.sectors[0].outposts,undefined);
+  assert.equal((await post(other.account,other.world,{op:'outpost',sector:0,module:'science'})).status,400);
+  assert.equal((await read()).body.account.profile.outposts,undefined);
+});
+test('fleet plan API saves only a server-validated owned manifest and rejects duplicate intents by CAS',async()=>{
+  await reset();const p=freshEmpire();p.fleet={ships:{frigate:8,cruiser:1,carrier:0,titan:0},queue:[],commanders:[],assigned:null,reports:[]};
+  await seed(alice,p);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE world_id=1 AND id=0',[alice]);
+  const before=(await read()).body;
+  const plan={ships:{frigate:3,cruiser:1,carrier:0,titan:0},formation:'screen',home:0};
+  assert.equal((await post(before.account,before.world,{op:'fleetPlan',plan:{...plan,ships:{...plan.ships,frigate:9}}})).status,400);
+  assert.equal((await post(before.account,before.world,{op:'fleetPlan',plan:{...plan,home:4}})).status,400);
+  assert.equal((await post(before.account,before.world,{op:'fleetPlan',plan})).status,200);
+  assert.equal((await post(before.account,before.world,{op:'fleetPlan',plan})).status,409);
+  const after=(await read()).body;
+  assert.deepEqual(after.account.profile.fleet.plan,plan);
+  assert.deepEqual(after.account.profile.fleet.ships,p.fleet.ships);
+  assert.deepEqual(after.account.profile.colony.stock,p.colony.stock);
+});
