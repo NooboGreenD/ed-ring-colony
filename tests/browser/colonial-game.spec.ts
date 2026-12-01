@@ -1,5 +1,6 @@
 import { nextEvent, type Resource } from '../../src/lib/colonialGame';
 import { freshFleet } from '../../src/lib/colonialFleet';
+import { fleetMapPose } from '../../src/lib/colonialFleetManeuvers';
 import { freshLabSide, runBattleScenario } from '../../src/lib/colonialBattleLab';
 import { DYSON_REQUIRED, DYSON_STAGES } from '../../src/lib/colonialMegastructures';
 import { NEUTRAL_COLOR } from '../../src/lib/colonialGalaxyPalette';
@@ -2420,9 +2421,13 @@ for (const width of [390,1440]) {
     await selectSystem(page,4);
     page.once('dialog',(d)=>d.dismiss());
     await page.getByRole('button',{name:/Переместить флотилию в выбранную систему/}).click();expect(f.writes).toBe(3);
+    // A software-rendered screenshot can outlive the real 12-second voyage. Freeze
+    // presentation time before dispatch so this assertion cannot race server settlement.
+    await page.clock.pauseAt(new Date((await page.evaluate(()=>Date.now()))+1000));
     page.once('dialog',(d)=>d.accept());
     await page.getByRole('button',{name:/Переместить флотилию в выбранную систему/}).click();
     await expect.poll(()=>f.worlds.get(1)!.account!.profile.fleet!.voyage?.route).toEqual([0,4]);
+    await page.clock.runFor(1000);
     if(width===390) await expect(page.locator('[data-player-flotilla]')).toHaveCount(1);
     else await expect(page.getByText('⋀ Флотилия · в пути',{exact:true})).toHaveCount(1);
     await page.screenshot({path:`.cache/navy-route-${width}.png`,fullPage:true});
@@ -2470,4 +2475,62 @@ test('Admin tactical range runs an isolated editable scenario and exposes the sh
   await expect(page.getByRole('region',{name:'Протокол тактического боя'})).toBeVisible();
   await expect(page.getByLabel('Трёхмерный тактический бой флотов',{exact:true})).toBeVisible();
   expect(calls).toBe(1);await page.screenshot({path:'.cache/navy-admin-range.png',fullPage:true});expect(errors).toEqual([]);
+});
+
+for(const width of [390,1440]) {
+  test(`Animated fleet volleys move within a round, pause exactly and preserve the server record at ${width}px`,async({page,baseURL})=>{
+    test.setTimeout(180000);await page.setViewportSize({width,height:1000});await page.emulateMedia({reducedMotion:'no-preference'});
+    const errors:string[]=[];page.on('pageerror',(e)=>errors.push(e.message));page.on('console',(m)=>{if(m.type()==='error'&&/THREE|shader|WebGL|GL_INVALID/i.test(m.text()))errors.push(m.text());});
+    const p=freshEmpire();p.fleet=freshFleet();p.fleet.lastBattle=runBattleScenario({attacker:freshLabSide(),defender:freshLabSide(),garrison:2}).record;
+    const f=await fixture(page,baseURL!,{profile:p,owned:[0]});
+    const before=structuredClone(f.worlds.get(1)!.account!.profile);
+    await page.getByRole('button',{name:'Флот',exact:true}).click();await page.getByRole('button',{name:'⚔ Тактический бой',exact:true}).click();
+    const replay=page.getByRole('region',{name:'Протокол тактического боя'}),stage=page.locator('[data-battle-round]');
+    const canvas=page.getByLabel('Трёхмерный тактический бой флотов',{exact:true}).locator('canvas');await expect(canvas).toBeVisible();
+    await expect(replay.getByRole('checkbox',{name:'Анимация движения и залпов'})).toBeChecked();
+    await page.clock.pauseAt(new Date((await page.evaluate(()=>Date.now()))+1000));
+    await replay.getByRole('button',{name:'Воспроизвести',exact:true}).click();
+    await page.clock.runFor(950);await expect(stage).toHaveAttribute('data-battle-round','1');await expect(stage).toHaveAttribute('data-battle-phase','fire');
+    const first=await canvas.screenshot({path:`.cache/fleet-motion-fire-${width}.png`});
+    await page.clock.runFor(280);const second=await canvas.screenshot();expect(first.equals(second)).toBe(false);await expect(stage).toHaveAttribute('data-battle-round','1');
+    await replay.getByRole('button',{name:'Пауза',exact:true}).click();await page.clock.runFor(100);
+    const paused=await canvas.screenshot();await page.clock.runFor(400);expect(paused.equals(await canvas.screenshot())).toBe(true);
+    await replay.getByRole('button',{name:'Воспроизвести',exact:true}).click();await page.clock.runFor(950);await replay.getByRole('button',{name:'Пауза',exact:true}).click();
+    await expect(stage).toHaveAttribute('data-battle-phase','impact');await canvas.screenshot({path:`.cache/fleet-motion-impact-${width}.png`});
+    await replay.getByRole('button',{name:`Раунд ${p.fleet.lastBattle.frames.length}`,exact:true}).click();
+    expect(f.writes).toBe(0);expect(f.worlds.get(1)!.account!.profile).toEqual(before);expect(errors).toEqual([]);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  });
+  test(`Detailed flotilla symbol follows the current route segment in ${width===390?'SVG':'3D'} at ${width}px`,async({page,baseURL})=>{
+    test.setTimeout(120000);await page.setViewportSize({width,height:1000});await page.emulateMedia({reducedMotion:'reduce'});
+    const errors:string[]=[];page.on('pageerror',(e)=>errors.push(e.message));
+    const a=0,b=GALAXY_NEIGHBORS[a][0],c=GALAXY_NEIGHBORS[b].find((id)=>id!==a)!;
+    const p=freshEmpire();p.fleet=freshFleet();p.fleet.ships.frigate=8;p.fleet.location=a;p.fleet.detachment={...p.fleet.ships};
+    const start=Date.now()+30000;p.fleet.voyage={route:[a,b,c],startedAt:start,arrivesAt:start+60000,ships:{...p.fleet.ships}};
+    const f=await fixture(page,baseURL!,{profile:p,owned:[a,b,c],noWebgl:width===390});
+    const marker=page.locator('[data-fleet-bearing]');
+    await page.clock.setSystemTime(start+10000);await page.clock.runFor(1000);await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+    await expect(marker).toHaveAttribute('data-fleet-bearing',fleetMapPose(p.fleet,start+10000)!.bearing.toFixed(2));
+    await page.clock.setSystemTime(start+45000);await page.clock.runFor(1000);await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+    await expect(marker).toHaveAttribute('data-fleet-bearing',fleetMapPose(p.fleet,start+45000)!.bearing.toFixed(2));
+    await page.screenshot({path:`.cache/fleet-map-course-${width}.png`,fullPage:true});
+    expect(f.writes).toBe(0);expect(f.worlds.get(1)!.account!.profile.fleet!.ships.frigate).toBe(8);expect(errors).toEqual([]);
+  });
+}
+
+for(const width of [390,1440]) test(`Reduced-motion fleet replay stays static and advances only server snapshots at ${width}px`,async({page,baseURL})=>{
+  test.setTimeout(120000);await page.setViewportSize({width,height:1000});await page.emulateMedia({reducedMotion:'reduce'});
+  const p=freshEmpire();p.fleet=freshFleet();p.fleet.lastBattle=runBattleScenario({attacker:freshLabSide(),defender:freshLabSide(),garrison:2}).record;
+  const f=await fixture(page,baseURL!,{profile:p,owned:[0]});const before=structuredClone(f.worlds.get(1)!.account!.profile);
+  await page.getByRole('button',{name:'Флот',exact:true}).click();await page.getByRole('button',{name:'⚔ Тактический бой',exact:true}).click();
+  const replay=page.getByRole('region',{name:'Протокол тактического боя'}),stage=page.locator('[data-battle-round]');
+  const canvas=page.getByLabel('Трёхмерный тактический бой флотов',{exact:true}).locator('canvas');await expect(canvas).toBeVisible();
+  await expect(replay.getByRole('checkbox',{name:'Анимация движения и залпов'})).not.toBeChecked();
+  await page.clock.pauseAt(new Date((await page.evaluate(()=>Date.now()))+1000));
+  await replay.getByRole('button',{name:'Воспроизвести',exact:true}).click();await page.clock.runFor(100);
+  const still=await canvas.screenshot();await page.clock.runFor(900);expect(still.equals(await canvas.screenshot())).toBe(true);
+  await expect(stage).toHaveAttribute('data-battle-phase','complete');await expect(stage).toHaveAttribute('data-battle-round','1');
+  await page.clock.runFor(2000);await expect(stage).toHaveAttribute('data-battle-round','2');
+  await replay.getByRole('button',{name:'Исходные силы',exact:true}).click();await expect(stage).toHaveAttribute('data-battle-playing','false');
+  expect(f.writes).toBe(0);expect(f.worlds.get(1)!.account!.profile).toEqual(before);
 });

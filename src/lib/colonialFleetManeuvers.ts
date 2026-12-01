@@ -1,3 +1,4 @@
+import { shipYaw, svgShipBearing } from './colonialFleetPresentation.ts';
 import { GALAXY, GALAXY_NEIGHBORS } from './colonialGalaxyMap.ts';
 import { navyBonuses } from './colonialNavyResearch.ts';
 import type { Fleet } from './colonialFleet.ts';
@@ -85,4 +86,25 @@ export function validFleetVoyage(f: Fleet) {
       v.arrivesAt > v.startedAt &&
       !f.deployment)
   );
+}
+
+/** Presentation-only course for the CURRENT segment; never changes the server route or ETA. */
+export function fleetMapPose(f: Fleet, now: number) {
+  const position = fleetMapPosition(f, now);
+  if (!position) return null;
+  const v = f.voyage;
+  if (!v) return { ...position, yaw: 0, bearing: 180, moving: false };
+  const progress =
+    Math.max(0, Math.min(1, (now - v.startedAt) / (v.arrivesAt - v.startedAt))) * (v.route.length - 1);
+  const i = Math.min(v.route.length - 2, Math.floor(progress));
+  const a = GALAXY[v.route[i]],
+    b = GALAXY[v.route[i + 1]],
+    dx = b.x - a.x,
+    dy = b.y - a.y;
+  return {
+    ...position,
+    yaw: shipYaw(dx, dy),
+    bearing: svgShipBearing(dx, dy),
+    moving: now >= v.startedAt && now < v.arrivesAt,
+  };
 }
