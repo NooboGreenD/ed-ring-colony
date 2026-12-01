@@ -1,3 +1,5 @@
+import { FORMATIONS, validManifest, type FleetPlan } from './colonialFleetOrders.ts';
+import { OUTPOST_MODULES, type OutpostModule } from './colonialOutposts.ts';
 import { EXPEDITION_MISSIONS, type ExpeditionMission } from './colonialExpeditions.ts';
 import { EMPIRE_SKILLS, type EmpireSkill } from './colonialEmpireSkills.ts';
 import { SHIPS, SPECIALTIES, type Ship, type Specialty } from './colonialFleet.ts';
@@ -45,6 +47,20 @@ export function parseGalaxyCommand(raw: unknown): {
   )
     command = { op: 'ship', ship: raw.ship as Ship, quantity: raw.quantity as number };
   else if (
+    raw.op === 'fleetPlan' &&
+    exact(raw, [...head, 'plan']) &&
+    record(raw.plan) &&
+    exact(raw.plan, ['ships', 'formation', 'home']) &&
+    validManifest(raw.plan.ships) &&
+    typeof raw.plan.formation === 'string' &&
+    Object.hasOwn(FORMATIONS, raw.plan.formation) &&
+    (raw.plan.home === null ||
+      (Number.isInteger(raw.plan.home) &&
+        (raw.plan.home as number) >= 0 &&
+        (raw.plan.home as number) < GALAXY_SIZE))
+  )
+    command = { op: 'fleetPlan', plan: raw.plan as FleetPlan };
+  else if (
     raw.op === 'recruit' &&
     exact(raw, [...head, 'specialty']) &&
     typeof raw.specialty === 'string' &&
@@ -68,6 +84,16 @@ export function parseGalaxyCommand(raw: unknown): {
     (raw.sector as number) < GALAXY_SIZE
   )
     command = { op: 'battle', sector: raw.sector as number };
+  else if (
+    raw.op === 'outpost' &&
+    exact(raw, [...head, 'sector', 'module']) &&
+    Number.isInteger(raw.sector) &&
+    (raw.sector as number) >= 0 &&
+    (raw.sector as number) < GALAXY_SIZE &&
+    typeof raw.module === 'string' &&
+    Object.hasOwn(OUTPOST_MODULES, raw.module)
+  )
+    command = { op: 'outpost', sector: raw.sector as number, module: raw.module as OutpostModule };
   else if (raw.op === 'action' && exact(raw, [...head, 'action'])) {
     const parsed = parseAccountCommand({
       version: raw.version,
@@ -107,9 +133,17 @@ export function parseGalaxyCommand(raw: unknown): {
     Object.hasOwn(EXPEDITION_MISSIONS, raw.mission)
   )
     command = { op: 'expedition', mission: raw.mission as ExpeditionMission };
-  else if (raw.op === 'visibility' && exact(raw, [...head, 'visible']) && typeof raw.visible === 'boolean')
+  else if (
+    raw.op === 'visibility' &&
+    exact(raw, [...head, 'visible']) &&
+    typeof raw.visible === 'boolean'
+  )
     command = { op: 'visibility', visible: raw.visible };
-  else if (raw.op === 'expansion' && exact(raw, [...head, 'paused']) && typeof raw.paused === 'boolean')
+  else if (
+    raw.op === 'expansion' &&
+    exact(raw, [...head, 'paused']) &&
+    typeof raw.paused === 'boolean'
+  )
     command = { op: 'expansion', paused: raw.paused };
   else if (raw.op === 'relief' && exact(raw, head)) command = { op: 'relief' };
   else if (

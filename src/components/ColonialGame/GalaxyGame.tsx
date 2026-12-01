@@ -1,4 +1,8 @@
 'use client';
+import { createPortal } from 'react-dom';
+import OutpostPanel from './OutpostPanel';
+import SectorPanel from './SectorPanel';
+import { publicInfluenceRows } from '@/lib/colonialSectors';
 import BuildingIcon from './BuildingIcon';
 import { abortableGalaxyRead, GALAXY_READ_TIMEOUT, galaxyReadRetryDelay } from '@/lib/colonialGalaxyConnection';
 import ColonyCommandDeck from './ColonyCommandDeck';
@@ -54,10 +58,11 @@ const ColonyScene = dynamic(() => import('./ColonyScene'), {
   ssr: false,
   loading: () => <p>Загрузка 3D-орбиты…</p>,
 });
-type View = 'galaxy' | 'colony' | 'research' | 'achievements' | 'ranking' | 'guide' | 'dyson' | 'navy';
+type View = 'outposts' | 'galaxy' | 'colony' | 'research' | 'achievements' | 'ranking' | 'guide' | 'dyson' | 'navy';
 const tabs: [View, string, string][] = [
   ['galaxy', 'Галактика', '✧'],
   ['colony', 'Колония', '◉'],
+  ['outposts', 'Колонии', '◎'],
   ['research', 'Технологии', '⌬'],
   ['dyson', 'Сфера Дайсона', '☼'],
   ['navy', 'Флот', '⋀'],
@@ -421,7 +426,7 @@ export default function GalaxyGame() {
   }, [occupied]);
   const target = map.sectors.find((s) => s.id === selected)!;
   const meta = { ...GALAXY[selected], name: systemName(selected, catalogNames) };
-  const economy = profile ? empireProduction(profile, owned) : null;
+  const economy = profile ? empireProduction(profile, owned, { rows: publicInfluenceRows(map.sectors), user: String(owned[0]?.color ?? -1) }) : null;
   const nextShiftAt = account?.nextShiftAt;
   const clockPending = readStatus !== 'ready' || (!!nextShiftAt && nextShiftAt <= serverNow);
   const shiftSeconds = nextShiftAt ? Math.max(0, Math.ceil((nextShiftAt - serverNow) / 1000)) : 0;
@@ -501,8 +506,8 @@ export default function GalaxyGame() {
       </div>
     );
   };
-  return (
-    <main className={`${styles.shell} ${expanded ? styles.expanded : ''}`}>
+  const content = (
+    <main aria-label="Галактический штаб" data-expanded={expanded} className={`${styles.shell} ${expanded ? styles.expanded : ''}`}>
       <header className={styles.topbar}>
         <div className={styles.brand}>
           <span>⌬</span>
@@ -673,6 +678,7 @@ export default function GalaxyGame() {
                   ))}
                 </section>
               )}
+              {view === 'outposts' && profile && <OutpostPanel profile={profile} sectors={map.sectors} selected={selected} names={catalogNames} busy={busy || clockPending} onSelect={setSelected} send={(c) => void send(c)} />}
               {view === 'colony' && game && (
                 <section className={styles.colony}>
                   <div className={styles.sectionHeading}>
@@ -808,7 +814,7 @@ export default function GalaxyGame() {
                 <DysonPanel profile={profile} busy={busy || clockPending} send={(c) => void send(c)} />
               )}
               {view === 'navy' && profile && (
-                <FleetPanel profile={profile} busy={busy || clockPending} send={(c) => void send(c)} />
+                <FleetPanel profile={profile} sectors={map.sectors} selected={selected} names={catalogNames} now={serverNow} onMap={() => setView('galaxy')} busy={busy || clockPending} send={(c) => void send(c)} />
               )}
               {view === 'research' && profile && (
                 <section className={styles.page}>
@@ -878,6 +884,7 @@ export default function GalaxyGame() {
                 <section className={styles.page}>
                   <small>СОРЕВНОВАНИЕ КОМАНДИРОВ</small>
                   <h1>Баланс влияния</h1>
+                  <SectorPanel sectors={map.sectors} selected={selected} onSelect={(id) => { setSelected(id); setView('galaxy'); }} />
                   <p>
                     Текущее влияние: инфраструктура + технологии + 100 за систему + 20 за уровень гарнизона +
                     50 за каждый дополнительный уровень инфраструктуры. При потере системы влияние снижается.
@@ -975,10 +982,11 @@ export default function GalaxyGame() {
                     числом.
                   </p>
                   <p>
-                    Флот отправляется раз в минуту. Новый или захваченный форпост защищён 10 минут. Для победы
-                    сила атаки должна быть строго выше гарнизона. При поражении ресурсы расходуются; защита
-                    снижается на половину силы атаки с округлением вниз, но не ниже 1. Максимальный гарнизон —
-                    5, сила флота — 6 с технологиями. Укрепление не продлевает щит.
+                    Новый или захваченный форпост защищён 10 минут. Обычная экспедиция сравнивает силу с
+                    гарнизоном; при поражении ресурсы расходуются. Флот кораблей использует отдельный боевой
+                    расчёт с реальными потерями. В штабе флота выберите состав группы, построение и опорную
+                    базу. Выжившие возвращаются по таймеру и до возвращения не защищают владения.
+                    Резерв атакующего не участвует в вылете. Укрепление не продлевает щит.
                   </p>
                   <h2>Общий мир и приватность</h2>
                   <p>
@@ -987,7 +995,17 @@ export default function GalaxyGame() {
                     добровольное; при выключенной публикации ваш владелец на чужой карте подписан «Закрытый
                     позывной». Положение и сила форпостов видны участникам мира. Боевой флот несёт реальные
                     потери; командиры получают опыт. Защита кораблями действует на любой атакованный форпост
-                    выбранного мира.
+                    выбранного мира, но только доступным составом, не кораблями на возвращении.
+                  </p>
+                  <h2>Колонии и влияние секторов</h2>
+                  <p>
+                    В разделе «Колонии» развивайте отдельные промышленные, логистические, научные и оборонные
+                    районы каждого форпоста. Для ранга района нужен такой же уровень местной инфраструктуры.
+                    Потерянные или оставленные районы не восстанавливаются при повторном захвате.
+                    Связанные своими маршрутами колонии получают до +2 профильного ресурса за смену.
+                    Захват 80% всех систем сектора при полном отсутствии соперников даёт влияние на весь
+                    сектор и дополнительный доход, включая нейтральные системы. Это не меняет их владельцев
+                    и не выдаёт опыт колонизации. Появление соперника сразу отменяет полный контроль.
                   </p>
                   <h2>Прокачка</h2>
                   <p>
@@ -1141,6 +1159,7 @@ export default function GalaxyGame() {
                 territory('claim')
               ) : target.relation === 'own' ? (
                 <>
+                  <button type="button" onClick={() => setView('outposts')}>Управлять этой колонией ↗</button>
                   {territory('fortify')}
                   {territory('develop')}
                   <button
@@ -1343,4 +1362,6 @@ export default function GalaxyGame() {
       </details>
     </main>
   );
+  // Escape transformed/contained application ancestors: the viewport owns its scroll, not body.
+  return expanded && localReady ? createPortal(content, document.body) : content;
 }

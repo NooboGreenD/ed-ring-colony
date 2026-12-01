@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { developmentMap, developmentRoute, DEVELOPMENT_CARD } from '../../src/lib/colonialDevelopmentTree.ts';
+import { developmentMap, developmentRoute } from '../../src/lib/colonialDevelopmentTree.ts';
 import { TECH } from '../../src/lib/colonialGalaxy.ts';
 import { RESEARCH_ORDER, RESEARCH_PATHS } from '../../src/lib/colonialResearchTree.ts';
 import { researchDependencies, isResearchKeystone } from '../../src/lib/colonialResearchRules.ts';
@@ -13,47 +13,39 @@ const items = () =>
     keystone: isResearchKeystone(id),
     prerequisites: researchDependencies(id, 1).map((d) => ({ id: d.tech, rank: d.rank })),
   }));
-const rectangle = (p) => ({
-  left: p.x - DEVELOPMENT_CARD.width / 2,
-  right: p.x + DEVELOPMENT_CARD.width / 2,
-  top: p.y - DEVELOPMENT_CARD.height / 2,
-  bottom: p.y + DEVELOPMENT_CARD.height / 2,
-});
-
-test('research branches have distinct labelled lanes, forward local dependencies and terminal passive nodes', () => {
+test('geometric atlas covers all research in fixed polygonal wedges and outward prerequisite tiers without cluster collisions', () => {
   const source = items(),
     before = structuredClone(source),
     plan = developmentMap(source);
+  assert.equal(Object.keys(plan.nodes).length, 51);
+  assert.equal(plan.width, plan.height);
   assert.deepEqual(
     plan.branches.map((b) => b.id),
-    ['civil', 'industry', 'navy', 'stellar'],
+    ['civil', 'industry', 'navy', 'stellar', 'supply'],
   );
-  assert.equal(Object.keys(plan.nodes).length, 27);
-  for (const branch of plan.branches) {
-    for (const item of source.filter((i) => i.branch === branch.id)) {
-      const node = plan.nodes[item.id],
-        box = rectangle(node);
-      assert.ok(box.left >= 20 && box.right <= plan.width - 20);
-      assert.ok(box.top > branch.top + 45 && box.bottom < branch.bottom - 40);
-      if (item.keystone) assert.ok(node.stage >= 3);
-      for (const dep of item.prerequisites) {
-        if (source.find((i) => i.id === dep.id).branch === item.branch)
-          assert.ok(plan.nodes[dep.id].stage < node.stage);
-      }
-    }
+  for (const item of source) {
+    const node = plan.nodes[item.id],
+      radius = Math.hypot(node.x - plan.center, node.y - plan.center),
+      branch = plan.branches.find((b) => b.id === item.branch);
+    assert.ok(Math.abs(radius - plan.radii[node.stage]) < 0.001);
+    assert.ok(node.x > 80 && node.x < plan.width - 80 && node.y > 80 && node.y < plan.height - 80);
+    const angle = Math.atan2(node.y - plan.center, node.x - plan.center);
+    const difference = Math.atan2(Math.sin(angle - branch.angle), Math.cos(angle - branch.angle));
+    assert.ok(Math.abs(difference) < plan.wedge / 2);
+    if (item.keystone) assert.ok(node.stage >= 3);
+    for (const dep of item.prerequisites)
+      if (source.find((i) => i.id === dep.id).branch === item.branch)
+        assert.ok(plan.nodes[dep.id].stage < node.stage);
+    for (const rank of node.ranks)
+      assert.ok(Math.abs(Math.hypot(rank.x - node.x, rank.y - node.y) - 65) < 0.001);
   }
-  for (let i = 1; i < plan.branches.length; i++)
-    assert.ok(plan.branches[i - 1].bottom < plan.branches[i].top);
-  const boxes = Object.values(plan.nodes).map(rectangle);
-  for (let i = 0; i < boxes.length; i++)
-    for (let j = i + 1; j < boxes.length; j++) {
-      const a = boxes[i],
-        b = boxes[j];
-      assert.ok(a.right < b.left || b.right < a.left || a.bottom < b.top || b.bottom < a.top);
-    }
+  const nodes = Object.values(plan.nodes);
+  for (let i = 0; i < nodes.length; i++)
+    for (let j = i + 1; j < nodes.length; j++)
+      assert.ok(Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y) > 170);
   assert.deepEqual(source, before);
 });
-test('learning ranks and increasing dependency thresholds never shuffles nodes or lane sizes', () => {
+test('buying ranks or changing prerequisite rank thresholds never changes coordinates, tier rings or sectors', () => {
   const source = items(),
     before = developmentMap(source),
     after = developmentMap(
@@ -64,73 +56,54 @@ test('learning ranks and increasing dependency thresholds never shuffles nodes o
       })),
     );
   assert.deepEqual(after.branches, before.branches);
-  assert.equal(after.width, before.width);
-  assert.equal(after.height, before.height);
-  for (const [id, node] of Object.entries(before.nodes))
-    assert.deepEqual({ ...after.nodes[id], ranks: [] }, { ...node, ranks: [] });
+  assert.deepEqual(after.radii, before.radii);
+  for (const id of Object.keys(before.nodes))
+    assert.deepEqual({ ...after.nodes[id], ranks: [] }, { ...before.nodes[id], ranks: [] });
 });
-test('filtering a branch preserves horizontal stages, relative row order and rank coordinates', () => {
+test('geometric prerequisite routes detour around all local clusters, including skipped rings', () => {
   const source = items(),
-    all = developmentMap(source);
-  for (const branch of all.branches) {
-    const single = developmentMap(source.filter((i) => i.branch === branch.id));
-    for (const item of source.filter((i) => i.branch === branch.id)) {
-      const a = all.nodes[item.id],
-        b = single.nodes[item.id],
-        offset = branch.top - single.branches[0].top;
-      assert.equal(a.x, b.x);
-      assert.equal(a.y - offset, b.y);
-      assert.equal(a.stage, b.stage);
-      for (let r = 0; r < a.ranks.length; r++) {
-        assert.equal(a.ranks[r].x, b.ranks[r].x);
-        assert.equal(a.ranks[r].y - offset, b.ranks[r].y);
-      }
+    plan = developmentMap(source);
+  for (const item of source) {
+    const local = source.filter((n) => n.branch === item.branch);
+    for (const dep of item.prerequisites) {
+      if (!local.some((p) => p.id === dep.id)) continue;
+      const path = developmentRoute(
+        plan.nodes[dep.id],
+        plan.nodes[item.id],
+        local.map((n) => plan.nodes[n.id]),
+      );
+      const points = [...path.matchAll(/[ML](-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g)].map((m) => ({
+        x: +m[1],
+        y: +m[2],
+      }));
+      assert.ok(points.length >= 2);
+      assert.equal(
+        path,
+        developmentRoute(
+          plan.nodes[dep.id],
+          plan.nodes[item.id],
+          local.map((n) => plan.nodes[n.id]),
+        ),
+      );
+      for (let i = 1; i < points.length; i++)
+        for (const other of local.filter((n) => ![item.id, dep.id].includes(n.id))) {
+          const a = points[i - 1],
+            b = points[i],
+            c = plan.nodes[other.id],
+            norm = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
+          const t = Math.max(
+            0,
+            Math.min(1, ((c.x - a.x) * (b.x - a.x) + (c.y - a.y) * (b.y - a.y)) / norm),
+          );
+          assert.ok(
+            Math.hypot(c.x - a.x - t * (b.x - a.x), c.y - a.y - t * (b.y - a.y)) >= 86.9,
+            `${dep.id}→${item.id} crosses ${other.id}`,
+          );
+        }
     }
   }
 });
-test('local dependency routes stay orthogonal and never cut through other node cards', () => {
-  const source = items(),
-    plan = developmentMap(source);
-  for (const branch of plan.branches) {
-    const local = source.filter((i) => i.branch === branch.id);
-    for (const [rail, item] of local.entries())
-      for (const dep of item.prerequisites) {
-        if (!local.some((p) => p.id === dep.id)) continue;
-        const path = developmentRoute(plan.nodes[dep.id], plan.nodes[item.id], branch.bottom, rail);
-        assert.ok(!/[CQ]/.test(path));
-        const coordinates = [];
-        let x = 0,
-          y = 0;
-        for (const token of path.matchAll(/([MHV])(-?\d+(?:\.\d+)?)(?: (-?\d+(?:\.\d+)?))?/g)) {
-          if (token[1] === 'M') {
-            x = +token[2];
-            y = +token[3];
-          } else if (token[1] === 'H') x = +token[2];
-          else y = +token[2];
-          coordinates.push({ x, y });
-        }
-        for (let n = 1; n < coordinates.length; n++) {
-          const a = coordinates[n - 1],
-            b = coordinates[n];
-          for (const other of source.filter((i) => i.id !== item.id && i.id !== dep.id)) {
-            const box = rectangle(plan.nodes[other.id]);
-            const cross =
-              a.y === b.y
-                ? a.y > box.top &&
-                  a.y < box.bottom &&
-                  Math.max(a.x, b.x) > box.left &&
-                  Math.min(a.x, b.x) < box.right
-                : a.x > box.left &&
-                  a.x < box.right &&
-                  Math.max(a.y, b.y) > box.top &&
-                  Math.min(a.y, b.y) < box.bottom;
-            assert.equal(cross, false, `${dep.id}→${item.id} crosses ${other.id}`);
-          }
-        }
-      }
-  }
-});
-test('empty and independent campaign trees need no artificial central connections', () => {
+test('empty and independent campaign trees remain valid without invented unlock requirements', () => {
   assert.deepEqual(developmentMap([]).nodes, {});
   const plan = developmentMap([
     { id: 'a', branch: 'campaign', max: 3, rank: 1 },

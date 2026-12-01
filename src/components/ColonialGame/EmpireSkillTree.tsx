@@ -1,4 +1,5 @@
 'use client';
+import { FRONTIER_SKILLS } from '@/lib/colonialFrontier';
 import type { Empire } from '@/lib/colonialGalaxy';
 import {
   EMPIRE_SKILLS,
@@ -15,6 +16,7 @@ import DevelopmentTree from './DevelopmentTree';
 import DevelopmentIcon from './DevelopmentIcon';
 import styles from './DevelopmentTree.module.css';
 const paths: Record<EmpireSkill, { angle: number; branch: DevelopmentBranch; label: string[] }> = {
+  ...Object.fromEntries(Object.entries(FRONTIER_SKILLS).map(([id, m], i) => [id, { angle: 180 + i, branch: m.branch, label: [m.name] }])) as Record<keyof typeof FRONTIER_SKILLS, {angle: number; branch: DevelopmentBranch; label: string[]}>,
   magnate: { angle: -102, branch: 'civil', label: ['Колониальный', 'магнат'] },
   fabricator: { angle: -20, branch: 'industry', label: ['Мастер', 'сборки'] },
   logistician: {

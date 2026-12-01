@@ -1,8 +1,10 @@
+import { FRONTIER_RESEARCH, isFrontierResearch } from './colonialFrontier.ts';
 import type { Technology } from './colonialGalaxy.ts';
 
 export const RESEARCH_KEYSTONES = ['tradeNexus', 'industryNexus', 'scienceNexus', 'repairNexus'] as const;
 export const isResearchKeystone = (id: string) => RESEARCH_KEYSTONES.some((k) => k === id);
 export const ADVANCED_RESEARCH = {
+  ...FRONTIER_RESEARCH,
   expansionDrive: {
     name: 'Колониальные маршрутизаторы',
     description:
@@ -115,6 +117,7 @@ export function researchDependencies(
   tech: Technology,
   nextRank: number,
 ): { tech: Technology; rank: number }[] {
+  if (isFrontierResearch(tech)) return [{ tech: FRONTIER_RESEARCH[tech].parent, rank: 1 }];
   switch (tech) {
     case 'expansionDrive':
       return [

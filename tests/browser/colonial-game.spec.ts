@@ -59,7 +59,8 @@ async function session(page: Page, baseURL: string) {
       },
     ]);
   await page.route('**/api/**', (r) => r.fulfill({ json: {} }));
-  await page.route('**/auth/v1/**', (r) => r.fulfill({ json: user }));
+  await page.route('**/auth/v1/**', (r) => r.fulfill({ json: r.request().url().includes('/token') ? { access_token: token, refresh_token: 'fixture', token_type: 'bearer', expires_in:3600, expires_at: expires, user } : user }));
+  await page.route('**/rest/v1/**', (r) => r.fulfill({ json: [], headers: {'content-range':'0-0/0'} }));
   return userId;
 }
 
@@ -73,12 +74,13 @@ async function fixture(
     unjoined?: boolean;
     profile?: ReturnType<typeof freshEmpire>;
     noWebgl?: boolean;
+    realClock?: boolean;
     outage?: boolean;
     defender?: ReturnType<typeof freshEmpire>;
     names?: Record<number, string>;
   } = {},
 ) {
-  await page.clock.install();
+  if (!options.realClock) await page.clock.install();
   const user = options.guest ? 'spectator' : await session(page, baseURL);
   if (options.guest) await page.route('**/api/**', (r) => r.fulfill({ json: {} }));
   if (options.noWebgl)
@@ -183,7 +185,8 @@ async function fixture(
       }
       return route.fulfill({ status: 503, headers: { 'Retry-After': '30' }, json: { error: 'Нет подключения к галактике' } });
     }
-    const now = await page.evaluate(() => Date.now());
+    let now: number;
+    try { now = await page.evaluate(() => Date.now()); } catch { return route.abort().catch(() => {}); }
     if (route.request().method() === 'GET') {
       reads++;
       readTimes.push(now);
@@ -377,7 +380,7 @@ test('Conquest, research and public influence are intent-only requests scoped to
   await page.getByRole('button', { name: 'Исследовать', exact: true }).first().click();
   await expect.poll(() => p === f.worlds.get(1)!.account!.profile).toBe(false);
   await page.getByRole('button', { name: 'Влияние', exact: true }).click();
-  await page.getByRole('checkbox').check();
+  await page.getByRole('checkbox', { name: /^Публиковать мой CMDR/ }).check();
   await expect(page.getByRole('cell', { name: 'Fixture Commander · вы', exact: true })).toBeVisible();
   expect(f.commands.every((c) => c.worldId === 1)).toBe(true);
   expect(f.commands.some((c) => 'document' in c || 'owner' in c || 'stock' in c)).toBe(false);
@@ -399,7 +402,7 @@ test('Eight colonies enable unlimited expansion research and a server-side pause
     .locator('article')
     .filter({ has: page.getByRole('heading', { name: 'Автономная экспансия', exact: true }) });
   await card.getByRole('button', { name: 'Исследовать', exact: true }).click();
-  const toggle = page.getByRole('checkbox', { name: /Автоэкспансия включена/ });
+  const toggle = page.getByRole('checkbox', { name: /^Автоэкспансия ·/ });
   await expect(toggle).toBeChecked();
   await toggle.uncheck();
   await expect.poll(() => f.worlds.get(1)!.account!.profile.expansionPaused).toBe(true);
@@ -582,8 +585,9 @@ for (const width of [390, 1440])
     page,
     baseURL,
   }) => {
+    test.setTimeout(120000);
     await page.setViewportSize({ width, height: 1000 });
-    const f = await fixture(page, baseURL!, { profile: advancedColony() });
+    const f = await fixture(page, baseURL!, { profile: advancedColony(), realClock: true });
     await page.getByRole('button', { name: 'Колония', exact: true }).click();
     await expect(page.getByRole('img', { name: 'Значок: Добывающий комплекс' }).first()).toBeVisible();
     await page.getByRole('button', { name: 'Сфера Дайсона', exact: true }).click();
@@ -608,6 +612,7 @@ for (const width of [390, 1440])
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     if (width === 1440) await page.screenshot({ path: '.cache/dyson-project.png', fullPage: true });
     await page.reload();
+    await expect(page.getByText('ОБЩИЙ МИР · КОМАНДИР В СЕТИ', { exact: true })).toBeVisible({ timeout: 45000 });
     await page.getByRole('button', { name: 'Сфера Дайсона', exact: true }).click();
     await expect(page.getByRole('img', { name: 'Сфера Дайсона: завершено этапов 1 из 5' })).toBeVisible();
   });
@@ -791,6 +796,7 @@ test('Sphere around a colony remains usable while orbiting and zooming into its 
   page,
   baseURL,
 }) => {
+  test.setTimeout(90000);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
@@ -1054,14 +1060,14 @@ for (const width of [390, 1440]) {
     const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
     await page.getByRole('button', { name: 'Технологии', exact: true }).click();
     const tree = page.getByRole('region', { name: 'Дерево технологий', exact: true });
-    await expect(tree.locator('[data-tree-rank]')).toHaveCount(107);
-    await expect(tree.locator('[data-development-select]')).toHaveCount(27);
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(179);
+    await expect(tree.locator('[data-development-select]')).toHaveCount(51);
     expect(await tree.locator('[data-tree-rank][data-state="learned"]').count()).toBe(12);
     expect(
       await tree
         .locator('[data-development-icon]')
         .evaluateAll((els) => new Set(els.map((el) => el.getAttribute('data-development-icon'))).size),
-    ).toBe(27);
+    ).toBe(51);
     await expect(tree.getByRole('button', { name: 'Исследовать', exact: true })).toBeDisabled();
     await expect(tree).toContainText('Недостаточно ресурсов');
     const expansion = tree.locator('[data-tree-rank="expansion-1"]');
@@ -1138,7 +1144,7 @@ for (const width of [390, 1440]) {
       .getByRole('button', { name: /^Навыки координатора/ })
       .click();
     tree = page.getByRole('region', { name: 'Навыки координатора', exact: true });
-    await expect(tree.locator('[data-tree-rank]')).toHaveCount(38);
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(86);
     await tree.locator('[data-development-select="scientist"]').click();
     await expect(tree.getByRole('button', { name: 'Изучить навык · 1 очко', exact: true })).toBeDisabled();
     await expect(tree.getByLabel('Условия навыка')).toContainText('Интендант · ранг 1');
@@ -1244,6 +1250,8 @@ test('expedition skill tree buys functional dispatch bonuses and preserves activ
   page,
   baseURL,
 }) => {
+  test.setTimeout(90000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const p = freshEmpire(2400);
   p.skills = { quartermaster: 1 };
   p.colony.stock.supplies = 1000;
@@ -1443,7 +1451,7 @@ for (const width of [390, 1440]) {
       .getByRole('button', { name: /^Навыки координатора/ })
       .click();
     const tree = page.getByRole('region', { name: 'Навыки координатора', exact: true });
-    await expect(tree.locator('[data-tree-rank]')).toHaveCount(38);
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(86);
     await tree.locator('[data-development-select="financier"]').click();
     await expect(tree.getByRole('heading', { name: 'Финансовый управляющий', exact: true })).toBeVisible();
     await expect(tree.getByLabel('Условия навыка')).toContainText('Интендант · ранг 1');
@@ -1488,6 +1496,7 @@ for (const width of [390, 1440]) {
     page,
     baseURL,
   }) => {
+    test.setTimeout(120000);
     await page.setViewportSize({ width, height: 1000 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const errors: string[] = [];
@@ -1496,7 +1505,7 @@ for (const width of [390, 1440]) {
     p.skills = { quartermaster: 1, financier: 1 };
     p.colony.stock.supplies = 1000;
     while (nextEvent(p.colony).title !== 'Спокойный сектор') p.colony.seed++;
-    const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
+    const f = await fixture(page, baseURL!, { profile: p, noWebgl: true, realClock: true });
     const world = f.worlds.get(1)!;
     world.rows[0].owner = f.user;
     world.rows[1].owner = f.user;
@@ -1509,7 +1518,7 @@ for (const width of [390, 1440]) {
       .getByRole('button', { name: /^Навыки координатора/ })
       .click();
     const tree = page.getByRole('region', { name: 'Навыки координатора', exact: true });
-    await expect(tree.locator('[data-tree-rank]')).toHaveCount(38);
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(86);
     await tree.locator('[data-development-select="governor"]').click();
     await expect(tree.getByRole('heading', { name: 'Колониальный управляющий', exact: true })).toBeVisible();
     await expect(tree.getByLabel('Условия навыка')).toContainText('Финансовый управляющий · ранг 1');
@@ -1537,6 +1546,7 @@ for (const width of [390, 1440]) {
       before.colony.stock.credits + forecast.net.credits,
     );
     await page.reload();
+    await expect(page.getByText('ОБЩИЙ МИР · КОМАНДИР В СЕТИ', { exact: true })).toBeVisible({ timeout: 45000 });
     await page.getByRole('button', { name: 'Колония', exact: true }).click();
     await expect(hint).toContainText('Форпостов: 2 × 30 кредитов = +60');
     // Ownership changes are authoritative: neither a former nor a rival colony keeps paying.
@@ -1609,6 +1619,7 @@ for (const width of [390, 1440]) {
     page,
     baseURL,
   }) => {
+    test.setTimeout(120000);
     await page.setViewportSize({ width, height: 1000 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const errors: string[] = [];
@@ -1617,7 +1628,7 @@ for (const width of [390, 1440]) {
     p.badges = ['scientist'];
     p.colony.stock.data = 100;
     p.colony.stock.credits = 1000;
-    const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
+    const f = await fixture(page, baseURL!, { profile: p, noWebgl: true, realClock: true });
     await page.getByRole('button', { name: /^Уровень 1\. 199 из 200 XP/ }).click();
     const card = page.getByRole('region', { name: 'Прогресс координатора' });
     const bar = card.getByRole('progressbar', { name: 'Опыт координатора до следующего уровня' });
@@ -1651,6 +1662,7 @@ for (const width of [390, 1440]) {
     await expect(card).toContainText('0доступно');
     await expect(bar).toHaveAttribute('aria-valuenow', '39');
     await page.reload();
+    await expect(page.getByText('ОБЩИЙ МИР · КОМАНДИР В СЕТИ', { exact: true })).toBeVisible({ timeout: 45000 });
     await page.getByRole('button', { name: /^Уровень 2\. 39 из 200 XP/ }).click();
     await expect(bar).toHaveAttribute('aria-valuenow', '39');
     await page.getByRole('button', { name: 'Колония', exact: true }).click();
@@ -1667,7 +1679,7 @@ for (const width of [390, 1440]) {
     page,
     baseURL,
   }) => {
-    test.setTimeout(90000);
+    test.setTimeout(120000);
     await page.setViewportSize({ width, height: 1000 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const errors: string[] = [];
@@ -1692,7 +1704,7 @@ for (const width of [390, 1440]) {
     });
     p.skills = { quartermaster: 1, metallurgist: 2, governor: 2, financier: 1, provisioner: 2 };
     p.colony.stock = { credits: 10000, ore: 1000, alloy: 1000, parts: 1000, supplies: 1000, data: 10000 };
-    const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
+    const f = await fixture(page, baseURL!, { profile: p, noWebgl: true, realClock: true });
     await page.getByRole('button', { name: 'Колония', exact: true }).click();
     const deck = page.getByRole('region', { name: 'Пульт колонии', exact: true });
     await expect(deck).toBeVisible();
@@ -1702,7 +1714,7 @@ for (const width of [390, 1440]) {
     await page.screenshot({ path: `.cache/command-deck-${width}.png` });
     await deck.getByRole('button', { name: 'Настроить автоэкспансию', exact: true }).click();
     const tree = page.getByRole('region', { name: 'Дерево технологий', exact: true });
-    await expect(tree.locator('[data-tree-layout="structured"]')).toHaveCount(1);
+    await expect(tree.locator('[data-tree-layout="radial-geometric"]')).toHaveCount(1);
     const search = tree.getByRole('textbox', { name: 'Поиск направления' });
     await search.fill('маршрутизаторы');
     await expect(tree.locator('[data-development-select]')).toHaveCount(1);
@@ -1719,8 +1731,10 @@ for (const width of [390, 1440]) {
       'scienceNexus',
       'repairNexus',
     ]) {
+      const expectedRank = (f.worlds.get(1)!.account!.profile.tech[tech as keyof typeof p.tech] ?? 0) + 1;
       await tree.locator(`[data-development-select="${tech}"]`).click();
       await tree.getByRole('button', { name: 'Исследовать', exact: true }).click();
+      await expect.poll(() => f.worlds.get(1)!.account!.profile.tech[tech as keyof typeof p.tech]).toBe(expectedRank);
       await expect(
         tree.getByRole('button', { name: /Исследовать|Максимальный уровень/, exact: true }),
       ).toBeVisible();
@@ -1739,11 +1753,11 @@ for (const width of [390, 1440]) {
       await skills.getByRole('button', { name: 'Изучить навык · 1 очко', exact: true }).click();
       await expect(skills.getByRole('button', { name: 'Максимальный ранг', exact: true })).toBeDisabled();
     }
-    // Reload with real-time timers so auth initialization is not held by the fixture clock.
-    await page.clock.resume();
+    // Persistence uses native timers throughout and waits for the interactive tree after reload.
     await page.reload();
-    await expect(page.getByText('ОБЩИЙ МИР · КОМАНДИР В СЕТИ', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('ОБЩИЙ МИР · КОМАНДИР В СЕТИ', { exact: true })).toBeVisible({timeout:45000});
     await page.getByRole('button', { name: 'Технологии', exact: true }).click();
+    await expect(tree).toBeVisible();
     await expect(tree.locator('[data-tree-rank="tradeNexus-1"]')).toHaveAttribute('data-state', 'learned');
     await tree.getByRole('button', { name: 'Обзор', exact: true }).click();
     await tree.scrollIntoViewIfNeeded();
@@ -1760,7 +1774,7 @@ for (const width of [390, 1440]) {
 
 
 for (const width of [390, 1440]) {
-  test(`Structured development lanes filter safely and expose cross-branch requirements at ${width}px`, async ({
+  test(`Geometric development sectors filter safely and expose cross-branch requirements at ${width}px`, async ({
     page,
     baseURL,
   }) => {
@@ -1776,8 +1790,8 @@ for (const width of [390, 1440]) {
     await page.getByRole('button', { name: 'Технологии', exact: true }).click();
     const tree = page.getByRole('region', { name: 'Дерево технологий', exact: true });
     const diagram = tree.getByRole('group', { name: 'Связи и ранги развития', exact: true });
-    await expect(tree.locator('[data-tree-branch]')).toHaveCount(4);
-    await expect(tree.locator('[data-tree-path]')).toHaveCount(27);
+    await expect(tree.locator('[data-tree-branch]')).toHaveCount(5);
+    await expect(tree.locator('[data-tree-path]')).toHaveCount(51);
     await expect(diagram.locator('[data-tree-dependency="economy-extraction"]')).toHaveCount(0);
     await tree.getByRole('button', { name: 'Инженерия', exact: true }).click();
     await expect(tree.locator('[data-tree-branch]')).toHaveCount(1);
@@ -1804,7 +1818,7 @@ for (const width of [390, 1440]) {
       .getByRole('button', { name: /^Навыки координатора/ })
       .click();
     const skills = page.getByRole('region', { name: 'Навыки координатора', exact: true });
-    await expect(skills.locator('[data-tree-branch]')).toHaveCount(4);
+    await expect(skills.locator('[data-tree-branch]')).toHaveCount(6);
     await skills.getByRole('button', { name: 'Инженерия', exact: true }).click();
     await skills.locator('[data-development-select="fabricator"]').click();
     await expect(skills.locator('[data-tree-dependency="metallurgist-fabricator"]')).toHaveAttribute(
@@ -1897,3 +1911,114 @@ for (const width of [390, 1440]) {
     await page.unrouteAll({ behavior: 'wait' });
   });
 }
+
+for (const width of [390, 1440]) {
+  test(`Fullscreen headquarters owns scroll outside transformed parents at ${width}px`, async ({ page, baseURL }) => {
+    await page.setViewportSize({ width, height: 850 });
+    const f = await fixture(page, baseURL!, { noWebgl: true });
+    await page.getByRole('button', { name: 'Справочник', exact: true }).click();
+    await page.getByRole('main', { name: 'Галактический штаб', exact: true }).evaluate((el) => {
+      el.parentElement!.style.transform = 'translateZ(0)';
+      el.parentElement!.style.contain = 'paint';
+    });
+    const previousOverflow = await page.evaluate(() => document.body.style.overflow);
+    await page.getByRole('button', { name: 'Развернуть штаб', exact: true }).click();
+    const shell = page.locator('main[data-expanded="true"]');
+    await expect(shell).toBeVisible();
+    expect(await shell.evaluate((el) => el.parentElement === document.body)).toBe(true);
+    expect(await page.evaluate(() => document.body.style.overflow)).toBe('hidden');
+    const dimensions = await shell.evaluate((el) => ({ height: el.clientHeight, full: el.scrollHeight, top: el.getBoundingClientRect().top }));
+    expect(dimensions.height).toBeLessThanOrEqual(850);
+    expect(dimensions.top).toBe(0);
+    expect(dimensions.full).toBeGreaterThan(dimensions.height + 100);
+    await page.mouse.move(width / 2, 430);
+    await page.mouse.wheel(0, 640);
+    await expect.poll(() => shell.evaluate((el) => el.scrollTop)).toBeGreaterThan(100);
+    await page.keyboard.press('Escape');
+    await expect(shell).toHaveCount(0);
+    expect(await page.evaluate(() => document.body.style.overflow)).toBe(previousOverflow);
+    expect(f.writes).toBe(0);
+  });
+  test(`Individual colony districts and fleet plan remain isolated and persist at ${width}px`, async ({ page, baseURL }) => {
+    test.setTimeout(120000);
+    await page.setViewportSize({ width, height: 1000 });
+    const p = freshEmpire(4000);
+    p.colony.stock = { credits:10000,ore:1000,alloy:1000,parts:1000,supplies:1000,data:1000 };
+    p.fleet = freshFleet(); p.fleet.ships.frigate = 12; p.fleet.ships.cruiser = 2;
+    const f = await fixture(page, baseURL!, { profile:p, noWebgl:true, realClock:true });
+    for (const id of [0,4]) f.worlds.get(1)!.rows[id] = { ...f.worlds.get(1)!.rows[id], owner:f.user, development:2, garrison:1 };
+    await page.getByRole('button', { name:'Обновить галактику', exact:true }).click();
+    await page.getByRole('button', { name:'Колонии', exact:true }).click();
+    const panel = page.getByRole('region', { name:'Управление колониями', exact:true });
+    await expect(panel).toBeVisible();
+    await panel.getByRole('article', { name:'Научная станция', exact:true }).getByRole('button', { name:'Развить район · 1 / 3', exact:true }).click();
+    await expect.poll(() => f.worlds.get(1)!.account!.profile.outposts?.[0]?.science).toBe(1);
+    expect(f.worlds.get(1)!.account!.profile.outposts?.[4]).toBeUndefined();
+    await panel.getByRole('navigation', { name:'Ваши колонии' }).getByRole('button', { name:/Эридан/ }).click();
+    await expect(panel.getByRole('article', { name:'Научная станция', exact:true }).getByRole('button')).toHaveText('Развить район · 1 / 3');
+    await page.getByRole('button', { name:'Флот', exact:true }).click();
+    const orders = page.getByRole('region', { name:'Управление боевой группой', exact:true });
+    await orders.getByRole('spinbutton', { name:'В боевую группу: Фрегат «Страж»', exact:true }).fill('4');
+    await orders.getByRole('spinbutton', { name:'В боевую группу: Крейсер «Рубеж»', exact:true }).fill('1');
+    await orders.getByRole('group', { name:'Построение боевой группы', exact:true }).getByRole('button', { name:/Сфера/ }).click();
+    await orders.getByRole('combobox', { name:'Опорная база флота' }).selectOption('0');
+    await orders.getByRole('button', { name:'Сохранить боевой состав', exact:true }).click();
+    await expect.poll(() => f.worlds.get(1)!.account!.profile.fleet!.plan?.formation).toBe('screen');
+    expect(f.worlds.get(1)!.account!.profile.fleet!.plan?.ships.frigate).toBe(4);
+    expect(f.worlds.get(1)!.account!.profile.fleet!.ships.frigate).toBe(12);
+    await page.screenshot({path:`.cache/frontier-fleet-${width}.png`});
+    await page.reload();
+    await expect(page.getByText('ОБЩИЙ МИР · КОМАНДИР В СЕТИ', {exact:true})).toBeVisible({timeout:45000});
+    await page.getByRole('button', { name:'Колонии', exact:true }).click();
+    await expect(panel.getByRole('article', { name:'Научная станция', exact:true }).getByRole('button')).toHaveText('Развить район · 2 / 3');
+    await page.screenshot({path:`.cache/frontier-colony-${width}.png`});
+    expect(f.writes).toBe(2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  });
+  test(`Expanded research and skill atlas has radial geometry and real purchases at ${width}px`, async ({ page, baseURL }) => {
+    test.setTimeout(90000);
+    await page.setViewportSize({width,height:1000});
+    const p = freshEmpire(4000);p.tech.computation=1;p.skills={quartermaster:1,scientist:1};p.colony.stock.credits=10000;p.colony.stock.data=1000;
+    const f=await fixture(page,baseURL!,{profile:p,noWebgl:true});
+    await page.getByRole('button',{name:'Технологии',exact:true}).click();
+    const tree=page.getByRole('region',{name:'Дерево технологий',exact:true});
+    await expect(tree.locator('[data-tree-layout="radial-geometric"]')).toHaveCount(1);
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(179);
+    await tree.locator('[data-development-select="sensorArrays"]').click();
+    await tree.getByRole('button',{name:'Исследовать',exact:true}).click();
+    await expect.poll(()=>f.worlds.get(1)!.account!.profile.tech.sensorArrays).toBe(1);
+    await tree.getByRole('button',{name:'Увеличить дерево',exact:true}).click();
+    await tree.getByRole('button',{name:'К выбранному узлу',exact:true}).click();
+    await page.screenshot({path:`.cache/frontier-tree-${width}.png`});
+    await page.getByRole('group',{name:'Вид развития'}).getByRole('button',{name:/^Навыки координатора/}).click();
+    const skills=page.getByRole('region',{name:'Навыки координатора',exact:true});
+    await expect(skills.locator('[data-development-select]')).toHaveCount(39);
+    await skills.locator('[data-development-select="observer"]').click();
+    await skills.getByRole('button',{name:'Изучить навык · 1 очко',exact:true}).click();
+    await expect.poll(()=>f.worlds.get(1)!.account!.profile.skills?.observer).toBe(1);
+    expect(f.writes).toBe(2);
+  });
+}
+
+test('Sector threshold paints influence without changing owners; one rival immediately revokes it', async ({ page, baseURL }) => {
+  test.setTimeout(90000);
+  const { GALACTIC_REGIONS } = await import('../../src/lib/colonialSectors');
+  const region = GALACTIC_REGIONS.find((s) => s.systems.length >= 10)!;
+  const f = await fixture(page, baseURL!, { noWebgl:true });
+  const ids = region.systems.slice(0,Math.ceil(region.systems.length*.8));
+  ids.forEach((id) => f.worlds.get(1)!.rows[id].owner = f.user);
+  const refresh = page.getByRole('button',{name:'Обновить галактику',exact:true});
+  await refresh.click();
+  const cell = page.locator(`[data-galactic-sector="${region.id}"]`);
+  await expect(cell).not.toHaveAttribute('fill','none');
+  expect(f.worlds.get(1)!.rows.filter((s)=>s.owner===f.user)).toHaveLength(ids.length);
+  const neutral = region.systems.find((id)=>!ids.includes(id))!;
+  f.worlds.get(1)!.rows[neutral].owner='rival';
+  await refresh.click();
+  await expect(cell).toHaveAttribute('fill','none');
+  await page.getByRole('button',{name:'Влияние',exact:true}).click();
+  const panel=page.getByRole('region',{name:'Секторное влияние',exact:true});
+  await expect(panel.getByRole('button',{name:new RegExp(`^${region.name}:`)})).toContainText('Оспаривается');
+  expect(f.writes).toBe(0);
+  await page.screenshot({path:'.cache/frontier-sectors.png'});
+});

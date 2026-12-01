@@ -1,4 +1,5 @@
 'use client';
+import { sectorControl, publicInfluenceRows, SYSTEM_REGION, REGION_SIZE } from '@/lib/colonialSectors';
 import dynamic from 'next/dynamic';
 import { memo, useEffect, useMemo, useState, useRef } from 'react';
 import {
@@ -44,6 +45,9 @@ function GalaxyMap({
   const [page, setPage] = useState(0);
   const [labels, setLabels] = useState(true);
   const [lanes, setLanes] = useState(true);
+  const [sectorGrid, setSectorGrid] = useState(true);
+  const regions = useMemo(() => sectorControl(publicInfluenceRows(sectors)), [sectors]);
+  const selectedRegion = regions.find((s) => s.id === SYSTEM_REGION[selected])!;
   const [command, setCommand] = useState<MapCommand>({ kind: 'reset', sequence: 0 });
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -184,6 +188,7 @@ function GalaxyMap({
           <Scene
             sectors={sectors}
             influence={influence}
+            regions={sectorGrid ? regions : []}
             names={names}
             selected={selected}
             onSelect={onSelect}
@@ -238,6 +243,7 @@ function GalaxyMap({
               </radialGradient>
             </defs>
             <ellipse cx="0" cy="0" rx="580" ry="360" fill="url(#galaxy-core)" transform="rotate(25)" />
+            {sectorGrid && regions.map((region) => <rect key={`sector-${region.id}`} x={region.x} y={region.y} width={REGION_SIZE} height={REGION_SIZE} fill={region.owner !== null ? FACTION_COLORS[Number(region.owner)] : 'none'} fillOpacity=".1" stroke={region.owner !== null ? FACTION_COLORS[Number(region.owner)] : '#698393'} strokeOpacity={region.owner !== null ? .6 : .2} strokeWidth="1" vectorEffect="non-scaling-stroke" pointerEvents="none" data-galactic-sector={region.id}><title>{region.name} · {region.count}/{region.systems.length} · {region.contested ? 'оспаривается' : region.owner !== null ? 'полное влияние' : 'независимый'}</title></rect>)}
             {influence.map((region) => (
               <g
                 key={`territory${region.color}`}
@@ -477,6 +483,7 @@ function GalaxyMap({
               {label}
             </button>
           ))}
+          <button type="button" aria-pressed={sectorGrid} onClick={() => setSectorGrid((v) => !v)}>Секторы</button>
           <button type="button" aria-pressed={labels} onClick={() => setLabels((v) => !v)}>
             Имена
           </button>
@@ -498,6 +505,7 @@ function GalaxyMap({
             Свободные системы
           </span>
         </div>
+        <p className={styles.mapLegend} aria-label="Сектор выбранной системы">{selectedRegion.name} · лидер {Math.floor(100 * selectedRegion.count / selectedRegion.systems.length)}% · {selectedRegion.contested ? 'конкурирующие стороны' : selectedRegion.owner !== null ? 'полное влияние' : 'порог влияния 80% без соперников'}</p>
         <div className={styles.mapLegend} aria-label="Владельцы территорий">
           {influence.map((region) => (
             <span key={region.color} data-owner-color={region.color}>

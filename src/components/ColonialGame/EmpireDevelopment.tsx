@@ -1,4 +1,6 @@
 'use client';
+import FleetOrders from './FleetOrders';
+import type { PublicSector } from '@/lib/colonialGalaxy';
 import { industryColony } from '@/lib/colonialIndustry';
 import { skillRank } from '@/lib/colonialEmpireSkills';
 import { useState } from 'react';
@@ -187,7 +189,9 @@ export function FleetPanel({
   profile,
   busy,
   send,
+  sectors = [], selected = 0, names = {}, now = Date.now(), onMap = () => {},
 }: {
+  sectors?: PublicSector[]; selected?: number; names?: Record<number, string>; now?: number; onMap?: () => void;
   profile: Empire;
   busy: boolean;
   send: (c: EmpireCommand) => void;
@@ -201,9 +205,10 @@ export function FleetPanel({
     <section className={styles.page}>
       <small>ОПЕРАТИВНЫЙ ШТАБ</small>
       <h1>Развитие флота</h1>
+      <FleetOrders profile={profile} sectors={sectors} selected={selected} names={names} now={now} onMap={onMap} busy={busy} send={send} />
       <p>
-        Ударная мощь {power.attack} · защита {power.defense}. Готовые корабли участвуют всем составом в
-        нападении или поддерживают оборону атакованного форпоста. Потери необратимы. Щит и связанные маршруты
+        Ударная мощь {power.attack} · защита {power.defense}. Выделенная боевая группа участвует в
+        нападении; доступные корабли поддерживают оборону атакованного форпоста. Потери необратимы. Щит и связанные маршруты
         действуют и в бою флотов.
       </p>
       <p aria-label="Навигация и живучесть">

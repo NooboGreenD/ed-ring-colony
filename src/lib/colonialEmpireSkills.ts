@@ -1,8 +1,10 @@
+import { FRONTIER_SKILLS, isFrontierSkill } from './colonialFrontier.ts';
 import type { Empire } from './colonialGalaxy.ts';
 
 export const SKILL_KEYSTONES = ['magnate', 'fabricator', 'logistician'] as const;
 export const isSkillKeystone = (id: string) => SKILL_KEYSTONES.some((k) => k === id);
 export const EMPIRE_SKILLS = {
+  ...FRONTIER_SKILLS,
   magnate: {
     name: 'Колониальный магнат',
     description:
@@ -109,6 +111,7 @@ export const skillRank = (p: Pick<Empire, 'skills'>, skill: EmpireSkill) => p.sk
 export const empireSkillPoints = (p: Pick<Empire, 'xp' | 'skills'>) =>
   Math.max(0, Math.floor(p.xp / 200) - Object.values(p.skills ?? {}).reduce((n, v) => n + (v ?? 0), 0));
 export function skillDependencies(skill: EmpireSkill): { skill: EmpireSkill; rank: number }[] {
+  if (isFrontierSkill(skill)) return [{ skill: FRONTIER_SKILLS[skill].parent, rank: 1 }];
   switch (skill) {
     case 'magnate':
       return [{ skill: 'governor', rank: 2 }];
@@ -156,6 +159,7 @@ export function empireSkillRequirements(p: Pick<Empire, 'xp' | 'skills'>, skill:
   };
 }
 export function empireSkillEffect(skill: EmpireSkill, rank: number) {
+  if (isFrontierSkill(skill)) return `${FRONTIER_SKILLS[skill].description} Текущий выпуск: ${FRONTIER_SKILLS[skill].amount * rank}.`;
   switch (skill) {
     case 'magnate':
       return `+${5 * rank} кредитов с каждого своего форпоста`;

@@ -1,7 +1,8 @@
+import { FRONTIER_RESEARCH, FRONTIER_SKILLS, isFrontierResearch, isFrontierSkill } from '@/lib/colonialFrontier';
 import type { ReactNode } from 'react';
 import type { DevelopmentIcon as IconKind } from '@/lib/colonialDevelopmentTree';
 
-const art: Record<IconKind, ReactNode> = {
+const art: Partial<Record<IconKind, ReactNode>> = {
   expansionDrive: (
     <>
       <circle cx="9" cy="34" r="4" />
@@ -354,7 +355,7 @@ export default function DevelopmentIcon({
         decorative
           ? undefined
           : `Иллюстрация: ${
-              {
+              isFrontierResearch(kind) ? FRONTIER_RESEARCH[kind].name : isFrontierSkill(kind) ? FRONTIER_SKILLS[kind].name : {
                 photovoltaics: 'солнечная панель и энергия',
                 superconductors: 'сверхпроводящая энергосеть',
                 hydroponics: 'гидропонный купол и росток',
@@ -405,7 +406,11 @@ export default function DevelopmentIcon({
       }
       data-development-icon={kind}
     >
-      {art[kind]}
+      {art[kind] ?? (() => {
+        const meta = isFrontierResearch(kind) ? FRONTIER_RESEARCH[kind] : isFrontierSkill(kind) ? FRONTIER_SKILLS[kind] : null;
+        const base = {credits: 'economy', ore: 'extraction', alloy: 'automation', data: 'computation', supplies: 'logistics', parts: 'shipyard'} as const;
+        return <>{meta ? art[base[meta.resource]] : null}<circle cx="38" cy="38" r="8" fill="#10171e" /><text x="38" y="41" fontSize="9" textAnchor="middle" fill="#efc67e" stroke="none">{meta ? meta.amount : '+'}</text></>;
+      })()}
     </svg>
   );
 }

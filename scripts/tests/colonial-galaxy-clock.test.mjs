@@ -684,3 +684,30 @@ test('upgraded clock still refuses free development, forged research, version ju
   );
   assert.ok((await svc.rpc('colonial_world_clock_commit', noBudget)).error);
 });
+
+test('districts and researched sector income commit through the existing SQL clock once under concurrent offline workers', async () => {
+  await reset();
+  const { GALACTIC_REGIONS, influenceIncome }=await import('../../src/lib/colonialSectors.ts');
+  const { FRONTIER_RESEARCH, FRONTIER_SKILLS }=await import('../../src/lib/colonialFrontier.ts');
+  const region=GALACTIC_REGIONS.find((s)=>s.systems.length>=10);
+  const ids=region.systems.slice(0,Math.ceil(region.systems.length*.8));
+  const p=freshEmpire(40000);
+  p.colony.stock={credits:10000,ore:10000,alloy:10000,parts:10000,supplies:10000,data:10000};
+  Object.keys(FRONTIER_RESEARCH).forEach((id)=>p.tech[id]=3);
+  p.skills=Object.fromEntries(Object.keys(FRONTIER_SKILLS).map((id)=>[id,2]));
+  p.outposts={[ids[0]]:{extraction:3,logistics:2,science:3,bastion:1}};
+  await seed(alice,p);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1,development=3 WHERE world_id=1 AND id=ANY($2::integer[])',[alice,ids]);
+  const at=now(),due=at-143*SHIFT_MS-1000;
+  await tickAt(alice,due);
+  const snap=await clock.galaxySnapshot(svc),account=await read();
+  assert.ok(influenceIncome(snap.sectors,alice).regions.includes(region.id));
+  const expected=advanceDueEmpire(account.profile,due,at,{user:alice,sectors:snap.sectors});
+  const results=await Promise.all([clock.settleEmpireClock(svc,alice,at),clock.settleEmpireClock(svc,alice,at)]);
+  assert.equal(results.reduce((n,r)=>n+r.shifts,0),144);
+  const after=await read();
+  assert.deepEqual(after.profile,expected.profile);
+  assert.equal(after.nextShiftAt,expected.nextShiftAt);
+  assert.deepEqual((await clock.settleEmpireClock(svc,alice,at)).account,after);
+  assert.deepEqual((await clock.galaxySnapshot(svc)).sectors,snap.sectors);
+});

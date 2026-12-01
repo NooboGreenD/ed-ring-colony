@@ -1,3 +1,4 @@
+import { FRONTIER_RESEARCH, isFrontierResearch } from './colonialFrontier.ts';
 import { researchDependencies } from './colonialResearchRules.ts';
 import { TECH, technologyCost, type Empire, type Technology } from './colonialGalaxy.ts';
 import { dysonReady } from './colonialMegastructures.ts';
@@ -12,6 +13,7 @@ export const RESEARCH_PATHS: Record<
     purpose: string;
   }
 > = {
+  ...Object.fromEntries(Object.entries(FRONTIER_RESEARCH).map(([id, m], i) => [id, { branch: m.branch, angle: 180 + i, label: [m.name], purpose: m.description }])) as Record<keyof typeof FRONTIER_RESEARCH, {branch: DevelopmentBranch; angle: number; label: [string]; purpose: string}>,
   expansionDrive: {
     branch: 'civil',
     angle: -115,
@@ -213,6 +215,7 @@ export function researchRequirements(p: Empire, ownedCount: number, tech: Techno
   };
 }
 export function researchEffect(tech: Technology, rank: number) {
+  if (isFrontierResearch(tech)) return `${FRONTIER_RESEARCH[tech].description} Текущий выпуск: ${FRONTIER_RESEARCH[tech].amount * rank}.`;
   switch (tech) {
     case 'expansionDrive':
       return `Автоэкспансия: раз в ${6 - rank} смен`;
