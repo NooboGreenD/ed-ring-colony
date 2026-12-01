@@ -26,6 +26,7 @@ const paths: Record<EmpireSkill, { angle: number; branch: DevelopmentBranch; lab
   },
   quartermaster: { angle: -165, branch: 'civil', label: ['Интендант'] },
   financier: { angle: -135, branch: 'civil', label: ['Финансовый', 'управляющий'] },
+  expansionBoom: { angle: -100, branch: 'civil', label: ['Бум', 'экспансии'] },
   governor: { angle: -105, branch: 'civil', label: ['Колониальный', 'управляющий'] },
   scientist: { angle: -75, branch: 'civil', label: ['Научный', 'куратор'] },
   metallurgist: { angle: -45, branch: 'industry', label: ['Мастер', 'металлургии'] },

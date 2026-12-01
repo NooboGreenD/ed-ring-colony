@@ -1,10 +1,35 @@
-import { FRONTIER_RESEARCH, FRONTIER_SKILLS, isFrontierResearch, isFrontierSkill } from '@/lib/colonialFrontier';
+import {
+  FRONTIER_RESEARCH,
+  FRONTIER_SKILLS,
+  isFrontierResearch,
+  isFrontierSkill,
+} from '@/lib/colonialFrontier';
 import type { ReactNode } from 'react';
 import type { DevelopmentIcon as IconKind } from '@/lib/colonialDevelopmentTree';
 
 const art: Partial<Record<IconKind, ReactNode>> = {
-  administrationSpeed: (<><rect x="13" y="13" width="22" height="22" rx="3" /><path d="M18 4v9m12-9v9M18 35v9m12-9v9M4 18h9m-9 12h9m22-12h9m-9 12h9M26 17l-8 9h7l-3 7 10-11h-8z" /></>),
-  administrationBuilding: (<><path d="M4 42h40M8 42V21l12-9 12 9v21M14 27h12v15M25 5h16v16M33 5v20m-5 0h10M4 21h32" /></>),
+  warehouse: (
+    <>
+      <path d="M5 15 24 5 43 15v27H5ZM5 15l19 10 19-10M24 25v17M10 29h8m12 3h8" />
+    </>
+  ),
+  expansionBoom: (
+    <>
+      <circle cx="24" cy="24" r="5" />
+      <path d="m24 3 4 12 12-8-8 12 13 5-13 5 8 12-12-8-4 12-4-12-12 8 8-12-13-5 13-5-8-12 12 8Z" />
+    </>
+  ),
+  administrationSpeed: (
+    <>
+      <rect x="13" y="13" width="22" height="22" rx="3" />
+      <path d="M18 4v9m12-9v9M18 35v9m12-9v9M4 18h9m-9 12h9m22-12h9m-9 12h9M26 17l-8 9h7l-3 7 10-11h-8z" />
+    </>
+  ),
+  administrationBuilding: (
+    <>
+      <path d="M4 42h40M8 42V21l12-9 12 9v21M14 27h12v15M25 5h16v16M33 5v20m-5 0h10M4 21h32" />
+    </>
+  ),
   expansionDrive: (
     <>
       <circle cx="9" cy="34" r="4" />
@@ -357,64 +382,90 @@ export default function DevelopmentIcon({
         decorative
           ? undefined
           : `Иллюстрация: ${
-              isFrontierResearch(kind) ? FRONTIER_RESEARCH[kind].name : isFrontierSkill(kind) ? FRONTIER_SKILLS[kind].name : {
-                administrationSpeed: 'процессор и ускорение',
-                administrationBuilding: 'автоматический строительный комплекс',
-                photovoltaics: 'солнечная панель и энергия',
-                superconductors: 'сверхпроводящая энергосеть',
-                hydroponics: 'гидропонный купол и росток',
-                recycling: 'замкнутый цикл переработки',
-                maintenance: 'шестерня диагностики',
-                pathfinder: 'экспедиционный компас',
-                provisioner: 'экспедиционный запас',
-                scavenger: 'контейнер с находками',
-                dispatcher: 'диспетчерская сеть',
-                extraction: 'глубинный бур',
-                automation: 'промышленный манипулятор',
-                computation: 'вычислительный процессор',
-                navigation: 'гиперкомпас',
-                doctrine: 'спасательные протоколы',
-                recovery: 'наноремонт',
-                expansionDrive: 'колониальные маршруты',
-                colonyLogistics: 'грузовая сеть',
-                colonyFabrication: 'модульные колонии',
-                tradeNexus: 'торговый синдикат',
-                industryNexus: 'промышленное ядро',
-                scienceNexus: 'научный консорциум',
-                repairNexus: 'ремонтный контур',
-                magnate: 'корона колоний',
-                fabricator: 'модуль сборки',
-                logistician: 'единая сеть',
-                governor: 'сеть колоний и кредитный доход',
-                financier: 'кредиты и рост дохода',
-                quartermaster: 'склад снабжения',
-                scientist: 'научная экспертиза',
-                metallurgist: 'плавильная печь',
-                navigator: 'звёздный маршрут',
-                tactician: 'тактический планшет',
-                engineer: 'ремонтный инструмент',
-                economy: 'финансы и торговля',
-                logistics: 'грузовой маршрут',
-                administration: 'серверный комплекс',
-                expansion: 'сеть новых систем',
-                fleet: 'экспедиционная эскадра',
-                shipyard: 'корабль в орбитальном доке',
-                weapons: 'корабельное орудие и прицел',
-                armor: 'композитный щит',
-                dyson: 'сфера вокруг звезды',
-                reserves: 'контейнер снабжения',
-                engineering: 'инструменты и сплавы',
-                trade: 'обмен и кредиты',
-              }[kind]
+              isFrontierResearch(kind)
+                ? FRONTIER_RESEARCH[kind].name
+                : isFrontierSkill(kind)
+                  ? FRONTIER_SKILLS[kind].name
+                  : {
+                      warehouse: 'Межзвёздные хранилища',
+                      expansionBoom: 'Бум экспансии',
+                      administrationSpeed: 'процессор и ускорение',
+                      administrationBuilding: 'автоматический строительный комплекс',
+                      photovoltaics: 'солнечная панель и энергия',
+                      superconductors: 'сверхпроводящая энергосеть',
+                      hydroponics: 'гидропонный купол и росток',
+                      recycling: 'замкнутый цикл переработки',
+                      maintenance: 'шестерня диагностики',
+                      pathfinder: 'экспедиционный компас',
+                      provisioner: 'экспедиционный запас',
+                      scavenger: 'контейнер с находками',
+                      dispatcher: 'диспетчерская сеть',
+                      extraction: 'глубинный бур',
+                      automation: 'промышленный манипулятор',
+                      computation: 'вычислительный процессор',
+                      navigation: 'гиперкомпас',
+                      doctrine: 'спасательные протоколы',
+                      recovery: 'наноремонт',
+                      expansionDrive: 'колониальные маршруты',
+                      colonyLogistics: 'грузовая сеть',
+                      colonyFabrication: 'модульные колонии',
+                      tradeNexus: 'торговый синдикат',
+                      industryNexus: 'промышленное ядро',
+                      scienceNexus: 'научный консорциум',
+                      repairNexus: 'ремонтный контур',
+                      magnate: 'корона колоний',
+                      fabricator: 'модуль сборки',
+                      logistician: 'единая сеть',
+                      governor: 'сеть колоний и кредитный доход',
+                      financier: 'кредиты и рост дохода',
+                      quartermaster: 'склад снабжения',
+                      scientist: 'научная экспертиза',
+                      metallurgist: 'плавильная печь',
+                      navigator: 'звёздный маршрут',
+                      tactician: 'тактический планшет',
+                      engineer: 'ремонтный инструмент',
+                      economy: 'финансы и торговля',
+                      logistics: 'грузовой маршрут',
+                      administration: 'серверный комплекс',
+                      expansion: 'сеть новых систем',
+                      fleet: 'экспедиционная эскадра',
+                      shipyard: 'корабль в орбитальном доке',
+                      weapons: 'корабельное орудие и прицел',
+                      armor: 'композитный щит',
+                      dyson: 'сфера вокруг звезды',
+                      reserves: 'контейнер снабжения',
+                      engineering: 'инструменты и сплавы',
+                      trade: 'обмен и кредиты',
+                    }[kind]
             }`
       }
       data-development-icon={kind}
     >
-      {art[kind] ?? (() => {
-        const meta = isFrontierResearch(kind) ? FRONTIER_RESEARCH[kind] : isFrontierSkill(kind) ? FRONTIER_SKILLS[kind] : null;
-        const base = {credits: 'economy', ore: 'extraction', alloy: 'automation', data: 'computation', supplies: 'logistics', parts: 'shipyard'} as const;
-        return <>{meta ? art[base[meta.resource]] : null}<circle cx="38" cy="38" r="8" fill="#10171e" /><text x="38" y="41" fontSize="9" textAnchor="middle" fill="#efc67e" stroke="none">{meta ? meta.amount : '+'}</text></>;
-      })()}
+      {art[kind] ??
+        (() => {
+          const meta = isFrontierResearch(kind)
+            ? FRONTIER_RESEARCH[kind]
+            : isFrontierSkill(kind)
+              ? FRONTIER_SKILLS[kind]
+              : null;
+          const base = {
+            credits: 'economy',
+            ore: 'extraction',
+            alloy: 'automation',
+            data: 'computation',
+            supplies: 'logistics',
+            parts: 'shipyard',
+          } as const;
+          return (
+            <>
+              {meta ? art[base[meta.resource]] : null}
+              <circle cx="38" cy="38" r="8" fill="#10171e" />
+              <text x="38" y="41" fontSize="9" textAnchor="middle" fill="#efc67e" stroke="none">
+                {meta ? meta.amount : '+'}
+              </text>
+            </>
+          );
+        })()}
     </svg>
   );
 }

@@ -4,6 +4,11 @@ import type { Technology } from './colonialGalaxy.ts';
 export const RESEARCH_KEYSTONES = ['tradeNexus', 'industryNexus', 'scienceNexus', 'repairNexus'] as const;
 export const isResearchKeystone = (id: string) => RESEARCH_KEYSTONES.some((k) => k === id);
 export const ADVANCED_RESEARCH = {
+  warehouse: {
+    name: 'Межзвёздные хранилища',
+    description: 'Предел каждого ресурса склада ×2 / ×4 / ×8 / ×10 / ×15 / ×30 от базовых 100 000. Не начисляет ресурсы.',
+    max: 6,
+  },
   ...FRONTIER_RESEARCH,
   administrationSpeed: {
     name: 'Вычислительные протоколы',
@@ -129,6 +134,8 @@ export function researchDependencies(
 ): { tech: Technology; rank: number }[] {
   if (isFrontierResearch(tech)) return [{ tech: FRONTIER_RESEARCH[tech].parent, rank: 1 }];
   switch (tech) {
+    case 'warehouse':
+      return [{ tech: 'logistics', rank: 1 }];
     case 'administrationSpeed':
       return [{ tech: 'administration', rank: 1 }];
     case 'administrationBuilding':

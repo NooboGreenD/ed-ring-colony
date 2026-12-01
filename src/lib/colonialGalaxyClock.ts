@@ -1,3 +1,4 @@
+import { settleOperations } from './colonialFlotillas';
 import { settleFleetVoyage } from './colonialFleetManeuvers';
 import { settleExpeditionReturns } from './colonialExpeditions';
 import type { createServiceClient } from './supabaseServer';
@@ -16,13 +17,19 @@ export async function galaxySnapshot(
   svc: Service,
   worldId = 1,
 ): Promise<{ revision: number; sectors: SectorState[] }> {
-  const { data, error } = await svc.rpc('colonial_world_snapshot', { p_world_id: worldId });
+  const { data, error } = await svc.rpc('colonial_world_snapshot', {
+    p_world_id: worldId,
+  });
   if (error || !data?.revision || data.sectors?.length !== GALAXY_SIZE)
     throw error ?? Error('Galaxy migration missing');
   return data;
 }
 
-export async function clockAccount(svc: Service, user: string, worldId = 1): Promise<ClockAccount | null> {
+export async function clockAccount(
+  svc: Service,
+  user: string,
+  worldId = 1,
+): Promise<ClockAccount | null> {
   const { data, error } = await svc
     .from('colonial_world_profiles')
     .select('version,document,next_shift_at')
@@ -32,8 +39,13 @@ export async function clockAccount(svc: Service, user: string, worldId = 1): Pro
   if (error) throw error;
   if (!data) return null;
   const nextShiftAt = Date.parse(data.next_shift_at);
-  if (!Number.isSafeInteger(nextShiftAt) || nextShiftAt <= 0) throw Error('Clock migration missing');
-  return { version: data.version, profile: normalizeEmpire(data.document), nextShiftAt };
+  if (!Number.isSafeInteger(nextShiftAt) || nextShiftAt <= 0)
+    throw Error('Clock migration missing');
+  return {
+    version: data.version,
+    profile: normalizeEmpire(data.document),
+    nextShiftAt,
+  };
 }
 
 export async function settleEmpireClock(svc: Service, user: string, now = Date.now(), worldId = 1) {
@@ -42,8 +54,11 @@ export async function settleEmpireClock(svc: Service, user: string, now = Date.n
     if (!account) return { account: null, shifts: 0 };
     if (account.nextShiftAt > now) {
       const arrival = settleExpeditionReturns(structuredClone(account.profile), now);
-      const fleetArrived=arrival.profile.fleet ? settleFleetVoyage(arrival.profile.fleet,now) : false;
-      if (!arrival.completed && !fleetArrived) return { account, shifts: 0 };
+      const fleetArrived = arrival.profile.fleet
+        ? settleFleetVoyage(arrival.profile.fleet, now)
+        : false;
+      const flotillasArrived = settleOperations(arrival.profile, now);
+      if (!arrival.completed && !fleetArrived && !flotillasArrived) return { account, shifts: 0 };
       const snap = await galaxySnapshot(svc, worldId);
       const saved = await svc.rpc('colonial_world_commit', {
         p_world_id: worldId,
@@ -56,11 +71,21 @@ export async function settleEmpireClock(svc: Service, user: string, now = Date.n
       });
       if (saved.error) throw saved.error;
       if (saved.data !== null)
-        return { account: { ...account, version: saved.data, profile: arrival.profile }, shifts: 0 };
+        return {
+          account: {
+            ...account,
+            version: saved.data,
+            profile: arrival.profile,
+          },
+          shifts: 0,
+        };
       continue;
     }
     const snap = await galaxySnapshot(svc, worldId);
-    const next = advanceDueEmpire(account.profile, account.nextShiftAt, now, { user, sectors: snap.sectors });
+    const next = advanceDueEmpire(account.profile, account.nextShiftAt, now, {
+      user,
+      sectors: snap.sectors,
+    });
     const result = await svc.rpc('colonial_world_clock_commit', {
       p_world_id: worldId,
       p_sectors: next.sectors,
@@ -74,7 +99,11 @@ export async function settleEmpireClock(svc: Service, user: string, now = Date.n
     if (result.error) throw result.error;
     if (result.data !== null)
       return {
-        account: { version: result.data, profile: next.profile, nextShiftAt: next.nextShiftAt },
+        account: {
+          version: result.data,
+          profile: next.profile,
+          nextShiftAt: next.nextShiftAt,
+        },
         shifts: next.shifts,
       };
     // Retrying a CAS calculation is safe: an already committed cursor is read
@@ -91,6 +120,15 @@ export async function runDueGalaxyShifts(svc: Service, now = Date.now()) {
   let shifts = 0,
     processed = 0,
     failed = 0;
+  const { settleCombatClock } = await import('./colonialCombatClock');
+  const worlds = await svc.from('colonial_worlds').select('id');
+  if (worlds.error) failed++;
+  for (const world of worlds.data ?? [])
+    try {
+      await settleCombatClock(svc, world.id, null, now);
+    } catch {
+      failed++;
+    }
   for (const row of data ?? []) {
     try {
       const result = await settleEmpireClock(svc, row.user_id, now, row.world_id);
@@ -101,5 +139,11 @@ export async function runDueGalaxyShifts(svc: Service, now = Date.now()) {
     }
   }
   // Aggregate diagnostics only: no profile documents or private owner IDs.
-  return { ok: failed === 0, processed, shifts, failed, batchFull: data?.length === 50 };
+  return {
+    ok: failed === 0,
+    processed,
+    shifts,
+    failed,
+    batchFull: data?.length === 50,
+  };
 }

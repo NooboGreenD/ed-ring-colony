@@ -4,6 +4,11 @@ import type { Empire } from './colonialGalaxy.ts';
 export const SKILL_KEYSTONES = ['magnate', 'fabricator', 'logistician'] as const;
 export const isSkillKeystone = (id: string) => SKILL_KEYSTONES.some((k) => k === id);
 export const EMPIRE_SKILLS = {
+  expansionBoom: {
+    name: 'Бум экспансии',
+    description: 'Раз в 6 рабочих циклов автоэкспансии одновременно основывает до 2 / 4 / 8 / 10 / 15 систем за обычную стоимость каждой. Нужны безопасные соседние маршруты и материалы.',
+    max: 5, level: 6,
+  },
   ...FRONTIER_SKILLS,
   magnate: {
     name: 'Колониальный магнат',
@@ -113,6 +118,8 @@ export const empireSkillPoints = (p: Pick<Empire, 'xp' | 'skills'>) =>
 export function skillDependencies(skill: EmpireSkill): { skill: EmpireSkill; rank: number }[] {
   if (isFrontierSkill(skill)) return [{ skill: FRONTIER_SKILLS[skill].parent, rank: 1 }];
   switch (skill) {
+    case 'expansionBoom':
+      return [{ skill: 'governor', rank: 1 }];
     case 'magnate':
       return [{ skill: 'governor', rank: 2 }];
     case 'fabricator':
@@ -159,6 +166,7 @@ export function empireSkillRequirements(p: Pick<Empire, 'xp' | 'skills'>, skill:
   };
 }
 export function empireSkillEffect(skill: EmpireSkill, rank: number) {
+  if (skill === 'expansionBoom') return `До ${[0,2,4,8,10,15][rank]} систем одновременно раз в 6 рабочих циклов автоэкспансии`;
   if (isFrontierSkill(skill)) return `${FRONTIER_SKILLS[skill].description} Текущий выпуск: ${FRONTIER_SKILLS[skill].amount * rank}.`;
   switch (skill) {
     case 'magnate':

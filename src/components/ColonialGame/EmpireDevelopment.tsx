@@ -1,9 +1,9 @@
 'use client';
+import FleetOperations, { TacticalOperations } from './FleetOperations';
 import ExplorationPanel from './ExplorationPanel';
 import { NAVY_RESEARCH } from '@/lib/colonialNavyResearch';
 import NavyResearchTree from './NavyResearchTree';
 import FleetCommandConsole from './FleetCommandConsole';
-import BattleReplay from './BattleReplay';
 import { COMMANDER_TALENTS, type CommanderTalent } from '@/lib/colonialTacticalBattle';
 import { fleetAway } from '@/lib/colonialFleetManeuvers';
 import navyStyles from './Navy.module.css';
@@ -86,14 +86,14 @@ export function DysonPanel({
           ))}
         </svg>
         <strong>
-          {dysonPower(profile.colony).toLocaleString('ru-RU')} энергии · +{dysonBonus(profile.colony)}%
-          производства
+          {dysonPower(profile.colony).toLocaleString('ru-RU')} энергии · +
+          {dysonBonus(profile.colony)}% производства
         </strong>
       </div>
       <p>
-        Пять завершённых этапов: от 1 000 до 1 000 000 энергии. Бонус усиливает фактический выпуск руды,
-        сплавов, компонентов, снабжения и исследований работающих зданий; не кредиты и не бесплатные входные
-        ресурсы.
+        Пять завершённых этапов: от 1 000 до 1 000 000 энергии. Бонус усиливает фактический выпуск
+        руды, сплавов, компонентов, снабжения и исследований работающих зданий; не кредиты и не
+        бесплатные входные ресурсы.
       </p>
       <div className={styles.projectGrid}>
         {DYSON_REQUIRED.map((b) => {
@@ -182,9 +182,9 @@ export function DysonPanel({
             </button>
           </div>
           <p>
-            Можно внести до {max.toLocaleString('ru-RU')} сейчас. Вложения сохраняются между посещениями;
-            следующий этап открывается после полной оплаты. Энергия не требует включения всех зданий
-            одновременно.
+            Можно внести до {max.toLocaleString('ru-RU')} сейчас. Вложения сохраняются между
+            посещениями; следующий этап открывается после полной оплаты. Энергия не требует
+            включения всех зданий одновременно.
           </p>
         </fieldset>
       ) : (
@@ -230,13 +230,25 @@ export function FleetPanel({
       <small>ОПЕРАТИВНЫЙ ШТАБ</small>
       <h1>Развитие флота</h1>
       <nav className={navyStyles.tabs} aria-label="Разделы флотилии">
-        <button type="button" aria-pressed={navyView === 'command'} onClick={() => setNavyView('command')}>
+        <button
+          type="button"
+          aria-pressed={navyView === 'command'}
+          onClick={() => setNavyView('command')}
+        >
           ⋀ Флотилия
         </button>
-        <button type="button" aria-pressed={navyView === 'research'} onClick={() => setNavyView('research')}>
+        <button
+          type="button"
+          aria-pressed={navyView === 'research'}
+          onClick={() => setNavyView('research')}
+        >
           ⬡ Доктрины флота · {fleet.research?.length ?? 0}/{NAVY_RESEARCH.length}
         </button>
-        <button type="button" aria-pressed={navyView === 'battle'} onClick={() => setNavyView('battle')}>
+        <button
+          type="button"
+          aria-pressed={navyView === 'battle'}
+          onClick={() => setNavyView('battle')}
+        >
           ⚔ Тактический бой
         </button>
         <button
@@ -259,17 +271,18 @@ export function FleetPanel({
         />
       )}
       {navyView === 'research' && <NavyResearchTree profile={profile} busy={busy} send={send} />}
-      {navyView === 'battle' &&
-        (fleet.lastBattle ? (
-          <BattleReplay record={fleet.lastBattle} />
-        ) : (
-          <p>
-            Боевых протоколов пока нет. Выберите построение и тактическую программу, затем подтвердите атаку
-            чужой соседней системы. Бой рассчитывается сервером; здесь появится 3D-протокол.
-          </p>
-        ))}
+      {navyView === 'battle' && <TacticalOperations profile={profile} />}
       {navyView === 'command' && (
         <>
+          <FleetOperations
+            profile={profile}
+            sectors={sectors}
+            selected={selected}
+            now={now}
+            busy={busy}
+            send={send}
+            onMap={onMap}
+          />
           <FleetCommandConsole
             profile={profile}
             sectors={sectors}
@@ -291,14 +304,15 @@ export function FleetPanel({
             send={send}
           />
           <p>
-            Ударная мощь {power.attack} · защита {power.defense}. Выделенная боевая группа участвует в
-            нападении; доступные корабли поддерживают оборону атакованного форпоста. Потери необратимы. Щит и
-            связанные маршруты действуют и в бою флотов.
+            Ударная мощь {power.attack} · защита {power.defense}. Выделенная боевая группа участвует
+            в нападении; доступные корабли поддерживают оборону атакованного форпоста. Потери
+            необратимы. Щит и связанные маршруты действуют и в бою флотов.
           </p>
           <p aria-label="Навигация и живучесть">
-            Возвращение после приказа: {expeditionDuration(profile) / 1000} сек. Дополнительная стойкость при
-            потерях: +{(profile.tech.doctrine ?? 0) * 10 + skillRank(profile, 'tactician') * 3}%. Не изменяет
-            условие победы.
+            Возвращение после приказа: {expeditionDuration(profile) / 1000} сек. Дополнительная
+            стойкость при потерях: +
+            {(profile.tech.doctrine ?? 0) * 10 + skillRank(profile, 'tactician') * 3}
+            %. Не изменяет условие победы.
           </p>
           <div className={styles.projectGrid}>
             {(['shipyard', 'weapons', 'armor'] as const).map((k) => (
@@ -308,7 +322,12 @@ export function FleetPanel({
                 <b>
                   {profile.tech[k]} / {TECH[k].max}
                 </b>
-                <p>{price({ credits: 80 * (profile.tech[k] + 1), data: 20 * (profile.tech[k] + 1) })}</p>
+                <p>
+                  {price({
+                    credits: 80 * (profile.tech[k] + 1),
+                    data: 20 * (profile.tech[k] + 1),
+                  })}
+                </p>
                 <button
                   disabled={
                     busy ||
@@ -325,9 +344,9 @@ export function FleetPanel({
           </div>
           <h2>Корабельная верфь</h2>
           <p>
-            Нужны включённая орбитальная верфь, неотрицательная энергия и целостность от 40%. При простое
-            очередь приостанавливается; максимум три заказа, до 10 кораблей в заказе. Стоимость списывается
-            сразу.
+            Нужны включённая орбитальная верфь, неотрицательная энергия и целостность от 40%. При
+            простое очередь приостанавливается; максимум три заказа, до 10 кораблей в заказе.
+            Стоимость списывается сразу.
           </p>
           <label>
             Кораблей в заказе{' '}
@@ -348,7 +367,12 @@ export function FleetPanel({
                   (k === 'titan' && (profile.tech.weapons < 5 || profile.tech.armor < 5));
               return (
                 <article key={k}>
-                  <svg className={styles.shipVisual} viewBox="0 0 220 100" role="img" aria-label={s.name}>
+                  <svg
+                    className={styles.shipVisual}
+                    viewBox="0 0 220 100"
+                    role="img"
+                    aria-label={s.name}
+                  >
                     <path
                       d={`M110 8 L${135 + i * 12} 65 L190 86 L126 78 L110 94 L94 78 L30 86 L${85 - i * 12} 65 Z`}
                       fill="#394b58"
@@ -402,9 +426,9 @@ export function FleetPanel({
           ))}
           <h2>Командиры флота</h2>
           <p>
-            До трёх командиров; действует один назначенный. Бой даёт от 20 опыта с бонусами академии. Уровни
-            1–10, по 100 опыта. Штурмовик: +5% удара/уровень; защитник: +5% защиты; инженер: +6% стойкости
-            корпусов. Прочие боевые бонусы: +2%/уровень.
+            До трёх командиров; действует один назначенный. Бой даёт от 20 опыта с бонусами
+            академии. Уровни 1–10, по 100 опыта. Штурмовик: +5% удара/уровень; защитник: +5% защиты;
+            инженер: +6% стойкости корпусов. Прочие боевые бонусы: +2%/уровень.
           </p>
           <div className={styles.funding}>
             <select
@@ -492,7 +516,13 @@ export function FleetPanel({
                             profile.colony.stock.credits < 300 * rank ||
                             profile.colony.stock.supplies < 80 * rank
                           }
-                          onClick={() => send({ op: 'commanderTalent', id: c.id, talent: key })}
+                          onClick={() =>
+                            send({
+                              op: 'commanderTalent',
+                              id: c.id,
+                              talent: key,
+                            })
+                          }
                         >
                           {talent.name} · {c.talentRank ?? 0}/3
                           <br />

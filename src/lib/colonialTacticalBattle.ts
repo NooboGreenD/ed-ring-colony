@@ -7,7 +7,12 @@ import {
   type Fleet,
   type Ship,
 } from './colonialFleet.ts';
-import { FORMATIONS, validManifest, type Formation, type ShipManifest } from './colonialFleetOrders.ts';
+import {
+  FORMATIONS,
+  validManifest,
+  type Formation,
+  type ShipManifest,
+} from './colonialFleetOrders.ts';
 import { navyBonuses } from './colonialNavyResearch.ts';
 export const TACTICS = {
   barrage: { name: 'Заградительный огонь', icon: '⌖', beats: 'flank' },
@@ -68,6 +73,23 @@ export function validBattleOrders(v: unknown): v is BattleOrders {
     [0, 25, 50].includes(x.retreat)
   );
 }
+/** Up to eight defending flotillas plus the home reserve can share a battlefield.
+ * Command manifests remain capped at 1000 per class; only aggregated records use 9000. */
+export function validBattleManifest(v: unknown): v is ShipManifest {
+  return (
+    !!v &&
+    typeof v === 'object' &&
+    !Array.isArray(v) &&
+    Object.keys(v).length === 4 &&
+    (Object.keys(SHIPS) as Ship[]).every(
+      (k) =>
+        Object.hasOwn(v, k) &&
+        Number.isInteger((v as ShipManifest)[k]) &&
+        (v as ShipManifest)[k] >= 0 &&
+        (v as ShipManifest)[k] <= 9000,
+    )
+  );
+}
 export function validBattleRecord(v: unknown) {
   if (v === undefined) return true;
   if (!v || typeof v !== 'object') return false;
@@ -76,8 +98,8 @@ export function validBattleRecord(v: unknown) {
   return (
     r.version === 1 &&
     !!r.initial &&
-    validManifest(r.initial.attacker) &&
-    validManifest(r.initial.defender) &&
+    validBattleManifest(r.initial.attacker) &&
+    validBattleManifest(r.initial.defender) &&
     typeof r.won === 'boolean' &&
     [null, 'attacker', 'defender'].includes(r.withdrawal) &&
     uint(r.garrison) &&
@@ -88,8 +110,8 @@ export function validBattleRecord(v: unknown) {
       (f, i) =>
         !!f &&
         f.round === i + 1 &&
-        validManifest(f.attacker) &&
-        validManifest(f.defender) &&
+        validBattleManifest(f.attacker) &&
+        validBattleManifest(f.defender) &&
         uint(f.attackDamage) &&
         uint(f.defenseDamage) &&
         uint(f.station) &&
@@ -137,7 +159,8 @@ export function tacticalBattle(
       hull,
       hp,
       initial: keys.reduce((n, k) => n + hp[k], 0),
-      mult: (baseAttack ? power.attack / baseAttack : 1) * FORMATIONS[t.formation ?? 'balanced'].attack,
+      mult:
+        (baseAttack ? power.attack / baseAttack : 1) * FORMATIONS[t.formation ?? 'balanced'].attack,
     };
   };
   const a = build(attacker, tech),
@@ -168,8 +191,13 @@ export function tacticalBattle(
   for (let round = 1; round <= 6; round++) {
     const at = a.orders.maneuvers[(round - 1) % 3],
       dt = d.orders.maneuvers[(round - 1) % 3];
-    const attackDamage = Math.max(1, Math.floor(fire(a) * 0.32 * (TACTICS[at].beats === dt ? 1.2 : 1)));
-    const defenseDamage = Math.floor((fire(d) + station) * 0.32 * (TACTICS[dt].beats === at ? 1.2 : 1));
+    const attackDamage = Math.max(
+      1,
+      Math.floor(fire(a) * 0.32 * (TACTICS[at].beats === dt ? 1.2 : 1)),
+    );
+    const defenseDamage = Math.floor(
+      (fire(d) + station) * 0.32 * (TACTICS[dt].beats === at ? 1.2 : 1),
+    );
     station = Math.max(0, station - hit(d, attackDamage, a.orders.priority));
     hit(a, defenseDamage, d.orders.priority);
     record.frames.push({

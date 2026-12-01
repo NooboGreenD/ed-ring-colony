@@ -1,4 +1,15 @@
 import {
+  freshOperations,
+  validOperations,
+  settleOperations,
+  availableForFlotilla,
+  operationRoute,
+  manifestCount,
+  MAX_FLOTILLAS,
+  type Operations,
+} from './colonialFlotillas.ts';
+import { warehouseCapacity, EXPANSION_WAVE } from './colonialCapacity.ts';
+import {
   freshExploration,
   validExploration,
   advanceScouts,
@@ -63,7 +74,11 @@ import {
   type ExpeditionState,
   type ExpeditionMission,
 } from './colonialExpeditions.ts';
-import { ADVANCED_RESEARCH, researchDependencies, advancedResearchCost } from './colonialResearchRules.ts';
+import {
+  ADVANCED_RESEARCH,
+  researchDependencies,
+  advancedResearchCost,
+} from './colonialResearchRules.ts';
 import {
   EMPIRE_SKILLS,
   skillRank,
@@ -101,7 +116,13 @@ import {
   type Resource,
 } from './colonialGame.ts';
 export const GALAXY_RULES = 3;
-import { GALAXY, GALAXY_SIZE, GALAXY_NEIGHBORS, adjacent, SPECIAL_POINTS } from './colonialGalaxyMap.ts';
+import {
+  GALAXY,
+  GALAXY_SIZE,
+  GALAXY_NEIGHBORS,
+  adjacent,
+  SPECIAL_POINTS,
+} from './colonialGalaxyMap.ts';
 export {
   GALAXY,
   GALAXY_SIZE,
@@ -127,15 +148,27 @@ export const SHIELD_MS = 10 * 60000;
 export const MAX_TERRITORIES = 8;
 export const ADMINISTRATION_SHIFTS = 6;
 export const TECH = {
-  economy: { name: 'Экономика', description: '+5 кредитов за смену и ранг.', max: 10 },
-  fleet: { name: 'Экспедиционный флот', description: '+1 к доступной силе атаки.', max: 5 },
+  economy: {
+    name: 'Экономика',
+    description: '+5 кредитов за смену и ранг.',
+    max: 10,
+  },
+  fleet: {
+    name: 'Экспедиционный флот',
+    description: '+1 к доступной силе атаки.',
+    max: 5,
+  },
   expansion: {
     name: 'Автономная экспансия',
     description:
       'После 8 владений: без лимита территорий. Базово раз в 6 смен основывает соседний свободный форпост без соперников поблизости за обычную стоимость. Маршрутизаторы ускоряют цикл, снабжение снижает цену, модульные форпосты повышают стартовую инфраструктуру. Стартовые маяки исключены.',
     max: 1,
   },
-  logistics: { name: 'Логистика', description: '+1 снабжения с каждого форпоста за смену и ранг.', max: 10 },
+  logistics: {
+    name: 'Логистика',
+    description: '+1 снабжения с каждого форпоста за смену и ранг.',
+    max: 10,
+  },
   dyson: {
     name: 'Звёздная инженерия',
     description:
@@ -147,8 +180,16 @@ export const TECH = {
     description: 'Фрегаты I, крейсеры III, носители V, мегакорабли VIII.',
     max: 8,
   },
-  weapons: { name: 'Корабельное вооружение', description: '+8% ударной мощи за уровень.', max: 10 },
-  armor: { name: 'Композитная броня', description: '+8% защиты и стойкости за уровень.', max: 10 },
+  weapons: {
+    name: 'Корабельное вооружение',
+    description: '+8% ударной мощи за уровень.',
+    max: 10,
+  },
+  armor: {
+    name: 'Композитная броня',
+    description: '+8% защиты и стойкости за уровень.',
+    max: 10,
+  },
   administration: {
     name: 'Компьютерное администрирование',
     description:
@@ -159,8 +200,14 @@ export const TECH = {
 } as const;
 export type Technology = keyof typeof TECH;
 export const BADGES = {
-  foundation: { name: 'Первая колония', text: 'Ввести первый промышленный объект.' },
-  merchant: { name: 'Торговый караван', text: 'Дождаться прибытия закупленного груза.' },
+  foundation: {
+    name: 'Первая колония',
+    text: 'Ввести первый промышленный объект.',
+  },
+  merchant: {
+    name: 'Торговый караван',
+    text: 'Дождаться прибытия закупленного груза.',
+  },
   pioneer: { name: 'Звёздный рубеж', text: 'Занять свободную систему.' },
   conqueror: { name: 'Новый порядок', text: 'Захватить чужой форпост.' },
   builder: { name: 'Мегаструктура', text: 'Улучшить объект до уровня 3.' },
@@ -195,9 +242,11 @@ export type Empire = {
   captures: number;
   fleet?: Fleet;
   exploration?: Exploration;
+  operations?: Operations;
   relayRemainder?: Partial<Stock>;
   administrationProgress?: number;
   expansionProgress?: number;
+  expansionBoomProgress?: number;
   expansionUnlocked?: boolean;
   expansionPaused?: boolean;
 };
@@ -236,6 +285,8 @@ export type GalaxyRank = {
   color: number;
 };
 export type GalaxyWorld = {
+  /** Public positions only; no participant IDs, orders or ship manifests. */
+  battles?: number[];
   revision: number;
   sectors: PublicSector[];
   leaderboard: GalaxyRank[];
@@ -245,16 +296,34 @@ export type GalaxyWorld = {
 export type EmpireCommand =
   | {
       op: 'action';
-      action: Exclude<Action, { type: 'commission' } | { type: 'convoy'; cargo: 'alloy' | 'supplies' }>;
+      action: Exclude<
+        Action,
+        { type: 'commission' } | { type: 'convoy'; cargo: 'alloy' | 'supplies' }
+      >;
     }
   | { op: 'dyson'; resource: Resource; amount: number }
   | { op: 'ship'; ship: Ship; quantity: number }
   | { op: 'recruit'; specialty: Specialty }
   | { op: 'fleetPlan'; plan: FleetPlan }
   | { op: 'navyResearch'; research: string }
+  | {
+      op: 'flotillaCreate';
+      name: string;
+      sector: number;
+      ships: import('./colonialFleetOrders.ts').ShipManifest;
+      formation: import('./colonialFleetOrders.ts').Formation;
+      commander: number | null;
+    }
+  | { op: 'flotillaMove'; id: number; sector: number }
+  | { op: 'flotillaBattle'; id: number; sector: number }
+  | { op: 'flotillaDisband'; id: number }
   | { op: 'fleetMove'; sector: number }
   | { op: 'scoutBuild'; sector: number }
-  | { op: 'scoutOrder'; id: number; mode: 'explore' | 'recall' | 'pause' | 'scrap' }
+  | {
+      op: 'scoutOrder';
+      id: number;
+      mode: 'explore' | 'recall' | 'pause' | 'scrap';
+    }
   | { op: 'fleetTactics'; tactics: BattleOrders }
   | { op: 'commanderTalent'; id: number; talent: CommanderTalent }
   | { op: 'commander'; id: number; mode: 'assign' | 'train' }
@@ -296,6 +365,7 @@ export function freshEmpire(xp = 0, visible = false): Empire {
         keyof typeof FRONTIER_RESEARCH,
         number
       >),
+      warehouse: 0,
       administrationSpeed: 0,
       administrationBuilding: 0,
       expansionDrive: 0,
@@ -353,7 +423,7 @@ export function restoreEmpire(raw: unknown): Empire | null {
       !p ||
       p.schema !== 3 ||
       p.rules !== 3 ||
-      !restoreGame(JSON.stringify(p.colony)) ||
+      !restoreGame(JSON.stringify(p.colony), warehouseCapacity(p)) ||
       p.colony.endless !== true ||
       p.colony.outcome !== 'playing'
     )
@@ -363,7 +433,8 @@ export function restoreEmpire(raw: unknown): Empire | null {
       (!Array.isArray(p.colonizationRewards) ||
         p.colonizationRewards.length > GALAXY_SIZE ||
         !Array.from(p.colonizationRewards).every(
-          (id: unknown) => Number.isInteger(id) && (id as number) >= 0 && (id as number) < GALAXY_SIZE,
+          (id: unknown) =>
+            Number.isInteger(id) && (id as number) >= 0 && (id as number) < GALAXY_SIZE,
         ) ||
         new Set(p.colonizationRewards).size !== p.colonizationRewards.length)
     )
@@ -387,6 +458,7 @@ export function restoreEmpire(raw: unknown): Empire | null {
       !validFleet(p.fleet) ||
       !validExpeditions(p.expeditions) ||
       !validExploration(p.exploration) ||
+      !validOperations(p.operations) ||
       !validAchievementProgress(p.achievementProgress)
     )
       return null;
@@ -402,7 +474,8 @@ export function restoreEmpire(raw: unknown): Empire | null {
             (v as number) >= 0 &&
             (v as number) <= EMPIRE_SKILLS[k as EmpireSkill].max,
         ) ||
-        Object.values(p.skills).reduce((n: number, v) => n + (v as number), 0) > Math.floor(p.xp / 200))
+        Object.values(p.skills).reduce((n: number, v) => n + (v as number), 0) >
+          Math.floor(p.xp / 200))
     )
       return null;
     if ((p.expeditions?.active.length ?? 0) > 1 + (p.skills?.dispatcher ?? 0)) return null;
@@ -432,15 +505,31 @@ export function restoreEmpire(raw: unknown): Empire | null {
         ))
     )
       return null;
+    if (
+      p.expansionBoomProgress !== undefined &&
+      (!Number.isInteger(p.expansionBoomProgress) ||
+        p.expansionBoomProgress < 0 ||
+        p.expansionBoomProgress > 6)
+    )
+      return null;
     if (p.expansionPaused !== undefined && typeof p.expansionPaused !== 'boolean') return null;
     if (p.expansionUnlocked !== undefined && typeof p.expansionUnlocked !== 'boolean') return null;
-    for (const k of ['xp', 'wins', 'bestScore', 'lastAdvanceAt', 'expeditionReadyAt', 'reliefAt', 'captures'])
+    for (const k of [
+      'xp',
+      'wins',
+      'bestScore',
+      'lastAdvanceAt',
+      'expeditionReadyAt',
+      'reliefAt',
+      'captures',
+    ])
       if (!Number.isSafeInteger(p[k]) || p[k] < 0) return null;
     if (
       typeof p.visible !== 'boolean' ||
       !p.tech ||
       !Object.keys(TECH).every(
-        (k) => Number.isInteger(p.tech[k]) && p.tech[k] >= 0 && p.tech[k] <= TECH[k as Technology].max,
+        (k) =>
+          Number.isInteger(p.tech[k]) && p.tech[k] >= 0 && p.tech[k] <= TECH[k as Technology].max,
       )
     )
       return null;
@@ -480,7 +569,11 @@ export function sectorCost(
       }
     : c.mode === 'fortify'
       ? { credits: 80, alloy: 20, parts: 6 }
-      : { credits: 80 * c.strength, alloy: 10 * c.strength, parts: 8 * c.strength };
+      : {
+          credits: 80 * c.strength,
+          alloy: 10 * c.strength,
+          parts: 8 * c.strength,
+        };
 }
 export function sectorError(
   p: Empire,
@@ -504,12 +597,19 @@ export function sectorError(
   const domestic = c.mode === 'fortify' || c.mode === 'develop';
   if (
     !domestic &&
-    !(owned.length ? owned.some((s) => adjacent(s.id, c.sector)) : c.mode === 'claim' && sector.gateway)
+    !(owned.length
+      ? owned.some((s) => adjacent(s.id, c.sector))
+      : c.mode === 'claim' && sector.gateway)
   )
     return 'Нет маршрута: расширение возможно только от своих соседних владений; первый форпост — на стартовом маяке.';
   if (c.mode === 'claim' && sector.gateway && owned.length)
     return 'Свободный стартовый маяк оставлен новым пилотам.';
-  if (c.mode === 'claim' && RELIC_IDS.includes(c.sector) && !target.owner && target.shieldUntil > now)
+  if (
+    c.mode === 'claim' &&
+    RELIC_IDS.includes(c.sector) &&
+    !target.owner &&
+    target.shieldUntil > now
+  )
     return 'Реликвия нестабильна: захват недоступен 144 смены после утраты контроля.';
   if (!domestic && pirateAt(c.sector, sectors))
     return 'Систему занимают пираты. Отправьте основной боевой флот.';
@@ -543,7 +643,8 @@ export function sectorError(
 export const RELAY_BONUS_PER_LEVEL = 5;
 export function relayNetwork(colony: GameState, idle = productionReport(colony).idle) {
   const levels = colony.sites.reduce(
-    (n, b, i) => n + (b === 'relay' && colony.enabled[i] && !idle.includes(i) ? colony.levels[i] : 0),
+    (n, b, i) =>
+      n + (b === 'relay' && colony.enabled[i] && !idle.includes(i) ? colony.levels[i] : 0),
     0,
   );
   return { levels, percent: levels * RELAY_BONUS_PER_LEVEL };
@@ -584,9 +685,17 @@ export function empireShiftIncome(
   const influenceBonus = influence
     ? influenceIncome(influence.rows, influence.user).gain
     : { credits: 0, ore: 0, alloy: 0, parts: 0, supplies: 0, data: 0 };
-  for (const key of Object.keys(outposts) as Resource[]) outposts[key] += modules[key] + influenceBonus[key];
+  for (const key of Object.keys(outposts) as Resource[])
+    outposts[key] += modules[key] + influenceBonus[key];
   const network = relayNetwork(industryColony(p));
-  const gain: Stock = { credits: 0, ore: 0, alloy: 0, parts: 0, supplies: 0, data: 0 },
+  const gain: Stock = {
+      credits: 0,
+      ore: 0,
+      alloy: 0,
+      parts: 0,
+      supplies: 0,
+      data: 0,
+    },
     remainder: Partial<Stock> = { ...p.relayRemainder },
     bonus = { ...outposts };
   for (const k of Object.keys(outposts) as Resource[]) {
@@ -599,9 +708,17 @@ export function empireShiftIncome(
   }
   // Economy is a flat research stipend, not a colony bonus: no multiplier.
   bonus.credits += 5 * p.tech.economy;
-  return { bonus, outposts, colonialRevenue, relay: { ...network, gain, remainder } };
+  return {
+    bonus,
+    outposts,
+    colonialRevenue,
+    relay: { ...network, gain, remainder },
+  };
 }
-export function empireShiftBonus(p: Empire, owned: Pick<SectorState, 'id' | 'development'>[]): Stock {
+export function empireShiftBonus(
+  p: Empire,
+  owned: Pick<SectorState, 'id' | 'development'>[],
+): Stock {
   return empireShiftIncome(p, owned).bonus;
 }
 /** Additive end-of-shift output: never feeds recipes in the same shift or boosts outposts. */
@@ -618,17 +735,26 @@ export function empireDevelopmentYield(p: Empire, idle = productionReport(indust
   p.colony.sites.forEach((building, i) => {
     if (!building || !p.colony.enabled[i] || idle.includes(i)) return;
     const level = p.colony.levels[i];
-    if (building === 'mine') gain.ore += level * (p.tech.extraction ?? 0) + 2 * (p.tech.industryNexus ?? 0);
+    if (building === 'mine')
+      gain.ore += level * (p.tech.extraction ?? 0) + 2 * (p.tech.industryNexus ?? 0);
     if (building === 'refinery')
       gain.alloy +=
-        level * (p.tech.automation ?? 0) + skillRank(p, 'metallurgist') + (p.tech.industryNexus ?? 0);
+        level * (p.tech.automation ?? 0) +
+        skillRank(p, 'metallurgist') +
+        (p.tech.industryNexus ?? 0);
     if (building === 'farm') gain.supplies += 2 * level * (p.tech.hydroponics ?? 0);
-    if (building === 'factory') gain.parts += level * (p.tech.automation ?? 0) + skillRank(p, 'fabricator');
+    if (building === 'factory')
+      gain.parts += level * (p.tech.automation ?? 0) + skillRank(p, 'fabricator');
     if (building === 'lab')
       gain.data +=
-        level * (p.tech.computation ?? 0) + skillRank(p, 'scientist') + 2 * (p.tech.scienceNexus ?? 0);
+        level * (p.tech.computation ?? 0) +
+        skillRank(p, 'scientist') +
+        2 * (p.tech.scienceNexus ?? 0);
     if (building === 'repairDock')
-      repair += 2 * level * (p.tech.recovery ?? 0) + skillRank(p, 'engineer') + 3 * (p.tech.repairNexus ?? 0);
+      repair +=
+        2 * level * (p.tech.recovery ?? 0) +
+        skillRank(p, 'engineer') +
+        3 * (p.tech.repairNexus ?? 0);
   });
   const frontier = frontierYield(p);
   for (const key of Object.keys(gain) as Resource[]) gain[key] += frontier[key];
@@ -652,7 +778,9 @@ export function empireProduction(
   );
   const relicGain = { ...bonus };
   for (const k of Object.keys(income) as Resource[]) {
-    relicGain[k] = relicActive ? Math.floor((home.income[k] + bonus[k] + development.gain[k]) * 0.5) : 0;
+    relicGain[k] = relicActive
+      ? Math.floor((home.income[k] + bonus[k] + development.gain[k]) * 0.5)
+      : 0;
     income[k] += bonus[k] + development.gain[k] + relicGain[k];
     net[k] += bonus[k] + development.gain[k] + relicGain[k];
   }
@@ -703,9 +831,12 @@ export function administratorStatus(p: Empire, owned: Pick<SectorState, 'id' | '
   else if (!p.colony.enabled[site]) reason = 'Дата-центр отключён';
   else if (report.idle.includes(site)) reason = 'Простой: не хватает энергии или снабжения';
   else if (p.colony.integrity < 40) reason = 'Нужна целостность домашней колонии от 40%';
-  else if (!work) reason = 'Все доступные улучшения завершены; форпосты развиты до III или владений нет';
+  else if (!work)
+    reason = 'Все доступные улучшения завершены; форпосты развиты до III или владений нет';
   const cost = work?.cost ?? {};
-  const affordable = (Object.keys(cost) as Resource[]).every((k) => p.colony.stock[k] >= (cost[k] ?? 0));
+  const affordable = (Object.keys(cost) as Resource[]).every(
+    (k) => p.colony.stock[k] >= (cost[k] ?? 0),
+  );
   return {
     running: !reason,
     rules,
@@ -791,7 +922,87 @@ export function applyEmpire(
       n.xp += 75;
     }
   };
-  if (c.op === 'scoutBuild') {
+  settleOperations(n, now);
+  if (c.op === 'flotillaCreate') {
+    n.operations ??= freshOperations();
+    n.fleet ??= freshFleet();
+    if (n.operations.flotillas.length >= MAX_FLOTILLAS)
+      throw Error('Можно создать максимум 8 флотилий.');
+    if (!sectors.some((r) => r.id === c.sector && r.owner === user))
+      throw Error('Создайте флотилию в своей колонии.');
+    const base =
+      n.fleet.plan?.home ?? n.fleet.location ?? sectors.find((r) => r.owner === user)?.id;
+    if (c.sector !== base) throw Error('Резервные корабли находятся на опорной базе.');
+    const available = availableForFlotilla(n, now);
+    if (
+      !manifestCount(c.ships) ||
+      (Object.keys(SHIPS) as Ship[]).some((k) => c.ships[k] > available[k])
+    )
+      throw Error('Недостаточно свободных кораблей резерва.');
+    if (
+      c.commander !== null &&
+      (!n.fleet.commanders.some((r) => r.id === c.commander) ||
+        n.operations.flotillas.some((r) => r.commander === c.commander))
+    )
+      throw Error('Командир недоступен или уже назначен другой флотилии.');
+    for (const k of Object.keys(SHIPS) as Ship[]) {
+      n.fleet.ships[k] -= c.ships[k];
+      if (n.fleet.detachment)
+        n.fleet.detachment[k] = Math.min(n.fleet.detachment[k], n.fleet.ships[k]);
+      if (n.fleet.plan) n.fleet.plan.ships[k] = Math.min(n.fleet.plan.ships[k], n.fleet.ships[k]);
+    }
+    if (
+      c.commander !== null &&
+      n.fleet.assigned === c.commander &&
+      (fleetAway(n.fleet, now) || (n.fleet.location !== undefined && n.fleet.location !== base))
+    )
+      throw Error('Командир основного флота находится в походе.');
+    if (c.commander !== null && n.fleet.assigned === c.commander) n.fleet.assigned = null;
+    n.operations.flotillas.push({
+      id: n.operations.nextId++,
+      name: c.name,
+      location: c.sector,
+      ships: { ...c.ships },
+      formation: c.formation,
+      commander: c.commander,
+    });
+    message = 'Флотилия сформирована. Корабли переведены из резерва.';
+  } else if (c.op === 'flotillaMove' || c.op === 'flotillaDisband' || c.op === 'flotillaBattle') {
+    const f = n.operations?.flotillas.find((r) => r.id === c.id);
+    if (!f) throw Error('Флотилия не найдена.');
+    if (f.battle || f.voyage) throw Error('Флотилия уже в полёте или в бою.');
+    if (c.op === 'flotillaBattle')
+      throw Error('Боевая операция запускается только через серверный боевой контроллер.');
+    if (c.op === 'flotillaDisband') {
+      const base =
+        n.fleet?.plan?.home ?? n.fleet?.location ?? sectors.find((r) => r.owner === user)?.id;
+      if (
+        manifestCount(f.ships) &&
+        (f.location !== base || !sectors.some((r) => r.id === base && r.owner === user))
+      )
+        throw Error('Для расформирования вернитесь на опорную базу.');
+      n.fleet ??= freshFleet();
+      for (const k of Object.keys(SHIPS) as Ship[]) {
+        if (n.fleet.ships[k] + f.ships[k] > 1000) throw Error('Резерв класса заполнен.');
+        n.fleet.ships[k] += f.ships[k];
+      }
+      n.operations!.flotillas = n.operations!.flotillas.filter((r) => r.id !== f.id);
+      message = 'Флотилия расформирована; корабли возвращены в резерв.';
+    } else {
+      if (!manifestCount(f.ships)) throw Error('Флотилия уничтожена: нет кораблей.');
+      const route = operationRoute(f.location, c.sector);
+      if (!route) throw Error('Нет маршрута к выбранной системе.');
+      const quote = fleetTravelQuote(n.fleet ?? freshFleet(), route, f.ships);
+      spendFleet(n.colony.stock, quote.cost);
+      f.voyage = {
+        route,
+        ships: { ...f.ships },
+        startedAt: now,
+        arrivesAt: now + quote.duration,
+      };
+      message = `${f.name}: маршрут ${route.length - 1} переходов. Атака доступна после прибытия.`;
+    }
+  } else if (c.op === 'scoutBuild') {
     if (!sectors.some((s) => s.id === c.sector && s.owner === user))
       throw Error('Постройка доступна только в своей колонии.');
     if (!n.tech.shipyard || !shipyardOperational(industryColony(n)))
@@ -827,7 +1038,8 @@ export function applyEmpire(
     if (!target || target.owner !== user) throw Error('Развивать можно только свою колонию.');
     const rank = outpostRank(n, c.sector, c.module);
     if (rank >= 3) throw Error('Район максимального уровня.');
-    if ((target.development ?? 1) < rank + 1) throw Error('Сначала повысьте инфраструктуру этой колонии.');
+    if ((target.development ?? 1) < rank + 1)
+      throw Error('Сначала повысьте инфраструктуру этой колонии.');
     spendFleet(n.colony.stock, outpostModuleCost(rank));
     n.outposts ??= {};
     n.outposts[c.sector] = { ...n.outposts[c.sector], [c.module]: rank + 1 };
@@ -841,7 +1053,8 @@ export function applyEmpire(
     if (c.action.type === 'advance' && !context.training && now - p.lastAdvanceAt < SHIFT_MS)
       throw Error('Следующая экономическая смена ещё не готова (10 минут).');
     const arrived =
-      c.action.type === 'advance' && p.colony.freight.some((f) => f.eta === 1 && f.cargo !== 'credits');
+      c.action.type === 'advance' &&
+      p.colony.freight.some((f) => f.eta === 1 && f.cargo !== 'credits');
     const r = play(industryColony(n), c.action);
     if (r.error) throw Error(r.error);
     delete r.state.efficiency;
@@ -857,7 +1070,8 @@ export function applyEmpire(
       for (const k of Object.keys(earned.bonus) as Resource[]) n.colony.stock[k] += earned.bonus[k];
       if (earned.relay.percent) n.relayRemainder = earned.relay.remainder;
       const development = empireDevelopmentYield(p);
-      for (const k of Object.keys(development.gain) as Resource[]) n.colony.stock[k] += development.gain[k];
+      for (const k of Object.keys(development.gain) as Resource[])
+        n.colony.stock[k] += development.gain[k];
       n.colony.integrity = Math.min(100, n.colony.integrity + development.repair);
       // One non-stacking 50% production boost, never multiplies freight, refunds or stored stock.
       if (
@@ -902,7 +1116,10 @@ export function applyEmpire(
     n.fleet ??= freshFleet();
     if (!ship || !Number.isInteger(c.quantity) || c.quantity < 1 || c.quantity > 10)
       throw Error('Некорректный заказ кораблей.');
-    if (n.tech.shipyard < ship.rank || (c.ship === 'titan' && (n.tech.weapons < 5 || n.tech.armor < 5)))
+    if (
+      n.tech.shipyard < ship.rank ||
+      (c.ship === 'titan' && (n.tech.weapons < 5 || n.tech.armor < 5))
+    )
       throw Error('Недостаточный уровень корабельных технологий.');
     if (!shipyardOperational(industryColony(n)))
       throw Error('Нужна работающая верфь, энергия, сырьё и целостность от 40%.');
@@ -952,7 +1169,8 @@ export function applyEmpire(
     message = 'Профессиональный талант командира улучшен.';
   } else if (c.op === 'fleetMove') {
     n.fleet ??= freshFleet();
-    if (fleetAway(n.fleet, now) || now < n.expeditionReadyAt) throw Error('Флот уже выполняет приказ.');
+    if (fleetAway(n.fleet, now) || now < n.expeditionReadyAt)
+      throw Error('Флот уже выполняет приказ.');
     const own = sectors.filter((s) => s.owner === user).map((s) => s.id);
     const origin = n.fleet.location ?? n.fleet.plan?.home ?? own[0];
     const route = fleetTravelRoute(origin, c.sector, own),
@@ -961,10 +1179,19 @@ export function applyEmpire(
     if (!fleetCount(force)) throw Error('В строю нет кораблей.');
     const quote = fleetTravelQuote(n.fleet, route, force.ships);
     spendFleet(n.colony.stock, quote.cost);
-    n.fleet.plan ??= { ships: { ...force.ships }, formation: 'balanced', home: origin };
+    n.fleet.plan ??= {
+      ships: { ...force.ships },
+      formation: 'balanced',
+      home: origin,
+    };
     n.fleet.plan.home ??= origin;
     n.fleet.detachment = { ...force.ships };
-    n.fleet.voyage = { route, ships: { ...force.ships }, startedAt: now, arrivesAt: now + quote.duration };
+    n.fleet.voyage = {
+      route,
+      ships: { ...force.ships },
+      startedAt: now,
+      arrivesAt: now + quote.duration,
+    };
     n.fleet.location = origin;
     message = `Флотилия следует к ${GALAXY[c.sector].name}: ${route.length - 1} переходов.`;
   } else if (c.op === 'fleetPlan') {
@@ -987,9 +1214,12 @@ export function applyEmpire(
       (c.plan.home !== n.fleet.plan?.home ||
         (Object.keys(SHIPS) as Ship[]).some((k) => c.plan.ships[k] !== n.fleet!.plan?.ships[k]))
     )
-      throw Error('Изменение состава и базы доступно только после возвращения флотилии к опорной базе.');
+      throw Error(
+        'Изменение состава и базы доступно только после возвращения флотилии к опорной базе.',
+      );
     n.fleet.plan = structuredClone(c.plan);
-    if (n.fleet.detachment && n.fleet.location === c.plan.home) n.fleet.detachment = { ...c.plan.ships };
+    if (n.fleet.detachment && n.fleet.location === c.plan.home)
+      n.fleet.detachment = { ...c.plan.ships };
     message = 'Состав операции и построение сохранены. Резерв остаётся для обороны.';
   } else if (c.op === 'recruit') {
     n.fleet ??= freshFleet();
@@ -1004,6 +1234,8 @@ export function applyEmpire(
     if (fleetAway(n.fleet, now)) throw Error('Командир в походе.');
     const commander = n.fleet.commanders.find((x) => x.id === c.id);
     if (!commander) throw Error('Командир не найден.');
+    if (c.mode === 'assign' && n.operations?.flotillas.some((f) => f.commander === c.id))
+      throw Error('Командир назначен отдельной флотилии.');
     if (c.mode === 'assign') n.fleet.assigned = c.id;
     else {
       const level = commanderLevel(commander);
@@ -1019,7 +1251,8 @@ export function applyEmpire(
     if (!owned.some((id) => GALAXY_NEIGHBORS[id].includes(c.sector)))
       throw Error('Пиратскую территорию можно атаковать только у границ своих колоний.');
     n.fleet ??= freshFleet();
-    if (fleetAway(n.fleet, now) || now < n.expeditionReadyAt) throw Error('Боевой флот ещё не готов.');
+    if (fleetAway(n.fleet, now) || now < n.expeditionReadyAt)
+      throw Error('Боевой флот ещё не готов.');
     const route = fleetSupplyRoute(
       n.fleet.location === undefined ? n.fleet.plan : { ...n.fleet.plan!, home: n.fleet.location },
       c.sector,
@@ -1030,8 +1263,16 @@ export function applyEmpire(
       before = structuredClone(attacking),
       enemy = freshFleet();
     if (!fleetCount(attacking)) throw Error('Нужен боевой флот.');
-    enemy.ships = { frigate: pirate.frigates, cruiser: pirate.cruisers, carrier: 0, titan: 0 };
-    spendFleet(n.colony.stock, { credits: 80, supplies: Math.max(1, fleetCount(attacking) * 2) });
+    enemy.ships = {
+      frigate: pirate.frigates,
+      cruiser: pirate.cruisers,
+      carrier: 0,
+      titan: 0,
+    };
+    spendFleet(n.colony.stock, {
+      credits: 80,
+      supplies: Math.max(1, fleetCount(attacking) * 2),
+    });
     const outcome = fleetBattle(
       attacking,
       enemy,
@@ -1065,7 +1306,12 @@ export function applyEmpire(
     log(message);
   } else if (c.op === 'battle') {
     if (n.fleet && fleetAway(n.fleet, now)) throw Error('Флот возвращается или выполняет переход.');
-    const order = { op: 'sector', mode: 'attack', sector: c.sector, strength: 1 } as const;
+    const order = {
+      op: 'sector',
+      mode: 'attack',
+      sector: c.sector,
+      strength: 1,
+    } as const;
     const error = sectorError(n, order, sectors, user, now);
     if (error) throw Error(error);
     if (!context.defender) throw Error('Профиль защитника недоступен. Обновите карту.');
@@ -1104,17 +1350,27 @@ export function applyEmpire(
       ...structuredClone(defender.fleet),
       ships: fleetDefenseShips(defender.fleet, now, c.sector),
     };
-    if (fleetAway(defender.fleet, now) || (defender.fleet.detachment && defender.fleet.location !== c.sector))
+    if (
+      fleetAway(defender.fleet, now) ||
+      (defender.fleet.detachment && defender.fleet.location !== c.sector)
+    )
       defending.assigned = null;
     spendFleet(n.colony.stock, {
-      supplies: Math.max(1, Math.ceil(fleetCount(attacking) * 2 * (1 - navyBonuses(n.fleet).supply))),
+      supplies: Math.max(
+        1,
+        Math.ceil(fleetCount(attacking) * 2 * (1 - navyBonuses(n.fleet).supply)),
+      ),
     });
     const beforeAttack = structuredClone(attacking),
       beforeDefense = structuredClone(defending);
     const battle = fleetBattle(
       attacking,
       defending,
-      { ...n.tech, survival: skillRank(n, 'tactician'), formation: n.fleet.plan?.formation },
+      {
+        ...n.tech,
+        survival: skillRank(n, 'tactician'),
+        formation: n.fleet.plan?.formation,
+      },
       {
         ...defender.tech,
         survival: skillRank(defender, 'tactician'),
@@ -1125,7 +1381,12 @@ export function applyEmpire(
     applyTaskForceLosses(n.fleet, beforeAttack, attacking);
     // A commander away with the strike force cannot earn XP in two simultaneous battles.
     const commanders = defender.fleet.commanders;
-    applyTaskForceLosses(defender.fleet, beforeDefense, defending, defender.fleet.location === c.sector);
+    applyTaskForceLosses(
+      defender.fleet,
+      beforeDefense,
+      defending,
+      defender.fleet.location === c.sector,
+    );
     if (defending.assigned === null) defender.fleet.commanders = commanders;
     if (fleetCount(attacking))
       n.fleet.deployment = {
@@ -1144,12 +1405,16 @@ export function applyEmpire(
     if (battle.won) {
       changed.owner = user;
       if (defender.outposts) delete defender.outposts[c.sector];
-      changed.shieldUntil = now + (RELIC_IDS.includes(c.sector) ? RELIC_ACTIVE_SHIFTS * SHIFT_MS : SHIELD_MS);
+      changed.shieldUntil =
+        now + (RELIC_IDS.includes(c.sector) ? RELIC_ACTIVE_SHIFTS * SHIFT_MS : SHIELD_MS);
       if (RELIC_IDS.includes(c.sector)) {
         n.exploration ??= freshExploration();
         n.exploration.relics++;
         n.exploration.relicLeases = n.exploration.relicLeases.filter((r) => r.id !== c.sector);
-        n.exploration.relicLeases.push({ id: c.sector, expiresAt: changed.shieldUntil });
+        n.exploration.relicLeases.push({
+          id: c.sector,
+          expiresAt: changed.shieldUntil,
+        });
       }
       n.captures++;
       award('conqueror', true);
@@ -1186,13 +1451,19 @@ export function applyEmpire(
     log(message);
   } else if (c.op === 'research') {
     if (!Object.hasOwn(TECH, c.tech)) throw Error('Неизвестная технология.');
-    if (c.tech === 'expansion' && !n.expansionUnlocked && sectors.filter((s) => s.owner === user).length < 8)
+    if (
+      c.tech === 'expansion' &&
+      !n.expansionUnlocked &&
+      sectors.filter((s) => s.owner === user).length < 8
+    )
       throw Error('Для исследования нужно набрать 8 владений.');
     if (c.tech === 'dyson' && !dysonReady(n.colony))
       throw Error('Нужны все пять производственных зданий уровня 5.');
     const rank = n.tech[c.tech] ?? 0;
     if (rank >= TECH[c.tech].max) throw Error('Максимальный уровень технологии.');
-    const missing = researchDependencies(c.tech, rank + 1).find((d) => (n.tech[d.tech] ?? 0) < d.rank);
+    const missing = researchDependencies(c.tech, rank + 1).find(
+      (d) => (n.tech[d.tech] ?? 0) < d.rank,
+    );
     if (missing) throw Error(`Требуется: ${TECH[missing.tech].name} · ранг ${missing.rank}.`);
     const cost = technologyCost(c.tech, rank);
     if (n.colony.stock.data < cost.data || n.colony.stock.credits < cost.credits)
@@ -1207,7 +1478,8 @@ export function applyEmpire(
   } else if (c.op === 'visibility') {
     n.visible = c.visible;
   } else if (c.op === 'relief') {
-    if (n.colony.integrity >= 40) throw Error('Экстренная помощь доступна при целостности ниже 40%.');
+    if (n.colony.integrity >= 40)
+      throw Error('Экстренная помощь доступна при целостности ниже 40%.');
     if (n.colony.cycle < n.reliefAt) throw Error('Повторная помощь будет доступна позже.');
     n.colony.integrity = 40;
     n.colony.stock.credits = Math.max(n.colony.stock.credits, 40);
@@ -1261,14 +1533,19 @@ export function applyEmpire(
       message = `${GALAXY[c.sector].name}: гарнизон ${changed.garrison}.`;
     } else if (c.mode === 'claim' || c.strength > target.garrison) {
       changed.owner = user;
-      if (c.mode === 'claim') changed.development = context.automatic ? autoExpansionRules(n).development : 1;
+      if (c.mode === 'claim')
+        changed.development = context.automatic ? autoExpansionRules(n).development : 1;
       changed.garrison = c.mode === 'claim' ? 1 : Math.max(1, c.strength - target.garrison);
-      changed.shieldUntil = now + (RELIC_IDS.includes(c.sector) ? RELIC_ACTIVE_SHIFTS * SHIFT_MS : SHIELD_MS);
+      changed.shieldUntil =
+        now + (RELIC_IDS.includes(c.sector) ? RELIC_ACTIVE_SHIFTS * SHIFT_MS : SHIELD_MS);
       if (RELIC_IDS.includes(c.sector)) {
         n.exploration ??= freshExploration();
         n.exploration.relics++;
         n.exploration.relicLeases = n.exploration.relicLeases.filter((r) => r.id !== c.sector);
-        n.exploration.relicLeases.push({ id: c.sector, expiresAt: changed.shieldUntil });
+        n.exploration.relicLeases.push({
+          id: c.sector,
+          expiresAt: changed.shieldUntil,
+        });
       }
       if (c.mode === 'attack') {
         n.captures++;
@@ -1297,7 +1574,7 @@ export function applyEmpire(
     log(message);
   }
   for (const k of Object.keys(n.colony.stock) as Resource[])
-    n.colony.stock[k] = Math.min(100000, Math.max(0, n.colony.stock[k]));
+    n.colony.stock[k] = Math.min(warehouseCapacity(n), Math.max(0, n.colony.stock[k]));
   if (
     sectors.filter((s) => s.owner === user).length +
       (changed?.owner === user && sectors[changed.id]?.owner !== user ? 1 : 0) >=
@@ -1309,7 +1586,12 @@ export function applyEmpire(
     ...(changed?.owner === user ? [changed] : []),
   ]);
   n.bestScore = baseInfluence(n);
-  return { profile: n, sector: changed, message, ...(defender ? { defender } : {}) };
+  return {
+    profile: n,
+    sector: changed,
+    message,
+    ...(defender ? { defender } : {}),
+  };
 }
 
 /** Bounded catch-up: never skip a due shift or reset its cadence to request time. */
@@ -1397,7 +1679,10 @@ export function advanceDueEmpire(
             changes.set(target.id, changed);
           } else if (work.kind === 'district' && work.module) {
             p.outposts ??= {};
-            p.outposts[work.id] = { ...p.outposts[work.id], [work.module]: work.rank + 1 };
+            p.outposts[work.id] = {
+              ...p.outposts[work.id],
+              [work.module]: work.rank + 1,
+            };
           } else if (work.kind === 'building') p.colony.levels[work.id] = work.rank + 1;
           p.administrationProgress = 0;
           p.colony.journal = [
@@ -1416,7 +1701,16 @@ export function advanceDueEmpire(
         ...p,
         expansionProgress: Math.min(rules.interval, (p.expansionProgress ?? 0) + 1),
       };
-      if ((p.expansionProgress ?? 0) >= rules.interval) {
+      const wave = EXPANSION_WAVE[skillRank(p, 'expansionBoom')] ?? 0;
+      if (wave) p.expansionBoomProgress = Math.min(6, (p.expansionBoomProgress ?? 0) + 1);
+      if (
+        (p.expansionProgress ?? 0) >= rules.interval ||
+        (wave && (p.expansionBoomProgress ?? 0) >= 6)
+      ) {
+        const surge = !!wave && (p.expansionBoomProgress ?? 0) >= 6,
+          quota = surge ? wave : 1;
+        const readyAt = p.expeditionReadyAt;
+        let founded = 0;
         const owned = new Set(rows.filter((s) => s.owner === context.user).map((s) => s.id));
         const candidates = new Set<number>();
         for (const id of owned) for (const n of GALAXY_NEIGHBORS[id]) candidates.add(n);
@@ -1434,8 +1728,18 @@ export function advanceDueEmpire(
             sector: id,
             strength: 1,
           } as const;
-          if (sectorError(p, command, rows, context.user, next, true)) continue;
-          const claimed = applyEmpire(p, command, {
+          if (
+            sectorError(
+              { ...p, expeditionReadyAt: readyAt },
+              command,
+              rows,
+              context.user,
+              next,
+              true,
+            )
+          )
+            continue;
+          const claimed = applyEmpire({ ...p, expeditionReadyAt: readyAt }, command, {
             ...context,
             sectors: rows,
             now: next,
@@ -1446,8 +1750,11 @@ export function advanceDueEmpire(
           const changed = claimed.sector!;
           rows[id] = changed;
           changes.set(id, changed);
-          p.colony.journal[0].text = 'Автоэкспансия: ' + p.colony.journal[0].text;
-          break;
+          p.colony.journal[0].text =
+            (surge ? 'Бум экспансии: ' : 'Автоэкспансия: ') + p.colony.journal[0].text;
+          founded++;
+          if (surge) p.expansionBoomProgress = 0;
+          if (founded >= quota) break;
         }
       }
     }
@@ -1460,5 +1767,11 @@ export function advanceDueEmpire(
   }
   if (next > now) p = settleExpeditionReturns(p, now).profile;
   if (p.fleet) settleFleetVoyage(p.fleet, now);
-  return { profile: p, nextShiftAt: next, shifts, sectors: [...changes.values()] };
+  settleOperations(p, now);
+  return {
+    profile: p,
+    nextShiftAt: next,
+    shifts,
+    sectors: [...changes.values()],
+  };
 }

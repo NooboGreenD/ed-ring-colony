@@ -32,6 +32,7 @@ await db.exec(readFileSync('supabase/migrations/20261212090000_colonial_expansio
 await db.exec(readFileSync('supabase/migrations/20261213090000_colonial_administration_upgrades.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261214090000_colonial_router_ranks.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261215090000_colonial_exploration_relics.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261216090000_colonial_fleet_operations.sql', 'utf8'));
 const svc = pgliteClient({ db });
 const clock = await import(await bundleFile({ entry: 'src/lib/colonialGalaxyClock.ts' }));
 const now = () => Date.now();
@@ -869,4 +870,13 @@ test('relic SQL rejects early expiry, forged cooldown, rival release and arbitra
   }
   await db.query("UPDATE colonial_world_sectors SET shield_until=shield_until+interval '10 minutes' WHERE world_id=1 AND id=$1",[id]);
   assert.ok((await svc.rpc('colonial_world_clock_commit',args)).error);
+});
+
+test('expansion wave SQL accepts researched fifteen-system burst once and rejects forged rank/work budget',async()=>{
+ await reset();const p=freshEmpire();p.xp=10000;p.tech.expansion=1;p.skills={expansionBoom:5};p.expansionBoomProgress=5;for(const k in p.colony.stock)p.colony.stock[k]=50000;
+ await seed(alice,p);await db.query('UPDATE colonial_world_sectors SET owner=$1 WHERE world_id=1 AND id>=4 AND id<3000 AND mod(id-4,50)=0',[alice]);const due=now()-100;await tickAt(alice,due);
+ const account=await read(),snap=await clock.galaxySnapshot(svc),next=advanceDueEmpire(account.profile,due,now(),{user:alice,sectors:snap.sectors});assert.equal(next.sectors.length,15);
+ const args={p_world_id:1,p_user:alice,p_expected:account.version,p_world:snap.revision,p_document:next.profile,p_expected_tick:new Date(due).toISOString(),p_next_tick:new Date(next.nextShiftAt).toISOString(),p_sectors:next.sectors};
+ const forged=structuredClone(next.profile);forged.skills.expansionBoom=4;assert.ok((await svc.rpc('colonial_world_clock_commit',{...args,p_document:forged})).error);
+ const result=await svc.rpc('colonial_world_clock_commit',args);assert.equal(result.error,null);assert.equal(result.data,2);assert.equal((await svc.rpc('colonial_world_clock_commit',args)).data,null);assert.equal((await read()).profile.expansionBoomProgress,0);
 });

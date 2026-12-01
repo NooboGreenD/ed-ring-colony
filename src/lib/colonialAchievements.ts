@@ -260,7 +260,8 @@ export function achievementValues(p: Empire, owned?: readonly Owned[]): Record<A
       Math.max(0, ...sites.map((s, i) => (s === b ? levels[i] : 0))),
     ),
   );
-  const ships = p.fleet ? Object.values(p.fleet.ships).reduce((a, b) => a + b, 0) : 0;
+  const ships = (p.fleet ? Object.values(p.fleet.ships).reduce((a, b) => a + b, 0) : 0) +
+    (p.operations?.flotillas.reduce((n, f) => n + Object.values(f.ships).reduce((a, b) => a + b, 0), 0) ?? 0);
   const current: Record<AchievementId, number> = {
     scouts: p.exploration?.built ?? 0,
     surveyed: p.exploration?.surveyed.length ?? 0,

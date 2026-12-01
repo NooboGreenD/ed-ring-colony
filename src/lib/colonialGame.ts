@@ -600,7 +600,7 @@ export function play(s: GameState, a: Action): { state: GameState; error: string
   return { state: n, error: null };
 }
 /** Strict bounded save validation. Never import v1 or trust training for account rewards. */
-export function restoreGame(raw: string): GameState | null {
+export function restoreGame(raw: string, stockLimit = 100000): GameState | null {
   try {
     if (raw.length > 50000) return null;
     const s = JSON.parse(raw) as GameState;
@@ -621,7 +621,7 @@ export function restoreGame(raw: string): GameState | null {
       !int(s.stability, s.endless ? 1000000000 : 36)
     )
       return null;
-    if (!s.stock || !(Object.keys(RESOURCE_NAMES) as Resource[]).every((k) => int(s.stock[k], 100000)))
+    if (!s.stock || !(Object.keys(RESOURCE_NAMES) as Resource[]).every((k) => int(s.stock[k], stockLimit)))
       return null;
     if (
       !Array.isArray(s.sites) ||

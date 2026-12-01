@@ -1,6 +1,8 @@
 'use client';
 import GalaxyPirates from './GalaxyPirates';
 import GalaxyScouts from './GalaxyScouts';
+import { flotillaMapFleet, type Operations } from '@/lib/colonialFlotillas';
+import GalaxyCombatBeacon from './GalaxyCombatBeacon';
 import type { Exploration } from '@/lib/colonialExploration';
 import { galaxyStarSprite } from '@/lib/colonialGalaxyVolume';
 import GalaxyAtmosphere from './GalaxyAtmosphere';
@@ -22,7 +24,7 @@ import {
   type ComponentRef,
 } from 'react';
 import { Canvas, useThree, useFrame } from '@react-three/fiber';
-import { OrbitControls, Html } from '@react-three/drei';
+import { OrbitControls, Html, Line } from '@react-three/drei';
 import {
   Color,
   Vector3,
@@ -47,13 +49,20 @@ import {
   type PublicSector,
 } from '@/lib/colonialGalaxy';
 import SpecialPlaceIcon from './SpecialPlaceIcon';
-import { SPECIAL_SYSTEMS, SPECIAL_MARKERS, visibleSpecialMarkers } from '@/lib/colonialGalaxySpecialMarkers';
+import {
+  SPECIAL_SYSTEMS,
+  SPECIAL_MARKERS,
+  visibleSpecialMarkers,
+} from '@/lib/colonialGalaxySpecialMarkers';
 import { FACTION_COLORS, NEUTRAL_COLOR } from './galaxyPalette';
 export type MapCommand = {
   kind: 'in' | 'out' | 'reset' | 'focus' | 'home' | 'left' | 'right' | 'up' | 'down';
   sequence: number;
 };
-class Boundary extends Component<{ children: ReactNode; onFailure: () => void }, { failed: boolean }> {
+class Boundary extends Component<
+  { children: ReactNode; onFailure: () => void },
+  { failed: boolean }
+> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
@@ -69,7 +78,8 @@ const POSITIONS = GALAXY.map((s) => systemPosition(s.id));
 function closestPoint(hits: Intersection[]) {
   return hits.reduce<Intersection | undefined>(
     (best, hit) =>
-      hit.index !== undefined && (!best || (hit.distanceToRay ?? Infinity) < (best.distanceToRay ?? Infinity))
+      hit.index !== undefined &&
+      (!best || (hit.distanceToRay ?? Infinity) < (best.distanceToRay ?? Infinity))
         ? hit
         : best,
     undefined,
@@ -226,7 +236,9 @@ function Routes({
   selected,
   lanes,
   visibility,
+  sectors,
 }: {
+  sectors: PublicSector[];
   selected: number;
   lanes: boolean;
   visibility: ReadonlySet<number>;
@@ -241,6 +253,17 @@ function Routes({
       setNear(value);
     }
   });
+  const colonies = useMemo(
+    () =>
+      GALAXY_ROUTES.filter(
+        ([a, b]) =>
+          visibility.has(a) &&
+          visibility.has(b) &&
+          sectors[a].relation !== 'neutral' &&
+          sectors[b].relation !== 'neutral',
+      ).flatMap(([a, b]) => [POSITIONS[a], POSITIONS[b]]),
+    [sectors, visibility],
+  );
   const regional = useMemo(() => {
     const center = POSITIONS[selected];
     return new Float32Array(
@@ -275,6 +298,17 @@ function Routes({
   );
   return (
     <>
+      <Line
+        points={colonies}
+        segments
+        lineWidth={2.2}
+        color="#b5e3eb"
+        transparent
+        opacity={0.9}
+        depthWrite={false}
+        raycast={() => null}
+        name="permanent-colony-links"
+      />
       {lanes && (
         <lineSegments raycast={() => null}>
           <bufferGeometry>
@@ -308,7 +342,9 @@ function Background({ sprite }: { sprite: DataTexture }) {
     for (let i = 0; i < 18000; i++) {
       const angle = i * 2.399963;
       const r =
-        i < 6000 ? Math.pow(((i * 73) % 6000) / 6000, 0.7) * 32 : Math.sqrt(((i * 73) % 18000) / 18000) * 170;
+        i < 6000
+          ? Math.pow(((i * 73) % 6000) / 6000, 0.7) * 32
+          : Math.sqrt(((i * 73) % 18000) / 18000) * 170;
       a.push(Math.cos(angle) * r, Math.sin(i * 4.21) * (i < 6000 ? 6 : 0.8), Math.sin(angle) * r);
     }
     return new Float32Array(a);
@@ -347,7 +383,15 @@ function Background({ sprite }: { sprite: DataTexture }) {
     </>
   );
 }
-function Camera({ command, selected, owned }: { command: MapCommand; selected: number; owned: number[] }) {
+function Camera({
+  command,
+  selected,
+  owned,
+}: {
+  command: MapCommand;
+  selected: number;
+  owned: number[];
+}) {
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
   const { camera, invalidate, size } = useThree();
   const framed = useRef(false),
@@ -381,7 +425,10 @@ function Camera({ command, selected, owned }: { command: MapCommand; selected: n
       offset.normalize().multiplyScalar(18);
       camera.position.copy(c.target).add(offset);
     } else if (command.kind === 'in' || command.kind === 'out') {
-      const distance = Math.max(3, Math.min(1400, offset.length() * (command.kind === 'in' ? 0.75 : 1.3)));
+      const distance = Math.max(
+        3,
+        Math.min(1400, offset.length() * (command.kind === 'in' ? 0.75 : 1.3)),
+      );
       camera.position.copy(c.target).add(offset.normalize().multiplyScalar(distance));
     } else {
       const shift = new Vector3(
@@ -437,7 +484,9 @@ function SpecialPlaces({
         },
       ];
     });
-    const ids = visibleSpecialMarkers(projected, size.width, size.height, selected).map((p) => p.id);
+    const ids = visibleSpecialMarkers(projected, size.width, size.height, selected).map(
+      (p) => p.id,
+    );
     const key = ids.join(',');
     if (key !== last.current) {
       last.current = key;
@@ -594,8 +643,12 @@ export default function GalaxyScene({
   names = {},
   fleet,
   exploration,
+  operations,
+  battleSystems = [],
   now = 0,
 }: {
+  operations?: Operations;
+  battleSystems?: number[];
   fleet?: Fleet;
   exploration?: Exploration;
   now?: number;
@@ -613,7 +666,10 @@ export default function GalaxyScene({
   onFailure: () => void;
   names?: Record<number, string>;
 }) {
-  const owned = useMemo(() => sectors.filter((s) => s.relation === 'own').map((s) => s.id), [sectors]);
+  const owned = useMemo(
+    () => sectors.filter((s) => s.relation === 'own').map((s) => s.id),
+    [sectors],
+  );
   const sprite = useMemo(() => {
     const texture = new DataTexture(galaxyStarSprite(), 64, 64, RGBAFormat);
     texture.minFilter = texture.magFilter = LinearFilter;
@@ -648,7 +704,7 @@ export default function GalaxyScene({
           <Background sprite={sprite} />
           <GalaxyAtmosphere visibility={visibility} />
           {regions.length > 0 && <SectorOverlay regions={regions} />}
-          <Routes selected={selected} lanes={lanes} visibility={visibility} />
+          <Routes sectors={sectors} selected={selected} lanes={lanes} visibility={visibility} />
           <Influence regions={influence} labels={labels} />
           <Systems
             sprite={sprite}
@@ -667,7 +723,12 @@ export default function GalaxyScene({
             <meshBasicMaterial color="#e67e22" toneMapped={false} transparent depthWrite={false} />
           </mesh>
           {labels && visibility.has(CORE_ID) && (
-            <Html position={[0, 2, 0]} center zIndexRange={[2, 0]} style={{ pointerEvents: 'none' }}>
+            <Html
+              position={[0, 2, 0]}
+              center
+              zIndexRange={[2, 0]}
+              style={{ pointerEvents: 'none' }}
+            >
               <span
                 style={{
                   color: '#dac998',
@@ -680,10 +741,29 @@ export default function GalaxyScene({
               </span>
             </Html>
           )}
-          <SpecialPlaces visibility={visibility} selected={selected} names={names} onSelect={onSelect} />
-          <Labels visibility={visibility} selected={selected} hover={hover} enabled={labels} names={names} />
+          <SpecialPlaces
+            visibility={visibility}
+            selected={selected}
+            names={names}
+            onSelect={onSelect}
+          />
+          <Labels
+            visibility={visibility}
+            selected={selected}
+            hover={hover}
+            enabled={labels}
+            names={names}
+          />
           <GalaxyPirates sectors={sectors} selected={selected} />
           <GalaxyScouts exploration={exploration} />
+          {operations?.flotillas.map((f) => (
+            <GalaxyFleetRoute key={f.id} fleet={flotillaMapFleet(f)} now={now} />
+          ))}
+          {[...new Set([...battleSystems, ...(operations?.active.map((b) => b.target) ?? [])])]
+            .filter((id) => visibility.has(id))
+            .map((target) => (
+              <GalaxyCombatBeacon key={target} target={target} />
+            ))}
           {fleet && <GalaxyFleetRoute fleet={fleet} now={now} />}
           <Camera command={command} selected={selected} owned={owned} />
         </Suspense>

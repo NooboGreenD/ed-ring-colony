@@ -286,3 +286,9 @@
     grid-template-columns: 1fr;
   }
 }
+
+.resultDialog {color:#d7e8ed;background:#14202d;padding:24px;border:1px solid #85bfd1;border-radius:16px;width:min(760px,calc(100vw - 24px));max-height:85dvh;overflow:auto;}
+.resultDialog::backdrop {background:#060c18dc;}
+.resultDialog table {width:100%;border-collapse:collapse;font-size:.85rem;}
+.resultDialog th,.resultDialog td {padding:8px 5px;border-bottom:1px solid #7aa1ad44;text-align:left;}
+.resultDialog button {margin-top:16px;}

@@ -2414,3 +2414,7 @@
   .shell .workspace { grid-template-columns: minmax(0, 1fr); }
   .shell .workspace > .center, .shell .workspace > .inspector { grid-column: 1; }
 }
+
+.combatPulse {animation: combatPulse 1s ease-in-out infinite;}
+@keyframes combatPulse {0%,100%{opacity:.4;}50%{opacity:1;}}
+@media (prefers-reduced-motion:reduce){.combatPulse{animation:none;}}

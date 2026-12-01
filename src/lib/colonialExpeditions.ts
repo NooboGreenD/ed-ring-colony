@@ -1,3 +1,4 @@
+import { warehouseCapacity } from './colonialCapacity.ts';
 import { recordAchievements } from './colonialAchievements.ts';
 import type { Empire, Technology } from './colonialGalaxy.ts';
 import { RESOURCE_NAMES, type Stock, type Resource } from './colonialGame.ts';
@@ -360,7 +361,7 @@ export function settleExpeditionReturns(p: Empire, now: number) {
     for (const k of Object.keys(RESOURCE_NAMES) as Resource[]) {
       const value = flight.rewards[k];
       if (value === undefined) continue;
-      credited[k] = Math.min(value, 100000 - n.colony.stock[k]);
+      credited[k] = Math.min(value, warehouseCapacity(n) - n.colony.stock[k]);
       n.colony.stock[k] += credited[k]!;
     }
     n.xp = Math.min(Number.MAX_SAFE_INTEGER, n.xp + flight.xp);

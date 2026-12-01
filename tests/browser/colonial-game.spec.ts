@@ -1,3 +1,4 @@
+import {startCombat,advanceCombat,type CombatState} from '../../src/lib/colonialFleetCombat';
 import { nextEvent, type Resource } from '../../src/lib/colonialGame';
 import { freshFleet } from '../../src/lib/colonialFleet';
 import { fleetMapPose } from '../../src/lib/colonialFleetManeuvers';
@@ -121,6 +122,7 @@ async function fixture(
   for (const id of options.owned ?? []) worlds.get(1)!.rows[id].owner = user;
   worlds.get(2)!.rows[0] = { ...worlds.get(2)!.rows[0], owner: 'rival', garrison: 3, development: 2 };
   let defender = options.defender;
+  const combats=new Map<number,CombatState>();
   let writes = 0,
     conflict = false,
     available = !options.outage;
@@ -198,6 +200,12 @@ async function fixture(
       readTimes.push(now);
       const id = Number(new URL(route.request().url()).searchParams.get('world') ?? 1),
         w = worlds.get(id)!;
+      let combat=combats.get(id);
+      while(combat&&!combat.duel.result&&combat.nextAt<=now&&w.account){
+        const step=advanceCombat(w.account.profile,defender,combat,w.rows,user,now);
+        combat=step.state;combats.set(id,combat);defender=step.defender;
+        w.account={...w.account,profile:step.profile,version:w.account.version+1};if(step.sector)w.rows[step.sector.id]=step.sector;w.revision++;
+      }
       if (w.account?.nextShiftAt) {
         const next = advanceDueEmpire(w.account.profile, w.account.nextShiftAt, now, {
           user,
@@ -247,6 +255,11 @@ async function fixture(
     expect(version).toBe(w.account!.version);
     expect(worldVersion).toBe(w.revision);
     try {
+      if(command.op==='flotillaBattle'){
+        const started=startCombat(w.account!.profile,defender,w.rows,user,command.id,command.sector,now,`fixture-combat-${writes}`);
+        combats.set(worldId,started.state);defender=started.defender;w.account={...w.account!,profile:started.profile,version:version+1};w.revision++;
+        return route.fulfill({json:{account:w.account,message:'Бой начался',worldChanged:true}});
+      }
       const next = applyEmpire(w.account!.profile, command as EmpireCommand, {
         user,
         sectors: w.rows,
@@ -662,32 +675,6 @@ for (const width of [390, 1440])
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     if (width === 1440) await page.screenshot({ path: '.cache/fleet-headquarters.png', fullPage: true });
   });
-test('Real fleet combat UI sends one battle intent and displays actual losses', async ({ page, baseURL }) => {
-  const p = advancedColony(),
-    enemy = freshEmpire();
-  p.fleet = freshFleet();
-  enemy.fleet = freshFleet();
-  p.fleet.ships.cruiser = 8;
-  enemy.fleet.ships.frigate = 10;
-  const f = await fixture(page, baseURL!, { profile: p, defender: enemy });
-  f.worlds.get(1)!.rows[0].owner = 'enemy';
-  f.worlds.get(1)!.rows[0].garrison = 3;
-  f.worlds.get(1)!.rows[4].owner = f.user;
-  await page.getByRole('button', { name: 'Обновить галактику' }).click();
-  page.once('dialog', (d) => d.accept());
-  await page.getByRole('button', { name: 'Атаковать боевым флотом', exact: true }).click();
-  await expect.poll(() => f.worlds.get(1)!.rows[0].owner).toBe(f.user);
-  expect(f.defender!.fleet!.ships.frigate).toBeLessThan(10);
-  await page.getByRole('button', { name: 'Флот', exact: true }).click();
-  await expect(
-    page
-      .locator('section')
-      .filter({ has: page.getByRole('heading', { name: 'Развитие флота', exact: true }) })
-      .getByRole('heading', {name:'Прорыв обороны',exact:true}),
-  ).toBeVisible();
-  expect(f.commands.filter((c) => c.op === 'battle').length).toBe(1);
-});
-
 for (const width of [390, 1440])
   test(`Dense map and abandon confirmation preserve the home at ${width}px`, async ({ page, baseURL }) => {
     await page.setViewportSize({ width, height: 1000 });
@@ -1084,14 +1071,14 @@ for (const width of [390, 1440]) {
     const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
     await page.getByRole('button', { name: 'Технологии', exact: true }).click();
     const tree = page.getByRole('region', { name: 'Дерево технологий', exact: true });
-    await expect(tree.locator('[data-tree-rank]')).toHaveCount(189);
-    await expect(tree.locator('[data-development-select]')).toHaveCount(53);
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(195);
+    await expect(tree.locator('[data-development-select]')).toHaveCount(54);
     expect(await tree.locator('[data-tree-rank][data-state="learned"]').count()).toBe(12);
     expect(
       await tree
         .locator('[data-development-icon]')
         .evaluateAll((els) => new Set(els.map((el) => el.getAttribute('data-development-icon'))).size),
-    ).toBe(53);
+    ).toBe(54);
     await expect(tree.getByRole('button', { name: 'Исследовать', exact: true })).toBeDisabled();
     await expect(tree).toContainText('Недостаточно ресурсов');
     const expansion = tree.locator('[data-tree-rank="expansion-1"]');
@@ -1817,7 +1804,7 @@ for (const width of [390, 1440]) {
     const tree = page.getByRole('region', { name: 'Дерево технологий', exact: true });
     const diagram = tree.getByRole('group', { name: 'Связи и ранги развития', exact: true });
     await expect(tree.locator('[data-tree-branch]')).toHaveCount(5);
-    await expect(tree.locator('[data-tree-path]')).toHaveCount(53);
+    await expect(tree.locator('[data-tree-path]')).toHaveCount(54);
     await expect(diagram.locator('[data-tree-dependency="economy-extraction"]')).toHaveCount(0);
     await tree.getByRole('button', { name: 'Инженерия', exact: true }).click();
     await expect(tree.locator('[data-tree-branch]')).toHaveCount(1);
@@ -2009,7 +1996,7 @@ for (const width of [390, 1440]) {
     await page.getByRole('button',{name:'Технологии',exact:true}).click();
     const tree=page.getByRole('region',{name:'Дерево технологий',exact:true});
     await expect(tree.locator('[data-tree-layout="radial-geometric"]')).toHaveCount(1);
-    await expect(tree.locator('[data-tree-rank]')).toHaveCount(189);
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(195);
     await tree.locator('[data-development-select="sensorArrays"]').click();
     await tree.getByRole('button',{name:'Исследовать',exact:true}).click();
     await expect.poll(()=>f.worlds.get(1)!.account!.profile.tech.sensorArrays).toBe(1);
@@ -2566,17 +2553,52 @@ for(const width of [390,1440]) {
   test.setTimeout(180000);await page.setViewportSize({width,height:1000});await page.emulateMedia({reducedMotion:'reduce'});
   const {PIRATE_GROUPS,RELIC_IDS,freshExploration}=await import('../../src/lib/colonialExploration');
   const pirate=PIRATE_GROUPS[0].systems[0],base=GALAXY_NEIGHBORS[pirate][0],relic=RELIC_IDS[0],relicBase=GALAXY_NEIGHBORS[relic][0];
-  const p=freshEmpire();p.fleet=freshFleet();p.fleet.ships.titan=10;p.exploration=freshExploration();for(const k in p.colony.stock)p.colony.stock[k as Resource]=10000;
+  const p=freshEmpire();p.fleet=freshFleet();p.operations={nextId:2,flotillas:[{id:1,name:'Охотники',location:base,ships:{frigate:0,cruiser:0,carrier:0,titan:10},formation:'balanced',commander:null}],active:[],history:[]};p.exploration=freshExploration();for(const k in p.colony.stock)p.colony.stock[k as Resource]=10000;
   const f=await fixture(page,baseURL!,{profile:p,owned:[base,relicBase],noWebgl:width===390});
-  await selectSystem(page,pirate);await expect(page.getByText('Пиратская база. Атаковать можно основным флотом, только если система прилегает к вашим колониям.',{exact:true})).toBeVisible();
+  await selectSystem(page,pirate);await expect(page.getByText('Пиратская база. Сначала доставьте флотилию в систему. Дальний рейд без поддержки колоний получает штрафы.',{exact:true})).toBeVisible();
   await page.screenshot({path:`.cache/pirate-territory-${width}.png`,fullPage:true});
-  page.once('dialog',(d)=>d.accept());await page.getByRole('button',{name:'Атаковать боевым флотом',exact:true}).click();
+  await page.getByRole('button',{name:'Флот',exact:true}).click();await page.getByRole('button',{name:/Лететь:/}).first().click();
+  const eta=f.worlds.get(1)!.account!.profile.operations!.flotillas[0].voyage!.arrivesAt;
+  await page.clock.setSystemTime(eta+1);await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();await page.getByRole('button',{name:'Атаковать выбранную систему',exact:true}).click();await page.clock.fastForward(20000);
+  const result=page.getByRole('dialog',{name:'Итоги боя'});await expect(result).toBeVisible();await result.getByRole('button',{name:/Подтвердить/}).click();
   await expect.poll(()=>f.worlds.get(1)!.account!.profile.exploration?.victories).toBe(1);await expect.poll(()=>f.worlds.get(1)!.rows[pirate].version).toBe(2);
-  await page.clock.setSystemTime(f.worlds.get(1)!.account!.profile.expeditionReadyAt+1000);await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
   await page.getByRole('button',{name:'Галактика',exact:true}).click();await selectSystem(page,relic);await page.getByRole('button',{name:'Основать форпост',exact:true}).click();await expect.poll(()=>f.worlds.get(1)!.account!.profile.exploration?.relics).toBe(1);
   const until=f.worlds.get(1)!.rows[relic].shieldUntil;
   await page.clock.setSystemTime(until+600001);await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
   await expect.poll(()=>f.worlds.get(1)!.rows[relic].owner).toBe(null);await expect(page.getByRole('button',{name:'Основать форпост',exact:true})).toBeDisabled();await expect(page.getByText(/Реликвия нестабильна/)).toBeVisible();
-  expect(f.worlds.get(1)!.rows[relic].shieldUntil).toBe(until+144*600000);expect(f.commands.map((c)=>c.op)).toEqual(['battle','sector']);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  expect(f.worlds.get(1)!.rows[relic].shieldUntil).toBe(until+144*600000);expect(f.commands.map((c)=>c.op)).toEqual(['flotillaMove','flotillaBattle','sector']);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
  });
 }
+
+for(const width of [390,1440])test(`Live operation, authoritative rounds, result confirmation and history replay at ${width}px`,async({page,baseURL})=>{
+ test.setTimeout(120000);await page.setViewportSize({width,height:1000});const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ const p=advancedColony(),enemy=freshEmpire();p.fleet=freshFleet();enemy.fleet=freshFleet();enemy.fleet.ships.frigate=10;enemy.fleet.location=0;
+ p.operations={nextId:3,flotillas:[{id:1,name:'Альфа',location:0,ships:{frigate:0,cruiser:8,carrier:0,titan:0},formation:'balanced',commander:null},{id:2,name:'Бета',location:4,ships:{frigate:4,cruiser:0,carrier:0,titan:0},formation:'screen',commander:null}],active:[],history:[]};
+ const f=await fixture(page,baseURL!,{profile:p,defender:enemy,owned:[4],noWebgl:width===390});f.worlds.get(1)!.rows[0].owner='enemy';f.worlds.get(1)!.rows[0].garrison=2;await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+ await page.getByRole('button',{name:'Флот',exact:true}).click();const operations=page.getByRole('region',{name:'Управление флотилиями'});await expect(operations.getByRole('heading',{name:'Флотилии · 2/8'})).toBeVisible();
+ await expect(operations.getByRole('button',{name:'Атаковать выбранную систему'}).nth(1)).toBeDisabled();await operations.getByRole('button',{name:'Атаковать выбранную систему'}).first().click();
+ await expect(page.getByRole('region',{name:'Живой тактический бой'})).toBeVisible();expect(f.worlds.get(1)!.account!.profile.operations!.active[0].record.frames).toHaveLength(0);expect(f.worlds.get(1)!.account!.profile.operations!.history).toHaveLength(0);
+ await page.screenshot({path:`.cache/live-combat-${width}.png`,fullPage:true});await page.clock.runFor(4000);await expect.poll(()=>f.worlds.get(1)!.account!.profile.operations!.active[0]?.record.frames.length??99).toBeGreaterThanOrEqual(1);
+ await page.clock.fastForward(20000);
+ const result=page.getByRole('dialog',{name:'Итоги боя'});await expect(result.getByRole('heading',{name:'Победа',exact:true})).toBeVisible();await expect(result.getByRole('table')).toBeVisible();await page.screenshot({path:`.cache/live-result-${width}.png`,fullPage:true});
+ await result.getByRole('button',{name:/Подтвердить/}).click();await expect(result).toHaveCount(0);await expect(page.getByRole('group',{name:'Стратегическая карта галактики'})).toBeVisible();
+ const count=f.writes;await page.getByRole('button',{name:'Флот',exact:true}).click();await page.getByRole('button',{name:'⚔ Тактический бой',exact:true}).click();await page.getByRole('button',{name:'Повтор боя',exact:true}).click();await expect(page.getByRole('region',{name:'Протокол тактического боя'})).toBeVisible();await page.getByRole('button',{name:'Раунд 1',exact:true}).click();expect(f.writes).toBe(count);expect(f.commands.map(c=>c.op)).toEqual(['flotillaBattle']);expect(errors).toEqual([]);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});
+
+test('Flotilla creation, physical travel and permanent colony links on the compact map',async({page,baseURL})=>{
+ test.setTimeout(120000);await page.setViewportSize({width:390,height:1000});const p=advancedColony();p.fleet=freshFleet();p.fleet.location=4;p.fleet.ships.frigate=10;
+ const f=await fixture(page,baseURL!,{profile:p,owned:[4,GALAXY_NEIGHBORS[4].find(n=>n!==0)!],noWebgl:true});await page.getByRole('button',{name:'Флот',exact:true}).click();await page.getByText('Сформировать новую флотилию из резерва',{exact:true}).click();
+ await page.getByRole('spinbutton',{name:'В новую флотилию: Фрегат «Страж»'}).fill('6');await page.getByRole('button',{name:'Сформировать на базе',exact:true}).click();await expect.poll(()=>f.worlds.get(1)!.account!.profile.operations?.flotillas.length).toBe(1);expect(f.worlds.get(1)!.account!.profile.fleet!.ships.frigate).toBe(4);
+ await page.getByRole('button',{name:/Лететь: Сол/}).click();await expect.poll(()=>f.worlds.get(1)!.account!.profile.operations!.flotillas[0].voyage?.route).toEqual([4,0]);const eta=f.worlds.get(1)!.account!.profile.operations!.flotillas[0].voyage!.arrivesAt;
+ await expect(page.getByRole('button',{name:'Атаковать выбранную систему'})).toBeDisabled();await page.clock.setSystemTime(eta+1);await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();await page.getByRole('button',{name:'На карте',exact:true}).first().click();
+ const links=page.locator('[data-colony-links="always"]');await expect(links).toHaveAttribute('d',/M/);await page.getByRole('button',{name:'Пути',exact:true}).click();await expect(links).toHaveAttribute('d',/M/);expect(f.commands.map(c=>c.op)).toEqual(['flotillaCreate','flotillaMove']);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});
+
+test('Destroyed flotilla result focuses the battle system, not another fleet; active battle has a map animation',async({page,baseURL})=>{
+ test.setTimeout(120000);await page.setViewportSize({width:390,height:1000});const p=advancedColony(),enemy=freshEmpire();p.fleet=freshFleet();enemy.fleet=freshFleet();enemy.fleet.ships.titan=100;enemy.fleet.location=0;
+ p.operations={nextId:3,flotillas:[{id:1,name:'Погибшая',location:0,ships:{frigate:1,cruiser:0,carrier:0,titan:0},formation:'balanced',commander:null},{id:2,name:'Живая',location:4,ships:{frigate:10,cruiser:0,carrier:0,titan:0},formation:'balanced',commander:null}],active:[],history:[]};
+ const rows=makeRows();rows[0].owner='enemy';rows[4].owner='fixture';const at=Date.now(),started=startCombat(p,enemy,rows,'fixture',1,0,at,'visual-defeat'),ended=advanceCombat(started.profile,started.defender,started.state,rows,'fixture',at+2800);
+ const f=await fixture(page,baseURL!,{profile:ended.profile,owned:[4],noWebgl:true});const result=page.getByRole('dialog',{name:'Итоги боя'});await expect(result.getByRole('heading',{name:'Поражение',exact:true})).toBeVisible();await result.getByRole('button',{name:/Подтвердить/}).click();await expect(page.getByRole('group',{name:'Стратегическая карта галактики'})).toHaveAttribute('data-map-focus','0');await expect(page.locator('[data-flotilla="1"]')).toHaveCount(0);await expect(page.locator('[data-flotilla="2"]')).toHaveCount(1);expect(f.writes).toBe(0);
+ // A separately active, not precomputed operation is represented by an animated map badge.
+ f.worlds.get(1)!.account!.profile=started.profile;f.worlds.get(1)!.account!.version++;await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();await expect(page.getByLabel('Бой в системе',{exact:true})).toHaveCount(1);await expect(page.getByLabel('Бой в системе',{exact:true}).locator('circle')).toHaveCSS('animation-name',/combatPulse/);
+});

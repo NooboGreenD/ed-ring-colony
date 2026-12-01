@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { settleCombatClock } from '@/lib/colonialCombatClock';
+import { startCombat } from '@/lib/colonialFleetCombat';
 import { NextResponse } from 'next/server';
 import { authFromRequest } from '@/lib/requestUser';
 import { createServiceClient } from '@/lib/supabaseServer';
@@ -13,7 +16,11 @@ export const runtime = 'nodejs';
 const json = (data: unknown, status = 200, extraHeaders: Record<string, string> = {}) =>
   NextResponse.json(data, {
     status,
-    headers: { 'Cache-Control': 'private, no-store', Vary: 'Authorization, Cookie', ...extraHeaders },
+    headers: {
+      'Cache-Control': 'private, no-store',
+      Vary: 'Authorization, Cookie',
+      ...extraHeaders,
+    },
   });
 type Service = ReturnType<typeof createServiceClient>;
 async function overview(
@@ -48,7 +55,10 @@ async function overview(
     }
   }
   markStage('ranking');
-  const rank = await svc.rpc('colonial_world_ranking', { p_user: user, p_world_id: worldId });
+  const rank = await svc.rpc('colonial_world_ranking', {
+    p_user: user,
+    p_world_id: worldId,
+  });
   if (rank.error) throw rank.error;
   markStage('events');
   const events = await svc
@@ -58,8 +68,15 @@ async function overview(
     .order('id', { ascending: false })
     .limit(12);
   if (events.error) throw events.error;
+  const combats = await svc
+    .from('colonial_world_combats')
+    .select('target')
+    .eq('world_id', worldId)
+    .eq('finished', false);
+  if (combats.error) throw combats.error;
   // Public slots are unique in this world, stable on joins, and reveal no UUIDs.
   return {
+    battles: (combats.data ?? []).map((b) => b.target),
     revision: snap.revision,
     size: GALAXY_SIZE,
     sectors: snap.sectors
@@ -79,12 +96,17 @@ async function overview(
         version: s.version,
       })),
     leaderboard: rank.data ?? [],
-    events: (events.data ?? []).map((e) => ({ sector: e.sector, kind: e.kind, at: e.created_at })),
+    events: (events.data ?? []).map((e) => ({
+      sector: e.sector,
+      kind: e.kind,
+      at: e.created_at,
+    })),
     serverTime: Date.now(),
   };
 }
 async function body(request: Request) {
-  if (Number(request.headers.get('content-length')) > 8192) throw new Error('Слишком большая команда.');
+  if (Number(request.headers.get('content-length')) > 8192)
+    throw new Error('Слишком большая команда.');
   const reader = request.body?.getReader();
   if (!reader) throw new Error('Пустая команда.');
   const decoder = new TextDecoder();
@@ -119,17 +141,26 @@ export async function GET(request: Request) {
         120,
       )
     )
-      return json({ error: 'Слишком много запросов. Подключение будет повторено автоматически.' }, 429, { 'Retry-After': '60' });
+      return json(
+        {
+          error: 'Слишком много запросов. Подключение будет повторено автоматически.',
+        },
+        429,
+        { 'Retry-After': '60' },
+      );
     const worldId = Number(new URL(request.url).searchParams.get('world') ?? 1);
     if (!Number.isSafeInteger(worldId) || worldId < 1 || worldId > 2147483647)
       return json({ error: 'Некорректный мир.' }, 400);
     const svc = createServiceClient();
     stage = 'world-list';
-    const listed = await svc.rpc('colonial_world_list', { p_user: user?.id ?? null });
+    const listed = await svc.rpc('colonial_world_list', {
+      p_user: user?.id ?? null,
+    });
     if (listed.error) throw listed.error;
     if (!(listed.data ?? []).some((w: { id: number }) => w.id === worldId))
       return json({ error: 'Мир не найден.' }, 404);
     stage = 'clock';
+    if (user) await settleCombatClock(svc, worldId, user.id);
     const settled = user ? await settleEmpireClock(svc, user.id, Date.now(), worldId) : null;
     return json({
       worldId,
@@ -161,23 +192,31 @@ export async function POST(request: Request) {
   const origin = request.headers.get('origin');
   if (origin && origin !== publicOrigin() && origin !== new URL(request.url).origin)
     return json({ error: 'Недопустимый Origin.' }, 403);
-  if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json')
+  if (
+    request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json'
+  )
     return json({ error: 'Ожидается JSON.' }, 415);
   try {
     const { user } = await authFromRequest(request);
     if (!user) return json({ error: 'Войдите в аккаунт проекта.' }, 401);
     if (!checkRateLimit(`colonial-galaxy:write:${user.id}`, 90))
-      return json({ error: 'Слишком много приказов.' }, 429, { 'Retry-After': '60' });
+      return json({ error: 'Слишком много приказов.' }, 429, {
+        'Retry-After': '60',
+      });
     let parsed, worldId: number;
     const svc = createServiceClient();
     try {
       const raw = await body(request);
       worldId = raw?.worldId;
-      if (!Number.isSafeInteger(worldId) || worldId < 0 || worldId > 2147483647) throw Error('Укажите мир.');
+      if (!Number.isSafeInteger(worldId) || worldId < 0 || worldId > 2147483647)
+        throw Error('Укажите мир.');
       if (raw.op === 'join') {
-        if (Object.keys(raw).sort().join(',') !== 'op,worldId') throw Error('Некорректное вступление.');
+        if (Object.keys(raw).sort().join(',') !== 'op,worldId')
+          throw Error('Некорректное вступление.');
         if (!checkRateLimit(`colonial-galaxy:join:${user.id}`, 5))
-          return json({ error: 'Слишком много вступлений. Попробуйте позже.' }, 429, { 'Retry-After': '60' });
+          return json({ error: 'Слишком много вступлений. Попробуйте позже.' }, 429, {
+            'Retry-After': '60',
+          });
         const joined = await svc.rpc('colonial_world_join', {
           p_user: user.id,
           p_requested: worldId,
@@ -193,6 +232,7 @@ export async function POST(request: Request) {
       return json({ error: e instanceof Error ? e.message : 'Некорректный приказ.' }, 400);
     }
     const now = Date.now();
+    await settleCombatClock(svc, worldId, user.id, now);
     const { account } = await settleEmpireClock(svc, user.id, now, worldId);
     if (!account) return json({ error: 'Вы наблюдаете этот мир. Сначала вступите.' }, 403);
     const snap = await snapshot(svc, worldId);
@@ -200,9 +240,14 @@ export async function POST(request: Request) {
       return json({ error: 'Рассчитываются пропущенные смены. Обновите профиль.' }, 409);
     let defenderAccount: Awaited<ReturnType<typeof settleEmpireClock>>['account'] = null;
     let defenderId: string | null = null;
-    if (parsed.command.op === 'sector' || parsed.command.op === 'battle') {
+    if (
+      parsed.command.op === 'sector' ||
+      parsed.command.op === 'battle' ||
+      parsed.command.op === 'flotillaBattle'
+    ) {
       const defender = snap.sectors[parsed.command.sector]?.owner;
       if (defender && defender !== user.id) {
+        await settleCombatClock(svc, worldId, defender, now);
         const settled = await settleEmpireClock(svc, defender, now, worldId);
         defenderAccount = settled.account;
         defenderId = defender;
@@ -211,7 +256,84 @@ export async function POST(request: Request) {
       }
     }
     if (account.version !== parsed.version || snap.revision !== parsed.worldVersion)
-      return json({ error: 'Мир или профиль изменился. Обновите карту. Приказ не повторялся.' }, 409);
+      return json(
+        {
+          error: 'Мир или профиль изменился. Обновите карту. Приказ не повторялся.',
+        },
+        409,
+      );
+    const command = parsed.command;
+    if (command.op === 'flotillaBattle' || command.op === 'battle') {
+      const id =
+        command.op === 'flotillaBattle'
+          ? command.id
+          : account.profile.operations?.flotillas.find(
+              (f) => f.location === command.sector && !f.voyage && !f.battle,
+            )?.id;
+      if (!id)
+        return json(
+          {
+            error: 'Сначала сформируйте флотилию и прилетите в систему противника.',
+          },
+          400,
+        );
+      let next;
+      try {
+        next = startCombat(
+          account.profile,
+          defenderAccount?.profile,
+          snap.sectors,
+          user.id,
+          id,
+          command.sector,
+          now,
+          randomUUID(),
+        );
+      } catch (e) {
+        return json({ error: e instanceof Error ? e.message : 'Бой недоступен.' }, 400);
+      }
+      const saved = await svc.rpc('colonial_combat_commit', {
+        p_world: worldId,
+        p_id: next.state.id,
+        p_version: 0,
+        p_user: user.id,
+        p_expected: account.version,
+        p_defender: defenderId,
+        p_defender_expected: defenderAccount?.version ?? null,
+        p_world_version: snap.revision,
+        p_document: next.profile,
+        p_defender_document: next.defender ?? null,
+        p_state: next.state,
+        p_sector: null,
+        p_start: true,
+      });
+      if (saved.error) throw saved.error;
+      if (saved.data === null)
+        return json({ error: 'Система или флот уже заняты. Обновите карту.' }, 409);
+      return json({
+        account: { ...account, version: saved.data, profile: next.profile },
+        message: 'Бой начался. Сервер рассчитывает каждый залп по наступлении раунда.',
+        worldChanged: true,
+      });
+    }
+    if (command.op === 'sector' && command.mode === 'attack')
+      return json(
+        {
+          error: 'Для атаки сформируйте флотилию и доставьте её в систему цели.',
+        },
+        400,
+      );
+    // Active fleets and their reserve defence cannot be reassigned while committed to combat.
+    if (
+      account.profile.operations?.active.length &&
+      !['flotillaMove', 'flotillaCreate', 'flotillaDisband', 'visibility'].includes(command.op)
+    )
+      return json(
+        {
+          error: 'Дождитесь окончания боя перед изменением резерва, исследований или штаба.',
+        },
+        409,
+      );
     let next;
     try {
       next = applyEmpire(account.profile, parsed.command, {
@@ -223,39 +345,44 @@ export async function POST(request: Request) {
     } catch (e) {
       return json({ error: e instanceof Error ? e.message : 'Приказ недоступен.' }, 400);
     }
-    const result = await svc.rpc(next.defender ? 'colonial_world_battle_commit' : 'colonial_world_commit', {
-      ...(next.defender
-        ? {
-            p_defender: defenderId,
-            p_defender_expected: defenderAccount?.version,
-            p_defender_document: next.defender,
-          }
-        : {}),
-      p_world_id: worldId,
-      p_user: user.id,
-      p_expected: account.version,
-      p_world: snap.revision,
-      p_document: next.profile,
-      p_sector: next.sector ?? null,
-      p_kind:
-        parsed.command.op === 'battle'
-          ? 'attack'
-          : parsed.command.op === 'sector'
-            ? parsed.command.mode
-            : null,
-    });
+    const result = await svc.rpc(
+      next.defender ? 'colonial_world_battle_commit' : 'colonial_world_commit',
+      {
+        ...(next.defender
+          ? {
+              p_defender: defenderId,
+              p_defender_expected: defenderAccount?.version,
+              p_defender_document: next.defender,
+            }
+          : {}),
+        p_world_id: worldId,
+        p_user: user.id,
+        p_expected: account.version,
+        p_world: snap.revision,
+        p_document: next.profile,
+        p_sector: next.sector ?? null,
+        p_kind: parsed.command.op === 'sector' ? parsed.command.mode : null,
+      },
+    );
     if (result.error) throw result.error;
     if (result.data === null)
       return json({ error: 'Другой приказ уже изменил галактику. Обновите карту.' }, 409);
     // Never let an optional overview failure disguise a committed purchase/battle.
     return json({
-      account: { version: result.data, profile: next.profile, nextShiftAt: account.nextShiftAt },
+      account: {
+        version: result.data,
+        profile: next.profile,
+        nextShiftAt: account.nextShiftAt,
+      },
       message: next.message,
       worldChanged: !!next.sector,
     });
   } catch {
     return json(
-      { error: 'Не удалось подтвердить приказ. Он мог сохраниться: обновите профиль перед повтором.' },
+      {
+        error:
+          'Не удалось подтвердить приказ. Он мог сохраниться: обновите профиль перед повтором.',
+      },
       503,
     );
   }
