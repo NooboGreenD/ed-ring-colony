@@ -1,5 +1,6 @@
 'use client';
-import { galaxyFogPixels, FOG_EXTENT, GALAXY_DUST } from '@/lib/colonialGalaxyVisibility';
+import { galaxyStarSprite } from '@/lib/colonialGalaxyVolume';
+import GalaxyAtmosphere from './GalaxyAtmosphere';
 import SectorOverlay from './SectorOverlay';
 import type { RegionControl } from '@/lib/colonialSectors';
 import {
@@ -68,11 +69,13 @@ function closestPoint(hits: Intersection[]) {
   )?.index;
 }
 function Systems({
+  sprite,
   sectors,
   visibility,
   onSelect,
   onHover,
 }: {
+  sprite: DataTexture;
   sectors: PublicSector[];
   visibility: ReadonlySet<number>;
   onSelect: (id: number) => void;
@@ -106,7 +109,7 @@ function Systems({
     return result;
   }, [sectors, ids]);
   return (
-    <points
+    <points renderOrder={3}
       onClick={(e) => {
         const index = closestPoint(e.intersections);
         const id = index === undefined ? undefined : ids[index];
@@ -126,7 +129,7 @@ function Systems({
         <bufferAttribute attach="attributes-position" args={[positions, 3]} />
         <bufferAttribute attach="attributes-color" args={[colors, 3]} />
       </bufferGeometry>
-      <pointsMaterial size={0.48} vertexColors sizeAttenuation toneMapped={false} />
+      <pointsMaterial size={0.48} map={sprite} alphaTest={.015} transparent depthWrite={false} vertexColors sizeAttenuation toneMapped={false} />
     </points>
   );
 }
@@ -282,7 +285,7 @@ function Routes({
     </>
   );
 }
-function Background() {
+function Background({ sprite }: { sprite: DataTexture }) {
   const positions = useMemo(() => {
     const a = [];
     for (let i = 0; i < 18000; i++) {
@@ -295,12 +298,14 @@ function Background() {
   }, []);
   return (
     <>
-      <points raycast={() => null}>
+      <points raycast={() => null} renderOrder={-2}>
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[positions, 3]} />
         </bufferGeometry>
         <pointsMaterial
           color="#b1b5c2"
+          map={sprite}
+          alphaTest={.015}
           size={0.22}
           transparent
           opacity={0.22}
@@ -308,7 +313,7 @@ function Background() {
           depthWrite={false}
         />
       </points>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -7, 0]} raycast={() => null}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -7, 0]} raycast={() => null} renderOrder={-2}>
         <planeGeometry args={[130, 130]} />
         <shaderMaterial
           transparent
@@ -318,51 +323,6 @@ function Background() {
         />
       </mesh>
     </>
-  );
-}
-/** Static cloud layers preserve the demand-rendered map and reduced-motion behavior. */
-function Atmosphere({ visibility }: { visibility: ReadonlySet<number> }) {
-  const texture = useMemo(() => {
-    const texture = new DataTexture(galaxyFogPixels(visibility), 384, 384, RGBAFormat);
-    texture.minFilter = LinearFilter;
-    texture.magFilter = LinearFilter;
-    texture.needsUpdate = true;
-    return texture;
-  }, [visibility]);
-  useEffect(() => () => texture.dispose(), [texture]);
-  const uniforms = useMemo(() => ({ sight: { value: texture } }), [texture]);
-  return (
-    <group rotation={[-Math.PI / 2, 0, 0]} position={[0, -4, 0]}>
-      <mesh raycast={() => null} renderOrder={-1}>
-        <planeGeometry args={[(2 * FOG_EXTENT) / 14, (2 * FOG_EXTENT) / 14]} />
-        <shaderMaterial
-          transparent
-          depthWrite={false}
-          uniforms={uniforms}
-          vertexShader={`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`}
-          fragmentShader={`uniform sampler2D sight;varying vec2 vUv;
-            void main(){float known=texture2D(sight,vec2(vUv.x,1.-vUv.y)).r;
-              float wisps=.5+.5*sin(vUv.x*37.+sin(vUv.y*29.)*2.)*sin(vUv.y*23.);
-              gl_FragColor=vec4(mix(vec3(.025,.04,.075),vec3(.06,.08,.13),wisps),(1.-known)*.94);}`}
-        />
-      </mesh>
-      {GALAXY_DUST.map((cloud, i) => (
-        <mesh
-          key={i}
-          raycast={() => null}
-          position={[cloud.x / 14, -cloud.y / 14, 0.1]}
-          rotation={[0, 0, (cloud.angle * Math.PI) / 180]}
-        >
-          <planeGeometry args={[cloud.rx / 7, cloud.ry / 7]} />
-          <shaderMaterial
-            transparent
-            depthWrite={false}
-            vertexShader={`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`}
-            fragmentShader={`varying vec2 vUv;void main(){vec2 p=(vUv-.5)*2.;float r=dot(p,p);float a=exp(-r*3.)*(1.-smoothstep(.4,1.,r))*.12;gl_FragColor=vec4(.48,.55,.65,a);}`}
-          />
-        </mesh>
-      ))}
-    </group>
   );
 }
 function Camera({ command, selected }: { command: MapCommand; selected: number }) {
@@ -609,6 +569,13 @@ export default function GalaxyScene({
   onFailure: () => void;
   names?: Record<number, string>;
 }) {
+  const sprite = useMemo(() => {
+    const texture = new DataTexture(galaxyStarSprite(), 64, 64, RGBAFormat);
+    texture.minFilter = texture.magFilter = LinearFilter;
+    texture.needsUpdate = true;
+    return texture;
+  }, []);
+  useEffect(() => () => sprite.dispose(), [sprite]);
   return (
     <Boundary onFailure={onFailure}>
       <Canvas
@@ -626,15 +593,15 @@ export default function GalaxyScene({
       >
         <ContextHealth onFailure={onFailure} />
         <Suspense fallback={null}>
-          <Background />
-          <Atmosphere visibility={visibility} />
+          <Background sprite={sprite} />
+          <GalaxyAtmosphere visibility={visibility} />
           {regions.length > 0 && <SectorOverlay regions={regions} />}
           <Routes selected={selected} lanes={lanes} visibility={visibility} />
           <Influence regions={influence} labels={labels} />
-          <Systems visibility={visibility} sectors={sectors} onSelect={onSelect} onHover={onHover} />
-          <mesh position={POSITIONS[selected]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null}>
+          <Systems sprite={sprite} visibility={visibility} sectors={sectors} onSelect={onSelect} onHover={onHover} />
+          <mesh position={POSITIONS[selected]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null} renderOrder={3}>
             <torusGeometry args={[0.8, 0.05, 6, 32]} />
-            <meshBasicMaterial color="#e67e22" toneMapped={false} />
+            <meshBasicMaterial color="#e67e22" toneMapped={false} transparent depthWrite={false} />
           </mesh>
           {labels && visibility.has(CORE_ID) && (
             <Html position={[0, 2, 0]} center zIndexRange={[2, 0]} style={{ pointerEvents: 'none' }}>
