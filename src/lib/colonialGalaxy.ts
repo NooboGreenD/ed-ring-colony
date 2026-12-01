@@ -1,3 +1,17 @@
+import {
+  freshExploration,
+  validExploration,
+  advanceScouts,
+  scoutCapacity,
+  SCOUT_COST,
+  SCOUT_BUILD_SHIFTS,
+  surveyDiscount,
+  pirateAt,
+  RELIC_IDS,
+  RELIC_ACTIVE_SHIFTS,
+  RELIC_COOLDOWN_SHIFTS,
+  type Exploration,
+} from './colonialExploration.ts';
 import { NAVY_RESEARCH, navyBonuses } from './colonialNavyResearch.ts';
 import {
   fleetAway,
@@ -180,6 +194,7 @@ export type Empire = {
   reliefAt: number;
   captures: number;
   fleet?: Fleet;
+  exploration?: Exploration;
   relayRemainder?: Partial<Stock>;
   administrationProgress?: number;
   expansionProgress?: number;
@@ -200,6 +215,8 @@ export type SectorState = {
   version: number;
 };
 export type PublicSector = {
+  pirate?: boolean;
+  pirateGroup?: number;
   id: number;
   relation: 'neutral' | 'own' | 'rival';
   name: string;
@@ -236,6 +253,8 @@ export type EmpireCommand =
   | { op: 'fleetPlan'; plan: FleetPlan }
   | { op: 'navyResearch'; research: string }
   | { op: 'fleetMove'; sector: number }
+  | { op: 'scoutBuild'; sector: number }
+  | { op: 'scoutOrder'; id: number; mode: 'explore' | 'recall' | 'pause' | 'scrap' }
   | { op: 'fleetTactics'; tactics: BattleOrders }
   | { op: 'commanderTalent'; id: number; talent: CommanderTalent }
   | { op: 'commander'; id: number; mode: 'assign' | 'train' }
@@ -367,6 +386,7 @@ export function restoreEmpire(raw: unknown): Empire | null {
       !validOutposts(p.outposts) ||
       !validFleet(p.fleet) ||
       !validExpeditions(p.expeditions) ||
+      !validExploration(p.exploration) ||
       !validAchievementProgress(p.achievementProgress)
     )
       return null;
@@ -489,9 +509,15 @@ export function sectorError(
     return 'Нет маршрута: расширение возможно только от своих соседних владений; первый форпост — на стартовом маяке.';
   if (c.mode === 'claim' && sector.gateway && owned.length)
     return 'Свободный стартовый маяк оставлен новым пилотам.';
+  if (c.mode === 'claim' && RELIC_IDS.includes(c.sector) && !target.owner && target.shieldUntil > now)
+    return 'Реликвия нестабильна: захват недоступен 144 смены после утраты контроля.';
+  if (!domestic && pirateAt(c.sector, sectors))
+    return 'Систему занимают пираты. Отправьте основной боевой флот.';
   if (c.mode === 'claim' && target.owner) return 'Система уже занята. Обновите карту.';
   if (c.mode === 'attack' && (!target.owner || target.owner === user))
     return 'Можно атаковать только чужой форпост.';
+  if (domestic && RELIC_IDS.includes(c.sector))
+    return 'Временную реликтовую систему нельзя укреплять или развивать.';
   if (domestic && target.owner !== user) return 'Изменять можно только собственную систему.';
   if (!domestic && owned.length >= MAX_TERRITORIES && !p.tech.expansion)
     return 'Достигнуты 8 владений. Исследуйте автономную экспансию.';
@@ -504,7 +530,11 @@ export function sectorError(
   if (p.colony.integrity < 40) return 'Сначала восстановите целостность домашней колонии до 40%.';
   if (c.mode === 'develop' && (target.development ?? 1) >= 3)
     return 'Инфраструктура системы максимального уровня.';
-  const cost = sectorCost(c, target, automatic ? autoExpansionRules(p).discount : 0);
+  const cost = sectorCost(
+    c,
+    target,
+    surveyDiscount(p, c.sector, automatic ? autoExpansionRules(p).discount : 0),
+  );
   if (Object.entries(cost).some(([k, v]) => p.colony.stock[k as Resource] < v!))
     return 'Недостаточно ресурсов для экспедиции.';
   return null;
@@ -617,12 +647,18 @@ export function empireProduction(
     development = empireDevelopmentYield(p, home.idle);
   const income = { ...home.income },
     net = { ...home.net };
+  const relicActive = !!p.exploration?.relicLeases.some(
+    (r) => r.expiresAt > p.lastAdvanceAt && owned.some((s) => s.id === r.id),
+  );
+  const relicGain = { ...bonus };
   for (const k of Object.keys(income) as Resource[]) {
-    income[k] += bonus[k] + development.gain[k];
-    net[k] += bonus[k] + development.gain[k];
+    relicGain[k] = relicActive ? Math.floor((home.income[k] + bonus[k] + development.gain[k]) * 0.5) : 0;
+    income[k] += bonus[k] + development.gain[k] + relicGain[k];
+    net[k] += bonus[k] + development.gain[k] + relicGain[k];
   }
   return {
     ...home,
+    relic: { active: relicActive, gain: relicGain },
     income,
     net,
     bonus,
@@ -644,6 +680,7 @@ export function technologyCost(tech: Technology, rank: number) {
   return { data: 20 * factor, credits: 80 * factor };
 }
 export function administratorStatus(p: Empire, owned: Pick<SectorState, 'id' | 'development'>[]) {
+  owned = owned.filter((s) => !RELIC_IDS.includes(s.id));
   const site = p.colony.sites.indexOf('dataCenter');
   const target = [...owned]
     .filter((s) => (s.development ?? 1) < 3)
@@ -718,6 +755,10 @@ export function applyEmpire(
   const { now, user, sectors } = context;
   if (n.fleet) settleFleetVoyage(n.fleet, now);
   if (n.fleet?.deployment && n.fleet.deployment.returnsAt <= now) delete n.fleet.deployment;
+  if (n.exploration)
+    n.exploration.relicLeases = n.exploration.relicLeases.filter((r) =>
+      sectors.some((s) => s.id === r.id && s.owner === user && s.shieldUntil === r.expiresAt),
+    );
   // Districts belong to a particular colony tenure, never to a future recapture.
   if (n.outposts) {
     const ownedIds = new Set(sectors.filter((s) => s.owner === user).map((s) => String(s.id)));
@@ -750,7 +791,38 @@ export function applyEmpire(
       n.xp += 75;
     }
   };
-  if (c.op === 'outpost') {
+  if (c.op === 'scoutBuild') {
+    if (!sectors.some((s) => s.id === c.sector && s.owner === user))
+      throw Error('Постройка доступна только в своей колонии.');
+    if (!n.tech.shipyard || !shipyardOperational(industryColony(n)))
+      throw Error('Нужна работающая верфь и корабельная архитектура I.');
+    n.exploration ??= freshExploration();
+    if (n.exploration.ships.length >= scoutCapacity(n))
+      throw Error('Лимит исследовательских кораблей. Развивайте исследовательскую ветку доктрин.');
+    spendFleet(n.colony.stock, SCOUT_COST);
+    n.exploration.ships.push({
+      id: n.exploration.nextId++,
+      location: c.sector,
+      mode: 'building',
+      turns: SCOUT_BUILD_SHIFTS,
+    });
+    message = 'Исследовательский корабль заложен: 2 рабочие смены верфи.';
+    log(message);
+  } else if (c.op === 'scoutOrder') {
+    const ship = n.exploration?.ships.find((s) => s.id === c.id);
+    if (!ship) throw Error('Исследовательский корабль не найден.');
+    if (c.mode === 'scrap') {
+      n.exploration!.ships = n.exploration!.ships.filter((s) => s.id !== c.id);
+      message = 'Исследователь списан без возврата ресурсов.';
+    } else {
+      if (ship.mode === 'building' || ship.mode === 'repair')
+        throw Error('Исследовательский корабль недоступен.');
+      if (ship.mode === 'returning' && c.mode !== 'recall')
+        throw Error('Повреждённый корабль должен вернуться на ремонт.');
+      ship.mode = c.mode === 'explore' ? 'exploring' : c.mode === 'recall' ? 'returning' : 'idle';
+      message = 'Приказ исследовательскому кораблю сохранён.';
+    }
+  } else if (c.op === 'outpost') {
     const target = sectors.find((s) => s.id === c.sector);
     if (!target || target.owner !== user) throw Error('Развивать можно только свою колонию.');
     const rank = outpostRank(n, c.sector, c.module);
@@ -787,6 +859,19 @@ export function applyEmpire(
       const development = empireDevelopmentYield(p);
       for (const k of Object.keys(development.gain) as Resource[]) n.colony.stock[k] += development.gain[k];
       n.colony.integrity = Math.min(100, n.colony.integrity + development.repair);
+      // One non-stacking 50% production boost, never multiplies freight, refunds or stored stock.
+      if (
+        p.exploration?.relicLeases.some(
+          (lease) =>
+            lease.expiresAt >= now &&
+            owned.some((r) => r.id === lease.id && r.shieldUntil === lease.expiresAt),
+        )
+      ) {
+        const home = productionReport(industryColony(p)).income;
+        for (const k of Object.keys(home) as Resource[])
+          n.colony.stock[k] += Math.floor((home[k] + earned.bonus[k] + development.gain[k]) * 0.5);
+      }
+      advanceScouts(n, sectors, user, shipyardOperational(industryColony(p)));
       message = `Смена ${n.colony.cycle}. Доход форпостов: ${owned.length}.`;
     }
     if (arrived)
@@ -927,6 +1012,57 @@ export function applyEmpire(
       commander.xp = Math.min(900, commander.xp + 100);
     }
     message = 'Приказ штабу выполнен.';
+  } else if (c.op === 'battle' && pirateAt(c.sector, sectors)) {
+    const target = sectors[c.sector],
+      pirate = pirateAt(c.sector, sectors)!;
+    const owned = sectors.filter((s) => s.owner === user).map((s) => s.id);
+    if (!owned.some((id) => GALAXY_NEIGHBORS[id].includes(c.sector)))
+      throw Error('Пиратскую территорию можно атаковать только у границ своих колоний.');
+    n.fleet ??= freshFleet();
+    if (fleetAway(n.fleet, now) || now < n.expeditionReadyAt) throw Error('Боевой флот ещё не готов.');
+    const route = fleetSupplyRoute(
+      n.fleet.location === undefined ? n.fleet.plan : { ...n.fleet.plan!, home: n.fleet.location },
+      c.sector,
+      owned,
+    );
+    if (!route) throw Error('Нет связного маршрута снабжения к пиратам.');
+    const attacking = selectedTaskForce(n.fleet, now),
+      before = structuredClone(attacking),
+      enemy = freshFleet();
+    if (!fleetCount(attacking)) throw Error('Нужен боевой флот.');
+    enemy.ships = { frigate: pirate.frigates, cruiser: pirate.cruisers, carrier: 0, titan: 0 };
+    spendFleet(n.colony.stock, { credits: 80, supplies: Math.max(1, fleetCount(attacking) * 2) });
+    const outcome = fleetBattle(
+      attacking,
+      enemy,
+      { ...n.tech, formation: n.fleet.plan?.formation },
+      { weapons: 0, armor: 0 },
+      1,
+    );
+    applyTaskForceLosses(n.fleet, before, attacking);
+    n.expeditionReadyAt = now + expeditionDuration(n);
+    if (fleetCount(attacking))
+      n.fleet.deployment = {
+        ships: { ...attacking.ships },
+        returnsAt: n.expeditionReadyAt,
+        target: c.sector,
+        home: n.fleet.plan?.home ?? null,
+      };
+    n.fleet.lastBattle = outcome.record;
+    n.exploration ??= freshExploration();
+    if (outcome.won) {
+      n.exploration.victories++;
+      changed = {
+        ...target,
+        owner: null,
+        garrison: 0,
+        development: 1,
+        shieldUntil: 0,
+        version: target.version + 1,
+      };
+      message = 'Пиратская база уничтожена. Система открыта для колонизации.';
+    } else message = 'Пираты отбили атаку. Потери записаны в протокол.';
+    log(message);
   } else if (c.op === 'battle') {
     if (n.fleet && fleetAway(n.fleet, now)) throw Error('Флот возвращается или выполняет переход.');
     const order = { op: 'sector', mode: 'attack', sector: c.sector, strength: 1 } as const;
@@ -1008,7 +1144,13 @@ export function applyEmpire(
     if (battle.won) {
       changed.owner = user;
       if (defender.outposts) delete defender.outposts[c.sector];
-      changed.shieldUntil = now + SHIELD_MS;
+      changed.shieldUntil = now + (RELIC_IDS.includes(c.sector) ? RELIC_ACTIVE_SHIFTS * SHIFT_MS : SHIELD_MS);
+      if (RELIC_IDS.includes(c.sector)) {
+        n.exploration ??= freshExploration();
+        n.exploration.relics++;
+        n.exploration.relicLeases = n.exploration.relicLeases.filter((r) => r.id !== c.sector);
+        n.exploration.relicLeases.push({ id: c.sector, expiresAt: changed.shieldUntil });
+      }
       n.captures++;
       award('conqueror', true);
       message += colonizationReward(c.sector);
@@ -1086,7 +1228,11 @@ export function applyEmpire(
     if (error) throw Error(error);
     const target = sectors.find((s) => s.id === c.sector)!;
     for (const [k, v] of Object.entries(
-      sectorCost(c, target, context.automatic ? autoExpansionRules(n).discount : 0),
+      sectorCost(
+        c,
+        target,
+        surveyDiscount(n, c.sector, context.automatic ? autoExpansionRules(n).discount : 0),
+      ),
     ))
       n.colony.stock[k as Resource] -= v!;
     changed = {
@@ -1096,7 +1242,13 @@ export function applyEmpire(
     };
     n.expeditionReadyAt = now + expeditionDuration(n);
     if (c.mode === 'abandon') {
-      changed = { ...changed, owner: null, development: 1, garrison: 0, shieldUntil: 0 };
+      changed = {
+        ...changed,
+        owner: null,
+        development: 1,
+        garrison: 0,
+        shieldUntil: RELIC_IDS.includes(c.sector) ? now + RELIC_COOLDOWN_SHIFTS * SHIFT_MS : 0,
+      };
       if (n.outposts) delete n.outposts[c.sector];
       n.expansionPaused = true;
       n.expeditionReadyAt = p.expeditionReadyAt;
@@ -1111,7 +1263,13 @@ export function applyEmpire(
       changed.owner = user;
       if (c.mode === 'claim') changed.development = context.automatic ? autoExpansionRules(n).development : 1;
       changed.garrison = c.mode === 'claim' ? 1 : Math.max(1, c.strength - target.garrison);
-      changed.shieldUntil = now + SHIELD_MS;
+      changed.shieldUntil = now + (RELIC_IDS.includes(c.sector) ? RELIC_ACTIVE_SHIFTS * SHIFT_MS : SHIELD_MS);
+      if (RELIC_IDS.includes(c.sector)) {
+        n.exploration ??= freshExploration();
+        n.exploration.relics++;
+        n.exploration.relicLeases = n.exploration.relicLeases.filter((r) => r.id !== c.sector);
+        n.exploration.relicLeases.push({ id: c.sector, expiresAt: changed.shieldUntil });
+      }
       if (c.mode === 'attack') {
         n.captures++;
         award('conqueror', true);
@@ -1187,10 +1345,43 @@ export function advanceDueEmpire(
       { op: 'action', action: { type: 'advance' } },
       { ...context, sectors: rows, now: next, training: true },
     ).profile;
+    for (const id of RELIC_IDS) {
+      const target = rows[id];
+      if (
+        target?.owner === context.user &&
+        target.shieldUntil <= next &&
+        p.exploration?.relicLeases.some((r) => r.id === id && r.expiresAt === target.shieldUntil)
+      ) {
+        const changed = {
+          ...target,
+          owner: null,
+          garrison: 0,
+          development: 1,
+          shieldUntil: target.shieldUntil + RELIC_COOLDOWN_SHIFTS * SHIFT_MS,
+          version: target.version + 1,
+        };
+        rows[id] = changed;
+        changes.set(id, changed);
+        p.exploration!.relicLeases = p.exploration!.relicLeases.filter((r) => r.id !== id);
+        if (p.outposts) delete p.outposts[id];
+        p.colony.journal = [
+          {
+            cycle: p.colony.cycle,
+            text: `${GALAXY[id].name}: реликвия погасла. Контроль утрачен; захват закрыт на 144 смены.`,
+          },
+          ...p.colony.journal,
+        ].slice(0, 48);
+      }
+    }
     if (administrator.running) {
       const interval = administrator.rules.interval;
       p.administrationProgress = Math.min(interval, (p.administrationProgress ?? 0) + 1);
-      const work = administrator.work;
+      const work =
+        administrator.work && rows[administrator.work.id]?.owner === context.user
+          ? administrator.work
+          : administrator.work?.kind === 'building'
+            ? administrator.work
+            : null;
       if (p.administrationProgress === interval && work) {
         const cost = work.cost;
         if ((Object.keys(cost) as Resource[]).every((k) => p.colony.stock[k] >= (cost[k] ?? 0))) {
@@ -1233,6 +1424,7 @@ export function advanceDueEmpire(
           if (
             rows[id].owner ||
             GALAXY[id].gateway ||
+            RELIC_IDS.includes(id) ||
             GALAXY_NEIGHBORS[id].some((n) => rows[n].owner && rows[n].owner !== context.user)
           )
             continue;

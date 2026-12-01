@@ -1333,8 +1333,8 @@ for (const width of [390, 1440]) {
       gallery = panel.getByLabel('Медали колонии'),
       inspector = panel.getByRole('complementary', { name: 'Выбранное достижение' });
     await expect(panel.getByRole('heading', { name: 'Зал достижений', exact: true })).toBeVisible();
-    await expect(gallery.locator('[data-achievement]')).toHaveCount(20);
-    await expect(gallery.locator('[data-achievement-medal]')).toHaveCount(20);
+    await expect(gallery.locator('[data-achievement]')).toHaveCount(26);
+    await expect(gallery.locator('[data-achievement-medal]')).toHaveCount(26);
     await expect(gallery.locator('[data-achievement="wealth"]')).toHaveAttribute('data-rank', '3');
     await gallery.getByRole('button', { name: 'Достижение: Первая колония · Серебро', exact: true }).click();
     await expect(inspector.getByRole('heading', { name: 'Первая колония', exact: true })).toBeVisible();
@@ -1344,7 +1344,7 @@ for (const width of [390, 1440]) {
       .getByRole('group', { name: 'Категории достижений' })
       .getByRole('button', { name: /Флот/ })
       .click();
-    await expect(gallery.locator('[data-achievement]')).toHaveCount(3);
+    await expect(gallery.locator('[data-achievement]')).toHaveCount(5);
     await panel.getByRole('combobox', { name: 'Состояние достижений' }).selectOption('gold');
     await expect(gallery.getByText('Медали не найдены')).toBeVisible();
     await gallery.getByRole('button', { name: 'Сбросить фильтры' }).click();
@@ -1353,7 +1353,7 @@ for (const width of [390, 1440]) {
     await gallery.getByRole('button', { name: 'Достижение: За горизонт · Бронза', exact: true }).click();
     await expect(inspector.getByLabel('Ранги: За горизонт')).toContainText('25 возвращений');
     await panel.getByRole('searchbox', { name: 'Поиск достижений' }).fill('');
-    await expect(gallery.locator('[data-achievement]')).toHaveCount(20);
+    await expect(gallery.locator('[data-achievement]')).toHaveCount(26);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     await panel.screenshot({ path: `.cache/achievements-${width}.png` });
     expect(f.writes).toBe(0);
@@ -1366,7 +1366,7 @@ for (const width of [390, 1440]) {
   });
 }
 
-test('fully completed collection shows all sixty ranks and no false next reward', async ({
+test('fully completed collection shows all seventy-eight ranks and no false next reward', async ({
   page,
   baseURL,
 }) => {
@@ -1379,9 +1379,9 @@ test('fully completed collection shows all sixty ranks and no false next reward'
   await page.getByRole('button', { name: 'Достижения', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Зал достижений' });
   await expect(panel.getByText('Хранитель галактики', { exact: true })).toBeVisible();
-  await expect(panel.getByText('Коллекция завершена · все 60 рангов')).toBeVisible();
+  await expect(panel.getByText('Коллекция завершена · все 78 рангов')).toBeVisible();
   await expect(panel.getByLabel('Ближайшие награды')).toHaveCount(0);
-  await expect(panel.locator('[data-achievement][data-rank="3"]')).toHaveCount(20);
+  await expect(panel.locator('[data-achievement][data-rank="3"]')).toHaveCount(26);
   expect(f.writes).toBe(0);
 });
 
@@ -2405,7 +2405,7 @@ for (const width of [390,1440]) {
     await page.getByRole('button',{name:'Флот',exact:true}).click();
     await page.getByRole('button',{name:/Доктрины флота ·/}).click();
     const research=page.getByRole('region',{name:'Доктрины адмиралтейства'});
-    await expect(research.locator('[data-navy-research]')).toHaveCount(36);
+    await expect(research.locator('[data-navy-research]')).toHaveCount(39);
     await research.locator('[data-navy-research="weapons-1"]').click();
     await research.getByRole('button',{name:'Исследовать доктрину',exact:true}).click();
     await expect.poll(()=>f.worlds.get(1)!.account!.profile.fleet!.research).toEqual(['weapons-1']);
@@ -2534,3 +2534,49 @@ for(const width of [390,1440]) test(`Reduced-motion fleet replay stays static an
   await replay.getByRole('button',{name:'Исходные силы',exact:true}).click();await expect(stage).toHaveAttribute('data-battle-playing','false');
   expect(f.writes).toBe(0);expect(f.worlds.get(1)!.account!.profile).toEqual(before);
 });
+
+for(const width of [390,1440]) {
+ test(`Research corps builds, unlocks capacity, scouts graph edges and persists map markers at ${width}px`,async({page,baseURL})=>{
+  test.setTimeout(180000);await page.setViewportSize({width,height:1000});await page.emulateMedia({reducedMotion:'reduce'});
+  const errors:string[]=[];page.on('pageerror',(e)=>errors.push(e.message));
+  const p=freshEmpire();p.fleet=freshFleet();p.tech.shipyard=1;p.colony.sites[0]='factory';p.colony.sites[1]='solar';p.colony.levels[1]=5;for(const k in p.colony.stock)p.colony.stock[k as Resource]=10000;
+  const f=await fixture(page,baseURL!,{profile:p,owned:[0],noWebgl:width===390});
+  await page.getByRole('button',{name:'Флот',exact:true}).click();await page.getByRole('button',{name:'⌕ Исследовательские корабли',exact:true}).click();
+  const panel=page.getByRole('region',{name:'Исследовательский корпус'});
+  await panel.getByRole('button',{name:'Построить исследовательский корабль',exact:true}).click();await expect(panel.locator('[data-scout-id="1"]')).toContainText('Строится');
+  await expect(panel.getByRole('button',{name:'Построить исследовательский корабль',exact:true})).toBeDisabled();
+  const tick=f.worlds.get(1)!.account!.nextShiftAt!;
+  await page.clock.setSystemTime(tick+600001);await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+  await expect(panel.locator('[data-scout-id="1"]')).toContainText('Ожидает приказа');
+  await panel.getByRole('button',{name:'Исследовать',exact:true}).click();
+  await page.clock.setSystemTime(f.worlds.get(1)!.account!.nextShiftAt!+1);await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+  await expect.poll(()=>f.worlds.get(1)!.account!.profile.exploration?.surveyed.length).toBe(1);
+  const ship=f.worlds.get(1)!.account!.profile.exploration!.ships[0];expect(GALAXY_NEIGHBORS[0]).toContain(ship.location);
+  await panel.screenshot({path:`.cache/scout-command-${width}.png`});
+  await panel.getByRole('button',{name:'Отслеживать на карте ↗',exact:true}).click();await expect(page.locator('[data-map-scout="1"]')).toHaveCount(1);
+  await page.screenshot({path:`.cache/scout-map-${width}.png`,fullPage:true});
+  await page.getByRole('button',{name:'Флот',exact:true}).click();await page.getByRole('button',{name:/Доктрины флота ·/}).click();
+  const tree=page.getByRole('region',{name:'Доктрины адмиралтейства'});await tree.locator('[data-navy-research="exploration-1"]').click();await tree.getByRole('button',{name:'Исследовать доктрину',exact:true}).click();
+  await page.getByRole('button',{name:'⌕ Исследовательские корабли',exact:true}).click();await expect(panel.getByRole('button',{name:'Построить исследовательский корабль',exact:true})).toBeEnabled();
+  await expect(panel).toContainText('1 / 4');await page.reload();await page.getByRole('button',{name:'Флот',exact:true}).click();await page.getByRole('button',{name:'⌕ Исследовательские корабли',exact:true}).click();
+  await expect(panel.locator('[data-scout-id="1"]')).toContainText('Исследует карту');expect(f.commands.map((c)=>c.op)).toEqual(['scoutBuild','scoutOrder','navyResearch']);expect(errors).toEqual([]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+ });
+ test(`Pirate territory is red, real fleet combat clears it and relic capture expires with cooldown at ${width}px`,async({page,baseURL})=>{
+  test.setTimeout(180000);await page.setViewportSize({width,height:1000});await page.emulateMedia({reducedMotion:'reduce'});
+  const {PIRATE_GROUPS,RELIC_IDS,freshExploration}=await import('../../src/lib/colonialExploration');
+  const pirate=PIRATE_GROUPS[0].systems[0],base=GALAXY_NEIGHBORS[pirate][0],relic=RELIC_IDS[0],relicBase=GALAXY_NEIGHBORS[relic][0];
+  const p=freshEmpire();p.fleet=freshFleet();p.fleet.ships.titan=10;p.exploration=freshExploration();for(const k in p.colony.stock)p.colony.stock[k as Resource]=10000;
+  const f=await fixture(page,baseURL!,{profile:p,owned:[base,relicBase],noWebgl:width===390});
+  await selectSystem(page,pirate);await expect(page.getByText('Пиратская база. Атаковать можно основным флотом, только если система прилегает к вашим колониям.',{exact:true})).toBeVisible();
+  await page.screenshot({path:`.cache/pirate-territory-${width}.png`,fullPage:true});
+  page.once('dialog',(d)=>d.accept());await page.getByRole('button',{name:'Атаковать боевым флотом',exact:true}).click();
+  await expect.poll(()=>f.worlds.get(1)!.account!.profile.exploration?.victories).toBe(1);await expect.poll(()=>f.worlds.get(1)!.rows[pirate].version).toBe(2);
+  await page.clock.setSystemTime(f.worlds.get(1)!.account!.profile.expeditionReadyAt+1000);await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+  await page.getByRole('button',{name:'Галактика',exact:true}).click();await selectSystem(page,relic);await page.getByRole('button',{name:'Основать форпост',exact:true}).click();await expect.poll(()=>f.worlds.get(1)!.account!.profile.exploration?.relics).toBe(1);
+  const until=f.worlds.get(1)!.rows[relic].shieldUntil;
+  await page.clock.setSystemTime(until+600001);await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+  await expect.poll(()=>f.worlds.get(1)!.rows[relic].owner).toBe(null);await expect(page.getByRole('button',{name:'Основать форпост',exact:true})).toBeDisabled();await expect(page.getByText(/Реликвия нестабильна/)).toBeVisible();
+  expect(f.worlds.get(1)!.rows[relic].shieldUntil).toBe(until+144*600000);expect(f.commands.map((c)=>c.op)).toEqual(['battle','sector']);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+ });
+}

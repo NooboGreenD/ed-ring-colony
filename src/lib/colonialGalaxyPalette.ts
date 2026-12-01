@@ -17,4 +17,5 @@ export const PLAYER_COLORS = [
   '#c084fc',
 ];
 export const NEUTRAL_COLOR = PLAYER_COLORS.length;
-export const FACTION_COLORS = [...PLAYER_COLORS, '#9ca3af'];
+export const PIRATE_COLOR = PLAYER_COLORS.length + 1;
+export const FACTION_COLORS = [...PLAYER_COLORS, '#9ca3af', '#ed4148'];

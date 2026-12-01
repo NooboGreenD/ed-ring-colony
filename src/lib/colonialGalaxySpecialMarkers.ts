@@ -1,6 +1,10 @@
 import { GALAXY, type Sector } from './colonialGalaxyMap.ts';
 
 export const SPECIAL_MARKERS = {
+  relic: {
+    color: '#71f3d5',
+    path: 'M12 2 22 12 12 22 2 12Z M12 6 18 12 12 18 6 12Z M12 2v4m10 6h-4m-6 10v-4M2 12h4',
+  },
   trade: { color: '#edc77b', path: 'M5 8h14m-4-4 4 4-4 4M19 16H5m4-4-4 4 4 4' },
   archive: { color: '#bda4ee', path: 'M12 6C9 4 6 4 3 5v14c3-1 6-1 9 1m0-14c3-2 6-2 9-1v14c-3-1-6-1-9 1V6' },
   forge: { color: '#f0a078', path: 'm5 4 5 1 8 8-5 5-8-8-1-5 1-1m9 12 6 6M3 21h9' },

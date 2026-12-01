@@ -1,4 +1,6 @@
 'use client';
+import ExplorationPanel from './ExplorationPanel';
+import { NAVY_RESEARCH } from '@/lib/colonialNavyResearch';
 import NavyResearchTree from './NavyResearchTree';
 import FleetCommandConsole from './FleetCommandConsole';
 import BattleReplay from './BattleReplay';
@@ -207,7 +209,7 @@ export function FleetPanel({
   selected?: number;
   names?: Record<number, string>;
   now?: number;
-  onMap?: () => void;
+  onMap?: (id?: number) => void;
   profile: Empire;
   busy: boolean;
   send: (c: EmpireCommand) => void;
@@ -216,7 +218,7 @@ export function FleetPanel({
     power = fleetPower(fleet, profile.tech.weapons, profile.tech.armor);
   const [quantity, setQuantity] = useState(1),
     [specialty, setSpecialty] = useState<Specialty>('assault');
-  const [navyView, setNavyView] = useState<'command' | 'research' | 'battle'>(
+  const [navyView, setNavyView] = useState<'command' | 'research' | 'battle' | 'exploration'>(
     battleRequest ? 'battle' : 'command',
   );
   useEffect(() => {
@@ -232,12 +234,30 @@ export function FleetPanel({
           ⋀ Флотилия
         </button>
         <button type="button" aria-pressed={navyView === 'research'} onClick={() => setNavyView('research')}>
-          ⬡ Доктрины флота · {fleet.research?.length ?? 0}/36
+          ⬡ Доктрины флота · {fleet.research?.length ?? 0}/{NAVY_RESEARCH.length}
         </button>
         <button type="button" aria-pressed={navyView === 'battle'} onClick={() => setNavyView('battle')}>
           ⚔ Тактический бой
         </button>
+        <button
+          type="button"
+          aria-pressed={navyView === 'exploration'}
+          onClick={() => setNavyView('exploration')}
+        >
+          ⌕ Исследовательские корабли
+        </button>
       </nav>
+      {navyView === 'exploration' && (
+        <ExplorationPanel
+          profile={profile}
+          sectors={sectors}
+          selected={selected}
+          names={names}
+          busy={busy}
+          send={send}
+          onMap={onMap}
+        />
+      )}
       {navyView === 'research' && <NavyResearchTree profile={profile} busy={busy} send={send} />}
       {navyView === 'battle' &&
         (fleet.lastBattle ? (
@@ -258,7 +278,7 @@ export function FleetPanel({
             now={now}
             busy={busy}
             send={send}
-            onMap={onMap}
+            onMap={() => onMap()}
           />
           <FleetOrders
             profile={profile}
@@ -266,7 +286,7 @@ export function FleetPanel({
             selected={selected}
             names={names}
             now={now}
-            onMap={onMap}
+            onMap={() => onMap()}
             busy={busy}
             send={send}
           />

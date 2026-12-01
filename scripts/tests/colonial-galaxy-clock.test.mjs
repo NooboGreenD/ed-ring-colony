@@ -31,6 +31,7 @@ await db.exec(readFileSync('supabase/migrations/20261211090000_colonial_expediti
 await db.exec(readFileSync('supabase/migrations/20261212090000_colonial_expansion_clock.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261213090000_colonial_administration_upgrades.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261214090000_colonial_router_ranks.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261215090000_colonial_exploration_relics.sql', 'utf8'));
 const svc = pgliteClient({ db });
 const clock = await import(await bundleFile({ entry: 'src/lib/colonialGalaxyClock.ts' }));
 const now = () => Date.now();
@@ -837,4 +838,35 @@ test('router V SQL still rejects two automatic claims in one shift and clock-tim
     assert.deepEqual(await clock.galaxySnapshot(svc),snap);
   }
   assert.equal((await svc.rpc('colonial_world_clock_commit',args)).error,null);
+});
+
+test('relic expiry commits neutral cooldown atomically, preserves legacy holdings and CAS prevents a double release', async()=>{
+  await reset();
+  const {freshExploration,RELIC_IDS}=await import('../../src/lib/colonialExploration.ts');
+  const id=RELIC_IDS[0],legacy=RELIC_IDS[1],p=freshEmpire(),at=now(),due=at-1000;
+  p.exploration=freshExploration();p.exploration.relicLeases=[{id,expiresAt:due}];
+  await seed(alice,p);await tickAt(alice,due);
+  await db.query("UPDATE colonial_world_sectors SET owner=$1,garrison=1,shield_until=to_timestamp($2::double precision/1000),version=2 WHERE world_id=1 AND id=$3",[alice,due,id]);
+  await db.query("UPDATE colonial_world_sectors SET owner=$1,garrison=1,version=2 WHERE world_id=1 AND id=$2",[alice,legacy]);
+  const results=await Promise.all([clock.settleEmpireClock(svc,alice,at),clock.settleEmpireClock(svc,alice,at)]);
+  assert.equal(results.reduce((n,r)=>n+r.shifts,0),1);
+  const snap=await clock.galaxySnapshot(svc),account=await read();
+  assert.equal(snap.sectors[id].owner,null);assert.equal(snap.sectors[id].shieldUntil,due+144*SHIFT_MS);assert.equal(snap.sectors[id].version,3);
+  assert.equal(snap.sectors[legacy].owner,alice);assert.equal(account.profile.exploration.relicLeases.length,0);
+  assert.equal((await clock.settleEmpireClock(svc,alice,at)).shifts,0);assert.deepEqual(await clock.galaxySnapshot(svc),snap);
+});
+
+test('relic SQL rejects early expiry, forged cooldown, rival release and arbitrary ownership release',async()=>{
+  await reset();
+  const {freshExploration,RELIC_IDS}=await import('../../src/lib/colonialExploration.ts');
+  const id=RELIC_IDS[0],p=freshEmpire(),at=now(),due=at-1000;
+  p.exploration=freshExploration();p.exploration.relicLeases=[{id,expiresAt:due}];await seed(alice,p);await tickAt(alice,due);
+  await db.query("UPDATE colonial_world_sectors SET owner=$1,garrison=1,shield_until=to_timestamp($2::double precision/1000),version=2 WHERE world_id=1 AND id=$3",[alice,due,id]);
+  const account=await read(),snap=await clock.galaxySnapshot(svc),next=advanceDueEmpire(account.profile,due,at,{user:alice,sectors:snap.sectors});
+  const args={p_world_id:1,p_user:alice,p_expected:account.version,p_world:snap.revision,p_document:next.profile,p_expected_tick:new Date(due).toISOString(),p_next_tick:new Date(next.nextShiftAt).toISOString(),p_sectors:next.sectors};
+  for(const row of [{...next.sectors[0],shieldUntil:due},{...next.sectors[0],id:0},{...next.sectors[0],owner:bob}]){
+    assert.ok((await svc.rpc('colonial_world_clock_commit',{...args,p_sectors:[row]})).error);assert.deepEqual(await read(),account);
+  }
+  await db.query("UPDATE colonial_world_sectors SET shield_until=shield_until+interval '10 minutes' WHERE world_id=1 AND id=$1",[id]);
+  assert.ok((await svc.rpc('colonial_world_clock_commit',args)).error);
 });

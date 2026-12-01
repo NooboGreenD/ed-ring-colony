@@ -26,9 +26,9 @@ const now = 1800000000000,
   context = { user: 'alice', sectors: [], now };
 const order = (p, c, ctx = context) => applyEmpire(p, c, ctx).profile;
 
-test('20 distinct achievement series have 60 attainable ordered ranks and 1700 cosmetic collection points', () => {
-  assert.equal(ACHIEVEMENT_IDS.length, 20);
-  assert.equal(new Set(Object.values(ACHIEVEMENTS).map((a) => a.icon)).size, 20);
+test('26 achievement series have 78 attainable ordered ranks and 2210 cosmetic collection points', () => {
+  assert.equal(ACHIEVEMENT_IDS.length, 26);
+  assert.equal(new Set(Object.values(ACHIEVEMENTS).map((a) => a.icon)).size, 22);
   for (const a of Object.values(ACHIEVEMENTS)) {
     assert.ok(ACHIEVEMENT_CATEGORIES[a.category]);
     assert.equal(a.thresholds.length, 3);
@@ -41,11 +41,11 @@ test('20 distinct achievement series have 60 attainable ordered ranks and 1700 c
   const view = achievementView(p);
   assert.equal(
     view.reduce((s, a) => s + a.rank, 0),
-    60,
+    78,
   );
   assert.equal(
     view.reduce((s, a) => s + a.points, 0),
-    1700,
+    2210,
   );
   assert.equal(ACHIEVEMENT_TIERS.length, 3);
   assert.ok(restoreEmpire(p));

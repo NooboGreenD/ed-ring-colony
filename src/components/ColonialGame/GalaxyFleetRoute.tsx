@@ -40,7 +40,7 @@ function Flotilla({ fleet, now }: { fleet: Fleet; now: number }) {
       anchor.current.now + (reduced.current ? 0 : Math.max(0, performance.now() - anchor.current.at));
     const pose = fleetMapPose(fleet, at);
     if (!pose) return;
-    group.current.position.set(pose.x / 14, 3, pose.y / 14);
+    group.current.position.set(pose.x / 14, pose.height + 0.35, pose.y / 14);
     group.current.rotation.y = pose.yaw;
     if (pose.moving && !reduced.current && !document.hidden) invalidate();
   });
@@ -66,7 +66,11 @@ export default function GalaxyFleetRoute({ fleet, now }: { fleet: Fleet; now: nu
     <group name="player-flotilla-route">
       {fleet.voyage && (
         <Line
-          points={fleet.voyage.route.map((id) => [GALAXY[id].x / 14, 2.8, GALAXY[id].y / 14])}
+          points={fleet.voyage.route.map((id) => [
+            GALAXY[id].x / 14,
+            GALAXY[id].height + 0.35,
+            GALAXY[id].y / 14,
+          ])}
           color="#6fcff4"
           lineWidth={2}
           dashed
@@ -78,7 +82,7 @@ export default function GalaxyFleetRoute({ fleet, now }: { fleet: Fleet; now: nu
       <Flotilla fleet={fleet} now={now} />
       <Html
         center
-        position={[pose.x / 14, 4.7, pose.y / 14]}
+        position={[pose.x / 14, pose.height + 2, pose.y / 14]}
         style={{ pointerEvents: 'none', whiteSpace: 'nowrap', color: '#90d6f2', fontSize: 11 }}
         zIndexRange={[2, 0]}
       >

@@ -1,4 +1,5 @@
 'use client';
+import type { Exploration } from '@/lib/colonialExploration';
 import { sectorControl, publicInfluenceRows, SYSTEM_REGION, regionVertices } from '@/lib/colonialSectors';
 import dynamic from 'next/dynamic';
 import { memo, useEffect, useMemo, useState, useRef, useId } from 'react';
@@ -39,10 +40,12 @@ function GalaxyMap({
   names = {},
   worldId,
   fleet,
+  exploration,
   now = 0,
   onFleetMove,
 }: {
   fleet?: Fleet;
+  exploration?: Exploration;
   now?: number;
   onFleetMove?: (id: number) => void;
   worldId: number;
@@ -64,6 +67,7 @@ function GalaxyMap({
           : {
               ...s,
               relation: 'neutral' as const,
+              pirate: false,
               color: NEUTRAL_COLOR,
               name: 'Неизвестная система',
               garrison: 0,
@@ -291,7 +295,11 @@ function GalaxyMap({
         </button>
       </div>
       <div className={styles.fogNotice} role="status" aria-label="Обзор карты">
-        Туман войны · 3 перехода от ваших колоний · видно {visibility.size} / {GALAXY_SIZE} систем.
+        Туман войны · 3 перехода от ваших колоний
+        {exploration?.surveyed.length
+          ? ` · разведка: ${exploration.surveyed.length} систем, обзор +1 переход`
+          : ''}{' '}
+        · видно {visibility.size} / {GALAXY_SIZE} систем.
         {!owned.length && ' До первой колонии открыты только стартовые маяки для высадки.'}
       </div>
       <div className={styles.galaxyMap}>
@@ -299,6 +307,7 @@ function GalaxyMap({
           <div className={styles.sceneStatus}>Подготовка карты…</div>
         ) : !fallback ? (
           <Scene
+            exploration={exploration}
             fleet={fleet}
             now={now}
             sectors={sectors}
@@ -390,7 +399,7 @@ function GalaxyMap({
               ))}
             {influence.map((region) => (
               <g
-                key={`territory${region.color}`}
+                key={`territory${region.key}`}
                 data-owner-color={region.color}
                 data-influence-shape="organic"
                 pointerEvents="none"
@@ -639,6 +648,43 @@ function GalaxyMap({
                 </g>
               );
             })}
+            {sectors
+              .filter((s) => s.pirate)
+              .map((s) => {
+                const star = GALAXY[s.id];
+                return (
+                  <g
+                    key={`pirate-${s.id}`}
+                    data-map-pirate={s.id}
+                    pointerEvents="none"
+                    transform={`translate(${star.x} ${star.y}) scale(${10 / zoom})`}
+                  >
+                    <path
+                      d="M0 -15 6 -3 12 10 0 5 -12 10 -6 -3Z"
+                      fill="#ee5962"
+                      stroke="#ffd1bd"
+                      strokeWidth=".7"
+                    />
+                    <path d="M-3 9v7m6-7v7" stroke="#fc997f" strokeWidth="2" />
+                  </g>
+                );
+              })}
+            {exploration?.ships
+              .filter((s) => s.mode !== 'building' && visibility.has(s.location))
+              .map((ship) => {
+                const star = GALAXY[ship.location];
+                return (
+                  <g key={`scout-${ship.id}`} data-map-scout={ship.id} pointerEvents="none">
+                    <g transform={`translate(${star.x} ${star.y}) scale(${12 / zoom})`}>
+                      <path d="M0 -14 6 -2 11 8 0 4 -11 8 -6 -2Z" fill="#83f4ba" />
+                      <circle cy="-1" r="6" stroke="#e2fff1" strokeWidth="1.3" fill="none" />
+                    </g>
+                    <text x={star.x + 120 / zoom} y={star.y + 100 / zoom} fontSize={75 / zoom} fill="#83f4ba">
+                      ⌕ №{ship.id}
+                    </text>
+                  </g>
+                );
+              })}
             {fleetPosition && (
               <g data-player-flotilla="true" pointerEvents="none">
                 {fleet?.voyage && (
@@ -756,6 +802,14 @@ function GalaxyMap({
             <i style={{ background: FACTION_COLORS[NEUTRAL_COLOR] }} />
             Свободные системы
           </span>
+          <span>
+            <i style={{ background: '#ed4148' }} />
+            Пираты
+          </span>
+          <span>
+            <i style={{ background: '#83f4ba' }} />
+            Исследователи
+          </span>
         </div>
         {selectedRegion && (
           <p className={styles.mapLegend} aria-label="Сектор выбранной системы">
@@ -765,7 +819,7 @@ function GalaxyMap({
         )}
         <div className={styles.mapLegend} aria-label="Владельцы территорий">
           {influence.map((region) => (
-            <span key={region.color} data-owner-color={region.color}>
+            <span key={region.key} data-owner-color={region.color}>
               <i style={{ background: FACTION_COLORS[region.color] }} />
               {region.name} · {region.count} систем
             </span>

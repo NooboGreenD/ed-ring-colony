@@ -8,6 +8,7 @@ export const INFLUENCE_WORLD_RADIUS = INFLUENCE_RADIUS / 14;
 export type InfluenceCircle = { id: number; x: number; y: number; height: number; radius: number };
 export type InfluenceLabel = { id: number; x: number; y: number; name: string; color: number; count: number };
 export type InfluenceRegion = {
+  key: number;
   color: number;
   name: string;
   own: boolean;
@@ -29,9 +30,10 @@ export function buildInfluence(
   const owners = new Map<number, PublicSector[]>();
   for (const s of sectors)
     if (s.relation !== 'neutral') {
-      const rows = owners.get(s.color) ?? [];
+      const group = s.pirate ? 16 + (s.pirateGroup ?? s.id) : s.color;
+      const rows = owners.get(group) ?? [];
       rows.push(s);
-      owners.set(s.color, rows);
+      owners.set(group, rows);
     }
   const signature = JSON.stringify(
     [...owners].map(([color, rows]) => [
@@ -44,13 +46,14 @@ export function buildInfluence(
   if (signature === lastKey) return lastRegions;
   const regions = [...owners]
     .sort(([a], [b]) => a - b)
-    .map(([color, owned]) => {
+    .map(([group, owned]) => {
+      const color = owned[0].color;
       const key = JSON.stringify([
         owned[0].name,
         owned[0].relation,
         owned.map((s) => [s.id, growth.get(s.id) ?? 1]),
       ]);
-      if (cache.get(color)?.key === key) return cache.get(color)!.region;
+      if (cache.get(group)?.key === key) return cache.get(group)!.region;
       const circles = owned.map((s) => ({
         id: s.id,
         x: GALAXY[s.id].x,
@@ -105,6 +108,7 @@ export function buildInfluence(
         });
       const path = influenceContour(circles);
       const region = {
+        key: group,
         color,
         name,
         own,
@@ -115,7 +119,7 @@ export function buildInfluence(
         labels,
         vertices: influenceSurface(circles),
       };
-      cache.set(color, { key, region });
+      cache.set(group, { key, region });
       return region;
     });
   for (const color of cache.keys()) if (!owners.has(color)) cache.delete(color);

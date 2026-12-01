@@ -7,6 +7,12 @@ export const GALAXY_ROWS = Math.ceil(GALAXY_SIZE / GALAXY_ARMS / GALAXY_LANES);
 export const LEGACY_STARTERS = [0, 1, 2, 3, ...Array.from({ length: 16 }, (_, i) => 2595 + i)];
 export const MAX_WORLD_PLAYERS = 15;
 export const SPECIAL_POINTS = {
+  relic: {
+    name: 'Инопланетная реликвия',
+    description: '+50% выпуска всех ресурсов на 10 смен; затем потеря контроля и блокировка на 144 смены',
+    resource: 'data',
+    amount: 0,
+  },
   trade: { name: 'Торговый узел', description: '+15 кредитов за смену', resource: 'credits', amount: 15 },
   archive: { name: 'Древний архив', description: '+3 исследования за смену', resource: 'data', amount: 3 },
   forge: { name: 'Промышленный реликт', description: '+4 сплава за смену', resource: 'alloy', amount: 4 },
@@ -206,7 +212,7 @@ export const GALAXY: Sector[] = coords.slice(0, GALAXY_SIZE).map(([q, r], id) =>
     richness: 1 + (id % 3),
     gateway,
     arm,
-    special,
+    special: id >= 12000 && id < 12010 ? 'relic' : special,
     radial,
     x: id === CORE_ID ? 0 : Math.cos(angle) * radius * 14,
     y: id === CORE_ID ? 0 : Math.sin(angle) * radius * 14,

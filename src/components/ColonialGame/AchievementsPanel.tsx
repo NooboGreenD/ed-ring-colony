@@ -79,20 +79,26 @@ export default function AchievementsPanel({
             <span>
               {nextTitle
                 ? `До титула «${nextTitle.name}»: ${earned} / ${nextTitle.at} рангов`
-                : 'Коллекция завершена · все 60 рангов'}
+                : earned === all.length * 3
+                  ? `Коллекция завершена · все ${all.length * 3} рангов`
+                  : `До завершения коллекции: ${earned} / ${all.length * 3} рангов`}
             </span>
-            <progress value={earned} max={nextTitle?.at ?? 60} aria-label="Прогресс титула коллекции" />
+            <progress
+              value={earned}
+              max={nextTitle?.at ?? all.length * 3}
+              aria-label="Прогресс титула коллекции"
+            />
           </div>
         </div>
         <div
           className={styles.collectionSeal}
-          style={{ '--completion': `${(earned / 60) * 100}%` } as CSSProperties}
+          style={{ '--completion': `${(earned / (all.length * 3)) * 100}%` } as CSSProperties}
         >
           <div>
-            <AchievementMedal kind="colony" rank={Math.ceil(earned / 20)} size={108} decorative />
+            <AchievementMedal kind="colony" rank={Math.ceil(earned / all.length)} size={108} decorative />
             <strong>
               {earned}
-              <small> / 60</small>
+              <small> / {all.length * 3}</small>
             </strong>
             <span>РАНГОВ ПОЛУЧЕНО</span>
           </div>
@@ -103,7 +109,7 @@ export default function AchievementsPanel({
           <span>◈</span>
           <strong>
             {unlocked}
-            <small> / 20</small>
+            <small> / {all.length}</small>
           </strong>
           <p>Серий открыто</p>
         </div>
@@ -111,7 +117,7 @@ export default function AchievementsPanel({
           <span>✦</span>
           <strong>
             {gold}
-            <small> / 20</small>
+            <small> / {all.length}</small>
           </strong>
           <p>Золотых медалей</p>
         </div>
@@ -161,7 +167,9 @@ export default function AchievementsPanel({
       <div className={styles.catalogueHeader}>
         <div>
           <h2>Коллекция медалей</h2>
-          <small>{visible.length} из 20 направлений</small>
+          <small>
+            {visible.length} из {all.length} направлений
+          </small>
         </div>
         <label className={styles.search}>
           <span aria-hidden="true">⌕</span>
@@ -189,7 +197,7 @@ export default function AchievementsPanel({
       </div>
       <div className={styles.categories} role="group" aria-label="Категории достижений">
         <button aria-pressed={category === 'all'} onClick={() => setCategory('all')}>
-          Все <small>20</small>
+          Все <small>{all.length}</small>
         </button>
         {(Object.keys(ACHIEVEMENT_CATEGORIES) as AchievementCategory[]).map((id) => (
           <button
@@ -362,7 +370,9 @@ export default function AchievementsPanel({
           <span>◇</span>
           <p>
             Архив прежней кампании <strong>{profile.legacyBadges.length}</strong>
-            <small>Исторические награды сохранены отдельно и не входят в 60 рангов новой коллекции.</small>
+            <small>
+              Исторические награды сохранены отдельно и не входят в {all.length * 3} рангов новой коллекции.
+            </small>
           </p>
         </div>
       )}

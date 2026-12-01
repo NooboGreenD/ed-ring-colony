@@ -1,6 +1,17 @@
 import type { Fleet } from './colonialFleet.ts';
 
 export const NAVY_BRANCHES = {
+  exploration: {
+    name: 'Исследовательский корпус',
+    icon: '⌕',
+    effect: 'Лимит исследовательских кораблей',
+    step: 3,
+    names: [
+      'Разведывательные звенья',
+      'Дальние исследовательские группы',
+      'Автономный исследовательский флот',
+    ],
+  },
   weapons: {
     name: 'Огневая мощь',
     icon: '⌖',
@@ -94,7 +105,7 @@ export const NAVY_RESEARCH = Object.entries(NAVY_BRANCHES).flatMap(([branch, inf
     tier: i + 1,
     name,
     icon: info.icon,
-    effect: `${info.effect} +${info.step}%`,
+    effect: branch === 'exploration' ? `${info.effect}: ${1 + 3 * (i + 1)}` : `${info.effect} +${info.step}%`,
     parent: i ? `${branch}-${i}` : null,
     cost: { supplies: 60 * (i + 1) * (i + 1), credits: 240 * (i + 1) * (i + 1) },
   })),
@@ -119,7 +130,7 @@ export function validNavyResearch(raw: unknown) {
   return (
     raw === undefined ||
     (Array.isArray(raw) &&
-      raw.length <= 36 &&
+      raw.length <= NAVY_RESEARCH.length &&
       new Set(raw).size === raw.length &&
       raw.every((id) => {
         const node = NAVY_RESEARCH.find((n) => n.id === id);
