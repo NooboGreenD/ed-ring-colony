@@ -226,3 +226,97 @@ test('blackout, missing supplies, disabled/demolished/newly built center and low
   maxed[0].development = 3;
   assert.equal(advance(p, maxed).profile.administrationProgress, 0);
 });
+
+test('administrator speed is paid research with five ranks, bounded legacy restore and a one-shift floor', () => {
+  let p = empire();
+  p.colony.stock.data = 5000;
+  const old = structuredClone(p);
+  delete old.tech.administrationSpeed;
+  delete old.tech.administrationBuilding;
+  const restored = restoreEmpire(old);
+  assert.equal(restored.tech.administrationSpeed, 0);
+  assert.equal(restored.tech.administrationBuilding, 0);
+  assert.equal(restored.colony.cycle, p.colony.cycle);
+  for (let rank=0; rank<5; rank++) {
+    const before=structuredClone(p), cost=technologyCost('administrationSpeed',rank);
+    p=applyEmpire(p,{op:'research',tech:'administrationSpeed'},{user,sectors:rows(),now:1}).profile;
+    assert.equal(p.tech.administrationSpeed,rank+1);
+    assert.equal(administratorStatus(p,rows().filter(s=>s.owner===user)).rules.interval,5-rank);
+    assert.equal(p.colony.stock.data,before.colony.stock.data-cost.data);
+  }
+  assert.throws(()=>applyEmpire(p,{op:'research',tech:'administrationSpeed'},{user,sectors:rows(),now:1}),/Максимальный/);
+  assert.equal(restoreEmpire({...p,tech:{...p.tech,administrationSpeed:6}}),null);
+  const locked=empire();locked.tech.administration=0;
+  assert.throws(()=>applyEmpire(locked,{op:'research',tech:'administrationSpeed'},{user,sectors:rows(),now:1}),/Требуется/);
+  const sectors=rows();sectors[1].owner=user;
+  p.administrationProgress=6;
+  const result=advance(p,sectors);
+  assert.equal(result.sectors[0].development,2);
+  assert.equal(result.sectors.length,1);
+  assert.equal(result.profile.administrationProgress,0);
+  assert.ok(restoreEmpire(result.profile));
+});
+
+test('construction research opts into owned district upgrades after infrastructure; one paid rank per cycle', () => {
+  const p=empire(), sectors=rows();
+  p.tech.administrationSpeed=5;p.tech.administrationBuilding=1;
+  sectors[0].development=3;
+  p.colony.levels[1]=3;p.colony.levels[2]=3;
+  const before=structuredClone(p);
+  const result=advance(p,sectors);
+  const districts=result.profile.outposts[0];
+  assert.equal(Object.values(districts).reduce((a,b)=>a+b,0),1);
+  assert.equal(result.sectors.length,0);
+  assert.equal(result.profile.colony.levels[0],1);
+  assert.equal(result.profile.colony.stock.parts,before.colony.stock.parts-15);
+  assert.ok(restoreEmpire(result.profile));
+  const ended=advance(result.profile,sectors,12);
+  assert.deepEqual(Object.values(ended.profile.outposts[0]).sort(),[1,1,1,1]);
+  assert.equal(administratorStatus(ended.profile,[sectors[0]]).work,undefined);
+  assert.equal(p.outposts,undefined);
+  // Infrastructure takes precedence over district construction.
+  sectors[0].development=1;
+  const infrastructure=advance(p,sectors);
+  assert.equal(infrastructure.sectors[0].development,2);
+  assert.equal(infrastructure.profile.outposts,undefined);
+});
+
+test('automatic home upgrades use ordinary level costs, skip disabled/data center and never spend player actions', () => {
+  const p=empire();p.tech.administrationSpeed=5;p.tech.administrationBuilding=3;
+  // No outposts: a home colony is still eligible for building work.
+  const sectors=rows();sectors[0].owner=null;
+  p.colony.enabled[2]=false;
+  const status=administratorStatus(p,[]);
+  assert.equal(status.work.kind,'building');
+  assert.equal(status.work.id,1);
+  assert.equal(status.work.cost.alloy,(BUILDINGS.solar.cost.alloy ?? 0)*2);
+  const result=advance(p,sectors);
+  assert.equal(result.profile.colony.levels[1],3);
+  assert.equal(result.profile.colony.levels[0],1);
+  assert.equal(result.profile.colony.levels[2],1);
+  assert.equal(result.profile.colony.actions,4);
+  assert.ok(restoreEmpire(result.profile));
+  assert.equal(p.colony.levels[1],2);
+});
+
+test('accelerated administration respects power pauses, missing materials, construction gates and catch-up chunking', () => {
+  const p=empire(), sectors=rows();p.tech.administrationSpeed=5;p.tech.administrationBuilding=3;
+  const paused=structuredClone(p);paused.colony.enabled[0]=false;
+  assert.equal(advance(paused,sectors,2).sectors.length,0);
+  const poor=structuredClone(p);poor.colony.stock.parts=0;
+  const waiting=advance(poor,sectors,2);
+  assert.equal(waiting.sectors.length,0);
+  assert.equal(waiting.profile.administrationProgress,1);
+  const all=advance(p,sectors,12);
+  let serial=p, next=1000000, rowsNow=sectors;
+  for (let i=0;i<12;i++) {
+    const step=advanceDueEmpire(serial,next,next,{user,sectors:rowsNow});
+    serial=step.profile;
+    rowsNow=rowsNow.map(s=>step.sectors.find(v=>v.id===s.id) ?? s);next=step.nextShiftAt;
+  }
+  assert.deepEqual(serial,all.profile);
+  assert.deepEqual(rowsNow,sectors.map(s=>all.sectors.find(v=>v.id===s.id) ?? s));
+  assert.ok(restoreEmpire(serial));
+  const locked=empire();
+  assert.throws(()=>applyEmpire(locked,{op:'research',tech:'administrationBuilding'},{user,sectors,now:1}),/Требуется/);
+});

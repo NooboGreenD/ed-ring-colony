@@ -37,6 +37,7 @@ await db.exec(readFileSync('supabase/migrations/20261209090000_colonial_world_pa
 await db.exec(readFileSync('supabase/migrations/20261210090000_colonial_administration.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261211090000_colonial_expeditions.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261212090000_colonial_expansion_clock.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261213090000_colonial_administration_upgrades.sql', 'utf8'));
 const state = { db, userId: alice, log: [] };
 globalThis.cgService = pgliteClient(state);
 globalThis.cgUser = alice;
@@ -1053,6 +1054,7 @@ test('old SQL reproduces recurring GET 503 on upgraded auto-expansion; replaceme
         1,
       );
       await db.exec(readFileSync('supabase/migrations/20261212090000_colonial_expansion_clock.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261213090000_colonial_administration_upgrades.sql', 'utf8'));
       const recovered = await api.GET(req());
       assert.equal(recovered.status, 200, JSON.stringify(recovered.body));
       assert.equal(recovered.body.account.profile.colony.cycle, p.colony.cycle + 1);
@@ -1067,6 +1069,7 @@ test('old SQL reproduces recurring GET 503 on upgraded auto-expansion; replaceme
   } finally {
     console.warn = originalWarn;
     await db.exec(readFileSync('supabase/migrations/20261212090000_colonial_expansion_clock.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261213090000_colonial_administration_upgrades.sql', 'utf8'));
   }
 });
 
@@ -1104,4 +1107,25 @@ test('fleet plan API saves only a server-validated owned manifest and rejects du
   assert.deepEqual(after.account.profile.fleet.plan,plan);
   assert.deepEqual(after.account.profile.fleet.ships,p.fleet.ships);
   assert.deepEqual(after.account.profile.colony.stock,p.colony.stock);
+});
+
+test('administration modernization uses paid CAS intents; the following authoritative shift applies exactly one improvement', async () => {
+  await reset();
+  const p=freshEmpire();Object.assign(p.tech,{administration:1,administrationSpeed:4,administrationBuilding:1});
+  p.colony.sites[0]='dataCenter';p.colony.sites[1]='solar';p.colony.levels[1]=3;
+  p.colony.stock={credits:10000,ore:1000,alloy:1000,parts:1000,supplies:1000,data:1000};
+  await seed(alice,p);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1,development=3 WHERE world_id=1 AND id=0',[alice]);
+  const initial=(await read()).body;
+  assert.equal((await post(initial.account,initial.world,{op:'research',tech:'administrationSpeed',interval:1})).status,400);
+  const result=await Promise.all([post(initial.account,initial.world,{op:'research',tech:'administrationSpeed'}),post(initial.account,initial.world,{op:'research',tech:'administrationSpeed'})]);
+  assert.deepEqual(result.map(r=>r.status).sort(),[200,409]);
+  const upgraded=(await read()).body;
+  assert.equal(upgraded.account.profile.tech.administrationSpeed,5);
+  assert.equal(upgraded.account.profile.colony.stock.data,600);
+  await db.query("UPDATE colonial_world_profiles SET next_shift_at=now()-interval '1 second' WHERE world_id=1 AND user_id=$1",[alice]);
+  const settled=await read();
+  assert.equal(settled.status,200);
+  assert.equal(Object.values(settled.body.account.profile.outposts[0]).reduce((a,b)=>a+b,0),1);
+  assert.deepEqual((await read()).body.account,settled.body.account);
 });

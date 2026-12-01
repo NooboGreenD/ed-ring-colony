@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 import type { DevelopmentIcon as IconKind } from '@/lib/colonialDevelopmentTree';
 
 const art: Partial<Record<IconKind, ReactNode>> = {
+  administrationSpeed: (<><rect x="13" y="13" width="22" height="22" rx="3" /><path d="M18 4v9m12-9v9M18 35v9m12-9v9M4 18h9m-9 12h9m22-12h9m-9 12h9M26 17l-8 9h7l-3 7 10-11h-8z" /></>),
+  administrationBuilding: (<><path d="M4 42h40M8 42V21l12-9 12 9v21M14 27h12v15M25 5h16v16M33 5v20m-5 0h10M4 21h32" /></>),
   expansionDrive: (
     <>
       <circle cx="9" cy="34" r="4" />
@@ -356,6 +358,8 @@ export default function DevelopmentIcon({
           ? undefined
           : `Иллюстрация: ${
               isFrontierResearch(kind) ? FRONTIER_RESEARCH[kind].name : isFrontierSkill(kind) ? FRONTIER_SKILLS[kind].name : {
+                administrationSpeed: 'процессор и ускорение',
+                administrationBuilding: 'автоматический строительный комплекс',
                 photovoltaics: 'солнечная панель и энергия',
                 superconductors: 'сверхпроводящая энергосеть',
                 hydroponics: 'гидропонный купол и росток',

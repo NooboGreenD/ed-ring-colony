@@ -7,12 +7,14 @@ import BuildingIcon from './BuildingIcon';
 import { abortableGalaxyRead, GALAXY_READ_TIMEOUT, galaxyReadRetryDelay } from '@/lib/colonialGalaxyConnection';
 import ColonyCommandDeck from './ColonyCommandDeck';
 import ResourceIcon from './ResourceIcon';
-import { autoExpansionRules, TECH } from '@/lib/colonialGalaxy';
+import { TECH } from '@/lib/colonialGalaxy';
 import { industryColony } from '@/lib/colonialIndustry';
 import AchievementsPanel from './AchievementsPanel';
 import ExpeditionPanel from './ExpeditionPanel';
 import CoordinatorProgress from './CoordinatorProgress';
 import AdministratorPanel from './AdministratorPanel';
+import ExpansionPanel from './ExpansionPanel';
+import automationStyles from './Automation.module.css';
 import { DysonPanel, FleetPanel } from './EmpireDevelopment';
 import ResearchTree from './ResearchTree';
 import EmpireSkillTree from './EmpireSkillTree';
@@ -822,30 +824,26 @@ export default function GalaxyGame() {
                   <h1>Технологии и специализация</h1>
                   <p>Исследования открывают экономические преимущества и усиливают флот.</p>
                   <CoordinatorProgress profile={profile} onSkills={openSkills} />
-                  {profile.tech.expansion > 0 && (
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={pendingExpansion ?? !profile.expansionPaused}
-                        disabled={busy || clockPending}
-                        onChange={(e) => {
-                          setPendingExpansion(e.target.checked);
-                          void send({ op: 'expansion', paused: !e.target.checked });
-                        }}
-                      />{' '}
-                      Автоэкспансия ·{' '}
-                      {Math.min(profile.expansionProgress ?? 0, autoExpansionRules(profile).interval)} /{' '}
-                      {autoExpansionRules(profile).interval} смен · −{autoExpansionRules(profile).discount}%
-                      стоимости · инфраструктура {autoExpansionRules(profile).development}/3
-                    </label>
-                  )}
-                  <AdministratorPanel
-                    profile={profile}
-                    owned={owned}
-                    names={catalogNames}
-                    busy={busy || clockPending}
-                    send={(c) => void send(c)}
-                  />
+                  <div className={automationStyles.grid}>
+                    <ExpansionPanel
+                      profile={profile}
+                      ownedCount={owned.length}
+                      busy={busy || clockPending}
+                      enabled={pendingExpansion ?? !profile.expansionPaused}
+                      onToggle={(enabled) => {
+                        setPendingExpansion(enabled);
+                        void send({ op: 'expansion', paused: !enabled });
+                      }}
+                      send={(c) => void send(c)}
+                    />
+                    <AdministratorPanel
+                      profile={profile}
+                      owned={owned}
+                      names={catalogNames}
+                      busy={busy || clockPending}
+                      send={(c) => void send(c)}
+                    />
+                  </div>
                   <div className={treeStyles.skillTabs} role="group" aria-label="Вид развития">
                     <button
                       type="button"

@@ -17,7 +17,7 @@ test('geometric atlas covers all research in fixed polygonal wedges and outward 
   const source = items(),
     before = structuredClone(source),
     plan = developmentMap(source);
-  assert.equal(Object.keys(plan.nodes).length, 51);
+  assert.equal(Object.keys(plan.nodes).length, 53);
   assert.equal(plan.width, plan.height);
   assert.deepEqual(
     plan.branches.map((b) => b.id),

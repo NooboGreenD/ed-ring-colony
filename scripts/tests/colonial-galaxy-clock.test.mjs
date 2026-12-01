@@ -29,6 +29,7 @@ await db.exec(readFileSync('supabase/migrations/20261209090000_colonial_world_pa
 await db.exec(readFileSync('supabase/migrations/20261210090000_colonial_administration.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261211090000_colonial_expeditions.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261212090000_colonial_expansion_clock.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261213090000_colonial_administration_upgrades.sql', 'utf8'));
 const svc = pgliteClient({ db });
 const clock = await import(await bundleFile({ entry: 'src/lib/colonialGalaxyClock.ts' }));
 const now = () => Date.now();
@@ -710,4 +711,74 @@ test('districts and researched sector income commit through the existing SQL clo
   assert.equal(after.nextShiftAt,expected.nextShiftAt);
   assert.deepEqual((await clock.settleEmpireClock(svc,alice,at)).account,after);
   assert.deepEqual((await clock.galaxySnapshot(svc)).sectors,snap.sectors);
+});
+
+test('accelerated administrator atomically settles infrastructure, districts and home levels through SQL, once under races', async () => {
+  await reset();
+  const p=freshEmpire();
+  Object.assign(p.tech,{administration:1,administrationSpeed:5,administrationBuilding:3});
+  p.colony.sites[0]='dataCenter';p.colony.sites[1]='solar';p.colony.levels[1]=3;
+  p.colony.sites[2]='farm';p.colony.levels[2]=3;
+  p.colony.stock={credits:10000,ore:10000,alloy:10000,parts:10000,supplies:10000,data:10000};
+  await seed(alice,p);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE world_id=1 AND id=0',[alice]);
+  const at=now(),due=at-23*SHIFT_MS-1000;
+  await tickAt(alice,due);
+  const snap=await clock.galaxySnapshot(svc),account=await read();
+  const expected=advanceDueEmpire(account.profile,due,at,{user:alice,sectors:snap.sectors});
+  assert.ok(expected.profile.outposts[0]);
+  assert.ok(expected.profile.colony.levels[1]>3);
+  const results=await Promise.all([clock.settleEmpireClock(svc,alice,at),clock.settleEmpireClock(svc,alice,at)]);
+  assert.equal(results.reduce((sum,r)=>sum+r.shifts,0),24);
+  const after=await read();
+  assert.deepEqual(after.profile,expected.profile);
+  assert.deepEqual((await clock.settleEmpireClock(svc,alice,at)).account,after);
+  assert.equal((await clock.galaxySnapshot(svc)).sectors[0].development,3);
+});
+
+test('administration SQL rejects research forgery, rival district work and a second rank in one shift atomically', async () => {
+  await reset();
+  const p=freshEmpire();Object.assign(p.tech,{administration:1,administrationSpeed:5,administrationBuilding:3});
+  p.colony.sites[0]='dataCenter';p.colony.sites[1]='solar';p.colony.levels[1]=3;
+  p.colony.stock={credits:10000,ore:1000,alloy:1000,parts:1000,supplies:1000,data:1000};
+  await seed(alice,p);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1,development=3 WHERE world_id=1 AND id=0',[alice]);
+  const at=now(),due=at-1000;await tickAt(alice,due);
+  const snap=await clock.galaxySnapshot(svc),account=await read();
+  const expected=advanceDueEmpire(account.profile,due,at,{user:alice,sectors:snap.sectors});
+  const args={p_world_id:1,p_user:alice,p_expected:account.version,p_world:snap.revision,p_document:expected.profile,
+    p_expected_tick:new Date(due).toISOString(),p_next_tick:new Date(expected.nextShiftAt).toISOString(),p_sectors:expected.sectors};
+  for (const mutate of [
+    d=>d.tech.administrationSpeed=4,
+    d=>d.tech.administrationBuilding=2,
+    d=>d.outposts[0]={science:1,logistics:1},
+    d=>d.outposts[1]={science:1},
+    d=>d.colony.levels[1]=4,
+  ]) {
+    const document=structuredClone(expected.profile);mutate(document);
+    assert.ok((await svc.rpc('colonial_world_clock_commit',{...args,p_document:document})).error);
+    assert.deepEqual(await read(),account);
+    assert.deepEqual(await clock.galaxySnapshot(svc),snap);
+  }
+  assert.equal((await svc.rpc('colonial_world_clock_commit',args)).error,null);
+});
+
+test('one-per-shift administration commits more than the old 72-row ceiling in a 144-shift catch-up', async () => {
+  await reset();
+  const p=freshEmpire();Object.assign(p.tech,{administration:1,administrationSpeed:5});
+  p.colony.sites[0]='dataCenter';p.colony.sites[1]='solar';p.colony.levels[1]=3;
+  p.colony.sites[2]='farm';p.colony.levels[2]=3;
+  p.colony.stock={credits:90000,ore:10000,alloy:10000,parts:10000,supplies:10000,data:10000};
+  await seed(alice,p);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1,development=2 WHERE world_id=1 AND id<144',[alice]);
+  const at=now(),due=at-143*SHIFT_MS-1000;await tickAt(alice,due);
+  const snap=await clock.galaxySnapshot(svc),account=await read();
+  const expected=advanceDueEmpire(account.profile,due,at,{user:alice,sectors:snap.sectors});
+  assert.ok(expected.sectors.length>72 && expected.sectors.length<=144);
+  const result=await clock.settleEmpireClock(svc,alice,at);
+  assert.equal(result.shifts,144);
+  assert.deepEqual(result.account.profile,expected.profile);
+  const after=await clock.galaxySnapshot(svc);
+  assert.equal(after.sectors.slice(0,144).filter(s=>s.development===3).length,expected.sectors.length);
+  assert.equal((await clock.settleEmpireClock(svc,alice,at)).shifts,0);
 });

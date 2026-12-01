@@ -1060,14 +1060,14 @@ for (const width of [390, 1440]) {
     const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
     await page.getByRole('button', { name: 'Технологии', exact: true }).click();
     const tree = page.getByRole('region', { name: 'Дерево технологий', exact: true });
-    await expect(tree.locator('[data-tree-rank]')).toHaveCount(179);
-    await expect(tree.locator('[data-development-select]')).toHaveCount(51);
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(187);
+    await expect(tree.locator('[data-development-select]')).toHaveCount(53);
     expect(await tree.locator('[data-tree-rank][data-state="learned"]').count()).toBe(12);
     expect(
       await tree
         .locator('[data-development-icon]')
         .evaluateAll((els) => new Set(els.map((el) => el.getAttribute('data-development-icon'))).size),
-    ).toBe(51);
+    ).toBe(53);
     await expect(tree.getByRole('button', { name: 'Исследовать', exact: true })).toBeDisabled();
     await expect(tree).toContainText('Недостаточно ресурсов');
     const expansion = tree.locator('[data-tree-rank="expansion-1"]');
@@ -1791,7 +1791,7 @@ for (const width of [390, 1440]) {
     const tree = page.getByRole('region', { name: 'Дерево технологий', exact: true });
     const diagram = tree.getByRole('group', { name: 'Связи и ранги развития', exact: true });
     await expect(tree.locator('[data-tree-branch]')).toHaveCount(5);
-    await expect(tree.locator('[data-tree-path]')).toHaveCount(51);
+    await expect(tree.locator('[data-tree-path]')).toHaveCount(53);
     await expect(diagram.locator('[data-tree-dependency="economy-extraction"]')).toHaveCount(0);
     await tree.getByRole('button', { name: 'Инженерия', exact: true }).click();
     await expect(tree.locator('[data-tree-branch]')).toHaveCount(1);
@@ -1983,7 +1983,7 @@ for (const width of [390, 1440]) {
     await page.getByRole('button',{name:'Технологии',exact:true}).click();
     const tree=page.getByRole('region',{name:'Дерево технологий',exact:true});
     await expect(tree.locator('[data-tree-layout="radial-geometric"]')).toHaveCount(1);
-    await expect(tree.locator('[data-tree-rank]')).toHaveCount(179);
+    await expect(tree.locator('[data-tree-rank]')).toHaveCount(187);
     await tree.locator('[data-development-select="sensorArrays"]').click();
     await tree.getByRole('button',{name:'Исследовать',exact:true}).click();
     await expect.poll(()=>f.worlds.get(1)!.account!.profile.tech.sensorArrays).toBe(1);
@@ -2022,3 +2022,55 @@ test('Sector threshold paints influence without changing owners; one rival immed
   expect(f.writes).toBe(0);
   await page.screenshot({path:'.cache/frontier-sectors.png'});
 });
+
+for (const width of [390, 1440]) {
+  test(`Graphical automation panels upgrade administration to every shift and develop colony districts at ${width}px`, async ({ page, baseURL }) => {
+    test.setTimeout(120000);
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const p=freshEmpire(4000);
+    p.tech.administration=1;p.tech.administrationSpeed=4;p.tech.expansion=1;p.tech.logistics=2;p.expansionUnlocked=true;
+    p.colony.sites[0]='dataCenter';p.colony.sites[1]='solar';p.colony.levels[1]=3;
+    p.colony.sites[2]='farm';p.colony.levels[2]=3;
+    p.colony.stock={credits:30000,ore:2000,alloy:2000,parts:2000,supplies:2000,data:8000};
+    const f=await fixture(page,baseURL!,{profile:p,noWebgl:true,realClock:true});
+    const world=f.worlds.get(1)!;world.rows[0].owner=f.user;world.rows[0].development=3;
+    await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+    await page.getByRole('button',{name:'Технологии',exact:true}).click();
+    const admin=page.getByRole('region',{name:'Компьютерный администратор',exact:true});
+    const expansion=page.getByRole('region',{name:'Автономная экспансия',exact:true});
+    await expect(admin.getByRole('img',{name:'Администратор: 0 из 2 рабочих смен',exact:true})).toBeVisible();
+    await admin.getByRole('button',{name:'Улучшить: Вычислительные протоколы',exact:true}).click();
+    await expect.poll(()=>world.account!.profile.tech.administrationSpeed).toBe(5);
+    await expect(admin.getByRole('button',{name:'Завершено: Вычислительные протоколы',exact:true})).toBeDisabled();
+    await expect(admin.getByRole('progressbar',{name:'Прогресс администратора'})).toHaveAttribute('max','1');
+    await admin.getByRole('button',{name:'Улучшить: Автоматизированное строительство',exact:true}).click();
+    await expect.poll(()=>world.account!.profile.tech.administrationBuilding).toBe(1);
+    const parts=world.account!.profile.colony.stock.parts;
+    world.account!.nextShiftAt=await page.evaluate(()=>Date.now());
+    await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+    await expect.poll(()=>Object.values(world.account!.profile.outposts?.[0] ?? {}).reduce((a,b)=>a+(b ?? 0),0)).toBe(1);
+    expect(world.account!.profile.colony.stock.parts).toBe(parts-15);
+    await expansion.getByRole('button',{name:'Улучшить: Колониальные маршрутизаторы',exact:true}).click();
+    await expect.poll(()=>world.account!.profile.tech.expansionDrive).toBe(1);
+    await expansion.getByRole('checkbox',{name:/^Автоэкспансия/}).uncheck();
+    await expect.poll(()=>world.account!.profile.expansionPaused).toBe(true);
+    await admin.getByRole('button',{name:'Отключить дата-центр',exact:true}).click();
+    await expect.poll(()=>world.account!.profile.colony.enabled[0]).toBe(false);
+    const districts=structuredClone(world.account!.profile.outposts);
+    world.account!.nextShiftAt=await page.evaluate(()=>Date.now());
+    await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+    expect(world.account!.profile.outposts).toEqual(districts);
+    await expect(admin.getByRole('status')).toHaveText('Дата-центр отключён');
+    await page.reload();
+    await expect(page.getByText('ОБЩИЙ МИР · КОМАНДИР В СЕТИ',{exact:true})).toBeVisible({timeout:45000});
+    await page.getByRole('button',{name:'Технологии',exact:true}).click();
+    await expect(admin.getByRole('button',{name:'Завершено: Вычислительные протоколы',exact:true})).toBeDisabled();
+    await expect(admin.getByRole('status')).toHaveText('Дата-центр отключён');
+    await expect(expansion.getByRole('checkbox',{name:/^Автоэкспансия/})).not.toBeChecked();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    await page.screenshot({path:`.cache/automation-${width}.png`,fullPage:true});
+    expect(f.commands.filter(c=>c.op==='research')).toHaveLength(3);
+    expect(f.commands.every(c=>!('document' in c || 'stock' in c))).toBe(true);
+  });
+}

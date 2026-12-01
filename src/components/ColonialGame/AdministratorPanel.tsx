@@ -1,14 +1,16 @@
 'use client';
 import BuildingIcon from './BuildingIcon';
+import DevelopmentIcon from './DevelopmentIcon';
 import {
   administratorStatus,
-  ADMINISTRATION_SHIFTS,
   systemName,
   type Empire,
   type EmpireCommand,
   type SectorState,
 } from '@/lib/colonialGalaxy';
-import { actionError, RESOURCE_NAMES, type Resource } from '@/lib/colonialGame';
+import { actionError } from '@/lib/colonialGame';
+import { AutomationDiagram, AutomationCost, AutomationUpgrade } from './AutomationVisuals';
+import styles from './Automation.module.css';
 
 export default function AdministratorPanel({
   profile,
@@ -23,50 +25,70 @@ export default function AdministratorPanel({
   busy: boolean;
   send: (command: EmpireCommand) => void;
 }) {
-  if (!profile.tech.administration) return null;
-  const admin = administratorStatus(profile, owned);
+  const admin = administratorStatus(profile, owned),
+    work = admin.work;
   const toggleError =
     admin.site >= 0 ? actionError(profile.colony, { type: 'toggle', site: admin.site }) : null;
   return (
-    <section
-      aria-label="Компьютерный администратор"
-      style={{ border: '1px solid #4c5d62', padding: 14, margin: '12px 0' }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+    <section className={styles.panel} aria-label="Компьютерный администратор">
+      <header className={styles.header}>
         <BuildingIcon kind="dataCenter" />
-        <h2>Компьютерный администратор</h2>
+        <div>
+          <small>АВТОМАТИЗАЦИЯ / РАЗВИТИЕ</small>
+          <h2>Компьютерный администратор</h2>
+        </div>
+        <span className={styles.lamp} data-running={admin.running} />
+      </header>
+      <AutomationDiagram
+        progress={admin.progress}
+        interval={admin.rules.interval}
+        active={admin.running}
+        kind="administration"
+      />
+      <div className={styles.metrics}>
+        <span>
+          <b>{admin.rules.interval}</b>смен / работа
+        </span>
+        <span>
+          <b>{admin.rules.districtLimit} / 3</b>ранг районов
+        </span>
+        <span>
+          <b>{admin.rules.buildingLimit} / 5</b>уровень зданий
+        </span>
       </div>
-      <p>
-        {admin.reason ||
-          (admin.progress >= ADMINISTRATION_SHIFTS && !admin.affordable
-            ? 'Ожидает материалы для улучшения'
-            : 'Развивает инфраструктуру ваших форпостов')}
-      </p>
-      <p>
-        Прогресс: {admin.progress} / {ADMINISTRATION_SHIFTS} рабочих смен. Одно улучшение за час работы.
-      </p>
       <progress
         aria-label="Прогресс администратора"
-        value={admin.progress}
-        max={ADMINISTRATION_SHIFTS}
-        style={{ width: '100%' }}
+        value={Math.min(admin.progress, admin.rules.interval)}
+        max={admin.rules.interval}
+        style={{ width: '100%', accentColor: '#a5c7cc' }}
       />
-      {admin.target && (
-        <p>
-          Следующий: {systemName(admin.target.id, names)} · инфраструктура {admin.target.development ?? 1} →{' '}
-          {(admin.target.development ?? 1) + 1}/3.
-          <br />
-          Стоимость улучшения:{' '}
-          {(Object.keys(admin.cost) as Resource[])
-            .map((k) => `${admin.cost[k]} ${RESOURCE_NAMES[k].toLocaleLowerCase('ru')}`)
-            .join(' · ')}
-          .
-        </p>
-      )}
-      <p>
-        Дата-центр: 10 энергии, 1 снабжение и 4 кредита за смену, даже при ожидании. Только свои владения,
-        максимум III; выбирает наименее развитые. При простое прогресс сохраняется.
+      <p className={styles.status} role="status">
+        {admin.reason ||
+          (!admin.affordable ? 'Ожидает материалы для улучшения' : 'Очередь развития активна')}
       </p>
+      {work && (
+        <div className={styles.target}>
+          <DevelopmentIcon
+            kind={
+              work.kind === 'building'
+                ? 'engineering'
+                : work.kind === 'district'
+                  ? 'administrationBuilding'
+                  : 'administration'
+            }
+            size={32}
+            decorative
+          />
+          <div>
+            <b>{work.kind === 'building' ? 'Домашняя колония' : systemName(work.id, names)}</b>
+            <small>{work.name} · следующая работа</small>
+          </div>
+          <strong>
+            {work.rank} → {work.rank + 1}/{work.limit}
+          </strong>
+        </div>
+      )}
+      {work && <AutomationCost cost={work.cost} />}
       {admin.site >= 0 && (
         <button
           type="button"
@@ -77,6 +99,45 @@ export default function AdministratorPanel({
           {profile.colony.enabled[admin.site] ? 'Отключить дата-центр' : 'Включить дата-центр'}
         </button>
       )}
+      <div className={styles.upgrades}>
+        {!profile.tech.administration && (
+          <AutomationUpgrade
+            profile={profile}
+            tech="administration"
+            ownedCount={owned.length}
+            busy={busy}
+            send={send}
+          />
+        )}
+        <AutomationUpgrade
+          profile={profile}
+          tech="administrationSpeed"
+          ownedCount={owned.length}
+          busy={busy}
+          send={send}
+        />
+        <AutomationUpgrade
+          profile={profile}
+          tech="administrationBuilding"
+          ownedCount={owned.length}
+          busy={busy}
+          send={send}
+        />
+      </div>
+      <details>
+        <summary>Очередь и обслуживание</summary>
+        <p>
+          Сначала инфраструктура своих форпостов до III; затем, после исследования строительства,
+          районы и включённые здания домашней колонии с наименьшим рангом. Не более одной работы за
+          цикл, только за материалы. Дата-центр и законсервированные здания не улучшаются.
+        </p>
+        <p>
+          Дата-центр: 10 энергии, 1 снабжение и 4 кредита за смену, даже при ожидании. Нужна
+          целостность от 40%. При простое прогресс сохраняется. Новые домашние здания не
+          размещаются. Следующие работы станут доступны после исследования или ручного
+          строительства.
+        </p>
+      </details>
     </section>
   );
 }
