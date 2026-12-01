@@ -1,4 +1,5 @@
 'use client';
+import { galaxyFogPixels, FOG_EXTENT, GALAXY_DUST } from '@/lib/colonialGalaxyVisibility';
 import SectorOverlay from './SectorOverlay';
 import type { RegionControl } from '@/lib/colonialSectors';
 import {
@@ -14,7 +15,16 @@ import {
 } from 'react';
 import { Canvas, useThree, useFrame } from '@react-three/fiber';
 import { OrbitControls, Html } from '@react-three/drei';
-import { Color, Vector3, BufferGeometry, Float32BufferAttribute, type Intersection } from 'three';
+import {
+  Color,
+  Vector3,
+  BufferGeometry,
+  Float32BufferAttribute,
+  DataTexture,
+  RGBAFormat,
+  LinearFilter,
+  type Intersection,
+} from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { type InfluenceRegion } from '@/lib/colonialGalaxyInfluence';
 import {
@@ -22,7 +32,7 @@ import {
   GALAXY_ROUTES,
   CORE_ROUTES,
   ARM_CROSSINGS,
-  GALAXY_SIZE,
+  CORE_ID,
   systemName,
   systemPosition,
   SPECIAL_POINTS,
@@ -59,18 +69,22 @@ function closestPoint(hits: Intersection[]) {
 }
 function Systems({
   sectors,
+  visibility,
   onSelect,
   onHover,
 }: {
   sectors: PublicSector[];
+  visibility: ReadonlySet<number>;
   onSelect: (id: number) => void;
   onHover: (id: number | null) => void;
 }) {
-  const positions = useMemo(() => new Float32Array(POSITIONS.flat()), []);
+  const ids = useMemo(() => [...visibility].sort((a, b) => a - b), [visibility]);
+  const positions = useMemo(() => new Float32Array(ids.flatMap((id) => POSITIONS[id])), [ids]);
   const colors = useMemo(() => {
-    const result = new Float32Array(GALAXY_SIZE * 3);
+    const result = new Float32Array(ids.length * 3);
     const color = new Color();
-    for (const s of GALAXY) {
+    for (let index = 0; index < ids.length; index++) {
+      const s = GALAXY[ids[index]];
       const state = sectors[s.id];
       color.set(
         state?.relation !== 'neutral'
@@ -87,14 +101,15 @@ function Systems({
                     ? '#b7c9da'
                     : '#d9c3a7',
       );
-      color.toArray(result, s.id * 3);
+      color.toArray(result, index * 3);
     }
     return result;
-  }, [sectors]);
+  }, [sectors, ids]);
   return (
     <points
       onClick={(e) => {
-        const id = closestPoint(e.intersections);
+        const index = closestPoint(e.intersections);
+        const id = index === undefined ? undefined : ids[index];
         if (id !== undefined) {
           e.stopPropagation();
           onSelect(id);
@@ -102,7 +117,8 @@ function Systems({
       }}
       onPointerMove={(e) => {
         e.stopPropagation();
-        onHover(closestPoint(e.intersections) ?? null);
+        const index = closestPoint(e.intersections);
+        onHover(index === undefined ? null : ids[index]);
       }}
       onPointerOut={() => onHover(null)}
     >
@@ -186,7 +202,15 @@ function Influence({ regions, labels }: { regions: InfluenceRegion[]; labels: bo
     </>
   );
 }
-function Routes({ selected, lanes }: { selected: number; lanes: boolean }) {
+function Routes({
+  selected,
+  lanes,
+  visibility,
+}: {
+  selected: number;
+  lanes: boolean;
+  visibility: ReadonlySet<number>;
+}) {
   const { camera } = useThree();
   const [near, setNear] = useState(false);
   const previous = useRef(false);
@@ -201,28 +225,33 @@ function Routes({ selected, lanes }: { selected: number; lanes: boolean }) {
     const center = POSITIONS[selected];
     return new Float32Array(
       GALAXY_ROUTES.filter(([a, b]) =>
-        [a, b].every((id) => (POSITIONS[id][0] - center[0]) ** 2 + (POSITIONS[id][2] - center[2]) ** 2 < 625),
+        [a, b].every(
+          (id) =>
+            visibility.has(id) &&
+            (POSITIONS[id][0] - center[0]) ** 2 + (POSITIONS[id][2] - center[2]) ** 2 < 625,
+        ),
       )
         .slice(0, 2400)
         .flatMap(([a, b]) => [...POSITIONS[a], ...POSITIONS[b]]),
     );
-  }, [selected]);
+  }, [selected, visibility]);
   const core = useMemo(
     () =>
       new Float32Array(
-        [...CORE_ROUTES, ...ARM_CROSSINGS].flatMap(([a, b]) => [...POSITIONS[a], ...POSITIONS[b]]),
+        [...CORE_ROUTES, ...ARM_CROSSINGS]
+          .filter(([a, b]) => visibility.has(a) && visibility.has(b))
+          .flatMap(([a, b]) => [...POSITIONS[a], ...POSITIONS[b]]),
       ),
-    [],
+    [visibility],
   );
   const local = useMemo(
     () =>
       new Float32Array(
-        GALAXY_ROUTES.filter(([a, b]) => a === selected || b === selected).flatMap(([a, b]) => [
-          ...POSITIONS[a],
-          ...POSITIONS[b],
-        ]),
+        GALAXY_ROUTES.filter(
+          ([a, b]) => visibility.has(a) && visibility.has(b) && (a === selected || b === selected),
+        ).flatMap(([a, b]) => [...POSITIONS[a], ...POSITIONS[b]]),
       ),
-    [selected],
+    [selected, visibility],
   );
   return (
     <>
@@ -291,6 +320,51 @@ function Background() {
     </>
   );
 }
+/** Static cloud layers preserve the demand-rendered map and reduced-motion behavior. */
+function Atmosphere({ visibility }: { visibility: ReadonlySet<number> }) {
+  const texture = useMemo(() => {
+    const texture = new DataTexture(galaxyFogPixels(visibility), 384, 384, RGBAFormat);
+    texture.minFilter = LinearFilter;
+    texture.magFilter = LinearFilter;
+    texture.needsUpdate = true;
+    return texture;
+  }, [visibility]);
+  useEffect(() => () => texture.dispose(), [texture]);
+  const uniforms = useMemo(() => ({ sight: { value: texture } }), [texture]);
+  return (
+    <group rotation={[-Math.PI / 2, 0, 0]} position={[0, -4, 0]}>
+      <mesh raycast={() => null} renderOrder={-1}>
+        <planeGeometry args={[(2 * FOG_EXTENT) / 14, (2 * FOG_EXTENT) / 14]} />
+        <shaderMaterial
+          transparent
+          depthWrite={false}
+          uniforms={uniforms}
+          vertexShader={`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`}
+          fragmentShader={`uniform sampler2D sight;varying vec2 vUv;
+            void main(){float known=texture2D(sight,vec2(vUv.x,1.-vUv.y)).r;
+              float wisps=.5+.5*sin(vUv.x*37.+sin(vUv.y*29.)*2.)*sin(vUv.y*23.);
+              gl_FragColor=vec4(mix(vec3(.025,.04,.075),vec3(.06,.08,.13),wisps),(1.-known)*.94);}`}
+        />
+      </mesh>
+      {GALAXY_DUST.map((cloud, i) => (
+        <mesh
+          key={i}
+          raycast={() => null}
+          position={[cloud.x / 14, -cloud.y / 14, 0.1]}
+          rotation={[0, 0, (cloud.angle * Math.PI) / 180]}
+        >
+          <planeGeometry args={[cloud.rx / 7, cloud.ry / 7]} />
+          <shaderMaterial
+            transparent
+            depthWrite={false}
+            vertexShader={`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`}
+            fragmentShader={`varying vec2 vUv;void main(){vec2 p=(vUv-.5)*2.;float r=dot(p,p);float a=exp(-r*3.)*(1.-smoothstep(.4,1.,r))*.12;gl_FragColor=vec4(.48,.55,.65,a);}`}
+          />
+        </mesh>
+      ))}
+    </group>
+  );
+}
 function Camera({ command, selected }: { command: MapCommand; selected: number }) {
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
   const { camera, invalidate, size } = useThree();
@@ -344,10 +418,12 @@ function Camera({ command, selected }: { command: MapCommand; selected: number }
   );
 }
 function SpecialPlaces({
+  visibility,
   selected,
   names,
   onSelect,
 }: {
+  visibility: ReadonlySet<number>;
   selected: number;
   names: Record<number, string>;
   onSelect: (id: number) => void;
@@ -358,6 +434,7 @@ function SpecialPlaces({
   const point = useMemo(() => new Vector3(), []);
   useFrame(() => {
     const projected = SPECIAL_SYSTEMS.flatMap((s) => {
+      if (!visibility.has(s.id)) return [];
       point.set(...POSITIONS[s.id]).project(camera);
       if (point.z < -1 || point.z > 1) return [];
       return [{ id: s.id, x: ((point.x + 1) * size.width) / 2, y: ((1 - point.y) * size.height) / 2 - 26 }];
@@ -371,65 +448,69 @@ function SpecialPlaces({
   });
   return (
     <>
-      {visible.map((id) => {
-        const type = GALAXY[id].special!;
-        const title = `${SPECIAL_POINTS[type].name} · ${systemName(id, names)}`;
-        return (
-          <Html
-            key={id}
-            position={POSITIONS[id]}
-            center
-            zIndexRange={[4, 3]}
-            style={{ pointerEvents: 'none' }}
-          >
-            <div style={{ position: 'relative', transform: 'translateY(-26px)' }}>
-              <button
-                type="button"
-                data-special-marker={type}
-                data-system-id={id}
-                title={title}
-                aria-label={title}
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onSelect(id);
-                }}
-                style={{
-                  pointerEvents: 'auto',
-                  padding: 0,
-                  border: 0,
-                  background: 'transparent',
-                  cursor: 'pointer',
-                  borderRadius: '50%',
-                }}
-              >
-                <SpecialPlaceIcon type={type} />
-              </button>
-              <span
-                aria-hidden="true"
-                style={{
-                  position: 'absolute',
-                  top: 24,
-                  left: 11,
-                  width: 1,
-                  height: 14,
-                  background: SPECIAL_MARKERS[type].color,
-                  opacity: 0.75,
-                }}
-              />
-            </div>
-          </Html>
-        );
-      })}
+      {visible
+        .filter((id) => visibility.has(id))
+        .map((id) => {
+          const type = GALAXY[id].special!;
+          const title = `${SPECIAL_POINTS[type].name} · ${systemName(id, names)}`;
+          return (
+            <Html
+              key={id}
+              position={POSITIONS[id]}
+              center
+              zIndexRange={[4, 3]}
+              style={{ pointerEvents: 'none' }}
+            >
+              <div style={{ position: 'relative', transform: 'translateY(-26px)' }}>
+                <button
+                  type="button"
+                  data-special-marker={type}
+                  data-system-id={id}
+                  title={title}
+                  aria-label={title}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onSelect(id);
+                  }}
+                  style={{
+                    pointerEvents: 'auto',
+                    padding: 0,
+                    border: 0,
+                    background: 'transparent',
+                    cursor: 'pointer',
+                    borderRadius: '50%',
+                  }}
+                >
+                  <SpecialPlaceIcon type={type} />
+                </button>
+                <span
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    top: 24,
+                    left: 11,
+                    width: 1,
+                    height: 14,
+                    background: SPECIAL_MARKERS[type].color,
+                    opacity: 0.75,
+                  }}
+                />
+              </div>
+            </Html>
+          );
+        })}
     </>
   );
 }
 function Labels({
+  visibility,
   selected,
   hover,
   enabled,
   names,
 }: {
+  visibility: ReadonlySet<number>;
   selected: number;
   hover: number | null;
   enabled: boolean;
@@ -454,8 +535,8 @@ function Labels({
         else if (b === selected) ids.push(a);
       }
     }
-    return [...new Set(ids)];
-  }, [selected, hover, enabled, near]);
+    return [...new Set(ids)].filter((id) => visibility.has(id));
+  }, [selected, hover, enabled, near, visibility]);
   return (
     <>
       {ids.map((id) => (
@@ -501,6 +582,7 @@ function ContextHealth({ onFailure }: { onFailure: () => void }) {
 }
 export default function GalaxyScene({
   sectors,
+  visibility,
   influence,
   regions = [],
   selected,
@@ -514,6 +596,7 @@ export default function GalaxyScene({
   names = {},
 }: {
   sectors: PublicSector[];
+  visibility: ReadonlySet<number>;
   influence: InfluenceRegion[];
   regions?: RegionControl[];
   selected: number;
@@ -544,23 +627,24 @@ export default function GalaxyScene({
         <ContextHealth onFailure={onFailure} />
         <Suspense fallback={null}>
           <Background />
+          <Atmosphere visibility={visibility} />
           {regions.length > 0 && <SectorOverlay regions={regions} />}
-          <Routes selected={selected} lanes={lanes} />
+          <Routes selected={selected} lanes={lanes} visibility={visibility} />
           <Influence regions={influence} labels={labels} />
-          <Systems sectors={sectors} onSelect={onSelect} onHover={onHover} />
+          <Systems visibility={visibility} sectors={sectors} onSelect={onSelect} onHover={onHover} />
           <mesh position={POSITIONS[selected]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null}>
             <torusGeometry args={[0.8, 0.05, 6, 32]} />
             <meshBasicMaterial color="#e67e22" toneMapped={false} />
           </mesh>
-          {labels && (
+          {labels && visibility.has(CORE_ID) && (
             <Html position={[0, 2, 0]} center zIndexRange={[2, 0]} style={{ pointerEvents: 'none' }}>
               <span style={{ color: '#dac998', fontSize: 10, whiteSpace: 'nowrap', background: '#141719dd' }}>
                 Общий центр · 10 рукавов
               </span>
             </Html>
           )}
-          <SpecialPlaces selected={selected} names={names} onSelect={onSelect} />
-          <Labels selected={selected} hover={hover} enabled={labels} names={names} />
+          <SpecialPlaces visibility={visibility} selected={selected} names={names} onSelect={onSelect} />
+          <Labels visibility={visibility} selected={selected} hover={hover} enabled={labels} names={names} />
           <Camera command={command} selected={selected} />
         </Suspense>
       </Canvas>
