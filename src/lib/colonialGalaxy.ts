@@ -1,3 +1,4 @@
+import { administrationRules, administrationBuildingWork, type AdministrationWork } from './colonialAdministration.ts';
 import { selectedTaskForce, applyTaskForceLosses, fleetAvailable, fleetSupplyRoute, type FleetPlan } from './colonialFleetOrders.ts';
 import { influenceIncome, type InfluenceRow } from './colonialSectors.ts';
 import { outpostIncome, outpostRank, outpostModuleCost, validOutposts, type Outposts, type OutpostModule } from './colonialOutposts.ts';
@@ -237,6 +238,8 @@ export function freshEmpire(xp = 0, visible = false): Empire {
     colony,
     tech: {
       ...Object.fromEntries(Object.keys(FRONTIER_RESEARCH).map((k) => [k, 0])) as Record<keyof typeof FRONTIER_RESEARCH, number>,
+      administrationSpeed: 0,
+      administrationBuilding: 0,
       expansionDrive: 0,
       colonyLogistics: 0,
       colonyFabrication: 0,
@@ -593,6 +596,17 @@ export function administratorStatus(p: Empire, owned: Pick<SectorState, 'id' | '
   const target = [...owned]
     .filter((s) => (s.development ?? 1) < 3)
     .sort((a, b) => (a.development ?? 1) - (b.development ?? 1) || a.id - b.id)[0];
+  const rules = administrationRules(p);
+  const work: AdministrationWork | undefined = target
+    ? {
+        kind: 'infrastructure',
+        id: target.id,
+        rank: target.development ?? 1,
+        limit: 3,
+        name: 'Инфраструктура',
+        cost: sectorCost({ op: 'sector', mode: 'develop', sector: target.id, strength: 1 }, target),
+      }
+    : administrationBuildingWork(p, owned);
   const report = productionReport(industryColony(p));
   let reason = '';
   if (!p.tech.administration) reason = 'Требуется компьютерное администрирование';
@@ -600,13 +614,16 @@ export function administratorStatus(p: Empire, owned: Pick<SectorState, 'id' | '
   else if (!p.colony.enabled[site]) reason = 'Дата-центр отключён';
   else if (report.idle.includes(site)) reason = 'Простой: не хватает энергии или снабжения';
   else if (p.colony.integrity < 40) reason = 'Нужна целостность домашней колонии от 40%';
-  else if (!target) reason = 'Все собственные форпосты развиты до III или владений нет';
-  const cost = target
-    ? sectorCost({ op: 'sector', mode: 'develop', sector: target.id, strength: 1 }, target)
-    : {};
-  const affordable = (Object.keys(cost) as Resource[]).every((k) => p.colony.stock[k] >= (cost[k] ?? 0));
+  else if (!work)
+    reason = 'Все доступные улучшения завершены; форпосты развиты до III или владений нет';
+  const cost = work?.cost ?? {};
+  const affordable = (Object.keys(cost) as Resource[]).every(
+    (k) => p.colony.stock[k] >= (cost[k] ?? 0),
+  );
   return {
     running: !reason,
+    rules,
+    work,
     reason,
     site,
     target,
@@ -1016,30 +1033,29 @@ export function advanceDueEmpire(
       { ...context, sectors: rows, now: next, training: true },
     ).profile;
     if (administrator.running) {
-      p.administrationProgress = Math.min(ADMINISTRATION_SHIFTS, (p.administrationProgress ?? 0) + 1);
-      if (p.administrationProgress === ADMINISTRATION_SHIFTS && administrator.target) {
-        const cost = administrator.cost;
+      const interval = administrator.rules.interval;
+      p.administrationProgress = Math.min(interval, (p.administrationProgress ?? 0) + 1);
+      const work = administrator.work;
+      if (p.administrationProgress === interval && work) {
+        const cost = work.cost;
         if ((Object.keys(cost) as Resource[]).every((k) => p.colony.stock[k] >= (cost[k] ?? 0))) {
           for (const k of Object.keys(cost) as Resource[]) p.colony.stock[k] -= cost[k] ?? 0;
-          const target = rows[administrator.target.id];
-          const changed = {
-            ...target,
-            development: (target.development ?? 1) + 1,
-            version: target.version + 1,
-          };
-          rows[target.id] = changed;
-          changes.set(target.id, changed);
+          if (work.kind === 'infrastructure') {
+            const target = rows[work.id];
+            const changed = { ...target, development: (target.development ?? 1) + 1, version: target.version + 1 };
+            rows[target.id] = changed;
+            changes.set(target.id, changed);
+          } else if (work.kind === 'district' && work.module) {
+            p.outposts ??= {};
+            p.outposts[work.id] = { ...p.outposts[work.id], [work.module]: work.rank + 1 };
+          } else if (work.kind === 'building') p.colony.levels[work.id] = work.rank + 1;
           p.administrationProgress = 0;
-          p.colony.journal = [
-            {
-              cycle: p.colony.cycle,
-              text: `Администратор: ${GALAXY[target.id].name}, инфраструктура ${changed.development}/3. Материалы списаны.`,
-            },
-            ...p.colony.journal,
-          ].slice(0, 48);
+          p.colony.journal = [{ cycle: p.colony.cycle,
+            text: `Администратор: ${work.kind === 'building' ? 'домашняя колония' : GALAXY[work.id].name}, ${work.name.toLowerCase()} ${work.rank + 1}/${work.limit}. Материалы списаны.`,
+          }, ...p.colony.journal].slice(0, 48);
         }
       }
-    } else if (p.tech.administration && !administrator.target) p.administrationProgress = 0;
+    } else if (p.tech.administration && !administrator.work) p.administrationProgress = 0;
     if (p.tech.expansion && !p.expansionPaused) {
       const rules = autoExpansionRules(p);
       p = {

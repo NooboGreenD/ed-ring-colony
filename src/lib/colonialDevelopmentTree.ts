@@ -22,6 +22,8 @@ export type DevelopmentIcon =
   | 'economy'
   | 'logistics'
   | 'administration'
+  | 'administrationSpeed'
+  | 'administrationBuilding'
   | 'expansion'
   | 'fleet'
   | 'shipyard'

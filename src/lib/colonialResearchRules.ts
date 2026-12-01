@@ -5,6 +5,16 @@ export const RESEARCH_KEYSTONES = ['tradeNexus', 'industryNexus', 'scienceNexus'
 export const isResearchKeystone = (id: string) => RESEARCH_KEYSTONES.some((k) => k === id);
 export const ADVANCED_RESEARCH = {
   ...FRONTIER_RESEARCH,
+  administrationSpeed: {
+    name: 'Вычислительные протоколы',
+    description: 'Ускоряет администратора: 5 / 4 / 3 / 2 / 1 рабочих смен за улучшение. Не ускоряет экономические смены; нужны работающий дата-центр и материалы.',
+    max: 5,
+  },
+  administrationBuilding: {
+    name: 'Автоматизированное строительство',
+    description: 'Включает платное развитие районов своих форпостов до I / II / III и существующих включённых зданий домашней колонии до III / IV / V. Инфраструктура имеет приоритет; затем наименьший ранг. Не строит новые домашние здания. Отключается вместе с дата-центром.',
+    max: 3,
+  },
   expansionDrive: {
     name: 'Колониальные маршрутизаторы',
     description:
@@ -119,6 +129,10 @@ export function researchDependencies(
 ): { tech: Technology; rank: number }[] {
   if (isFrontierResearch(tech)) return [{ tech: FRONTIER_RESEARCH[tech].parent, rank: 1 }];
   switch (tech) {
+    case 'administrationSpeed':
+      return [{ tech: 'administration', rank: 1 }];
+    case 'administrationBuilding':
+      return [{ tech: 'administration', rank: 1 }, { tech: 'administrationSpeed', rank: nextRank }];
     case 'expansionDrive':
       return [
         { tech: 'expansion', rank: 1 },
@@ -207,7 +221,7 @@ export function researchDependencies(
 export const advancedResearchCost = (tech: Technology) =>
   isResearchKeystone(tech)
     ? 5
-    : ['expansionDrive', 'colonyLogistics', 'colonyFabrication'].includes(tech)
+    : ['expansionDrive', 'colonyLogistics', 'colonyFabrication', 'administrationSpeed', 'administrationBuilding'].includes(tech)
       ? 4
       : Object.hasOwn(ADVANCED_RESEARCH, tech)
         ? ['extraction', 'photovoltaics', 'hydroponics'].includes(tech)

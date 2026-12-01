@@ -98,6 +98,14 @@ export const RESEARCH_PATHS: Record<
     label: ['Логистика'],
     purpose: 'Превратите сеть форпостов в устойчивую систему снабжения.',
   },
+  administrationSpeed: {
+    branch: 'civil', angle: -130, label: ['Вычислительные', 'протоколы'],
+    purpose: 'Доведите цикл администратора до одного улучшения за смену.',
+  },
+  administrationBuilding: {
+    branch: 'civil', angle: -125, label: ['Автоматизированное', 'строительство'],
+    purpose: 'Развивайте районы форпостов и постройки домашней колонии за материалы.',
+  },
   administration: {
     branch: 'civil',
     angle: -135,
@@ -274,6 +282,10 @@ export function researchEffect(tech: Technology, rank: number) {
             : rank >= 1
               ? 'Доступны фрегаты'
               : 'Новые классы кораблей ещё не открыты';
+    case 'administrationSpeed':
+      return `Цикл администратора: ${6 - rank} рабочих смен`;
+    case 'administrationBuilding':
+      return rank ? `Районы до ${rank}/3 · здания до ${2 + rank}/5; одна оплаченная работа за цикл` : 'Автоулучшение построек выключено';
     case 'administration':
       return rank
         ? 'Администратор доступен: нужен работающий дата-центр'
