@@ -12,12 +12,7 @@ import {
   SPECIAL_POINTS,
   type PublicSector,
 } from '@/lib/colonialGalaxy';
-import {
-  fleetMapPosition,
-  fleetTravelRoute,
-  fleetTravelQuote,
-  fleetAway,
-} from '@/lib/colonialFleetManeuvers';
+import { fleetMapPose, fleetTravelRoute, fleetTravelQuote, fleetAway } from '@/lib/colonialFleetManeuvers';
 import { selectedTaskForce } from '@/lib/colonialFleetOrders';
 import { fleetCount, type Fleet } from '@/lib/colonialFleet';
 import { ownershipOverview } from '@/lib/colonialGalaxyCamera';
@@ -29,6 +24,7 @@ import type { MapCommand } from './GalaxyScene';
 import { FACTION_COLORS, NEUTRAL_COLOR, PLAYER_COLORS } from './galaxyPalette';
 import styles from './Galaxy.module.css';
 import SpecialPlaceIcon from './SpecialPlaceIcon';
+import FleetMapGlyph from './FleetMapGlyph';
 import { SPECIAL_SYSTEMS, SPECIAL_MARKERS, visibleSpecialMarkers } from '@/lib/colonialGalaxySpecialMarkers';
 export { FACTION_COLORS } from './galaxyPalette';
 const Scene = dynamic(() => import('./GalaxyScene'), {
@@ -151,7 +147,7 @@ function GalaxyMap({
     setPan({ x: frame.target[0] * 14, y: frame.target[2] * 14 });
     setZoom(frame.zoom);
   }, [owned, selected]);
-  const fleetPosition = fleet ? fleetMapPosition(fleet, now) : null;
+  const fleetPosition = fleet ? fleetMapPose(fleet, now) : null;
   const fleetRoute = fleet
     ? fleetTravelRoute(fleet.location ?? fleet.plan?.home ?? owned[0], selected, owned)
     : null;
@@ -655,10 +651,11 @@ function GalaxyMap({
                     strokeDasharray="6 5"
                   />
                 )}
-                <path
-                  d="M0 -12L8 9L0 5L-8 9Z"
-                  transform={`translate(${fleetPosition.x} ${fleetPosition.y}) scale(${16 / zoom})`}
-                  fill="#95e1ff"
+                <FleetMapGlyph
+                  x={fleetPosition.x}
+                  y={fleetPosition.y}
+                  bearing={fleetPosition.bearing}
+                  scale={12 / zoom}
                 />
                 <text
                   x={fleetPosition.x + 130 / zoom}
