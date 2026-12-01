@@ -1199,7 +1199,9 @@ for (const width of [1280, 390]) {
       'aria-valuenow',
       '1000',
     );
-    await expect(panel.getByRole('button', { name: /Отправить:/ })).toHaveCount(5);
+    await expect(panel).toHaveCount(0);
+    await page.getByRole('button', { name: 'Гражданские операции', exact: true }).click();
+    await expect(panel.getByRole('button', { name: /Отправить:/ })).toHaveCount(20);
     await expect(panel.getByRole('button', { name: 'Отправить: Астероидная разработка' })).toBeDisabled();
     await expect(panel.getByText('Требуется развитие технологий').first()).toBeVisible();
     await panel.getByRole('button', { name: 'Отправить: Разведка обломков' }).click();
@@ -1217,7 +1219,7 @@ for (const width of [1280, 390]) {
     await expect(progress).toHaveAttribute('aria-valuenow', /^(49|50|51)$/);
     expect(f.worlds.get(1)!.account!.profile.colony.stock.credits).toBe(credits);
     await page.reload();
-    await page.getByRole('button', { name: 'Колония', exact: true }).click();
+    await page.getByRole('button', { name: 'Гражданские операции', exact: true }).click();
     await expect(progress).toBeVisible();
     expect(f.worlds.get(1)!.account!.profile.expeditions!.active[0]).toEqual(flight);
     await page.screenshot({ path: `.cache/colony-expedition-${width}.png`, fullPage: true });
@@ -2150,5 +2152,63 @@ for (const width of [390, 1440]) {
     await expect(page.getByRole('button',{name:'Основать форпост',exact:true})).toBeEnabled();
     expect(f.worlds.get(1)!.account).toEqual(before);
     expect(f.writes).toBe(0);
+  });
+}
+
+for (const width of [1440, 390]) {
+  test(`civil operations catalog filters, dispatches new missions and preserves flights across tabs at ${width}px`, async ({ page, baseURL }) => {
+    test.setTimeout(120000);
+    await page.setViewportSize({ width, height: 1000 });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const p = freshEmpire();
+    p.colony.stock.supplies = 1000;
+    p.tech.logistics = 3;
+    p.tech.economy = 4;
+    p.tech.shipyard = 3;
+    const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
+    await page.getByRole('button', { name: 'Гражданские операции', exact: true }).click();
+    const panel = page.getByRole('region', { name: 'Ресурсные экспедиции' });
+    const cards = panel.getByRole('button', { name: /Отправить:/ });
+    await expect(cards).toHaveCount(20);
+    await expect(page.getByText('ВЫБРАННАЯ СИСТЕМА', { exact: false })).not.toBeVisible();
+    await panel.getByRole('button', { name: 'Наука · 4', exact: true }).click();
+    await expect(cards).toHaveCount(4);
+    await panel.getByLabel('Нужная награда').selectOption('ore');
+    await expect(cards).toHaveCount(1);
+    await expect(panel.getByRole('heading', { name: 'Проба кометного ядра' })).toBeVisible();
+    await panel.getByLabel('Поиск миссии').fill('несуществующая');
+    await expect(cards).toHaveCount(0);
+    await expect(panel.getByText(/Нет подходящих миссий/)).toBeVisible();
+    await panel.getByRole('button', { name: 'Сбросить фильтры' }).click();
+    await panel.getByLabel('Порядок миссий').selectOption('xp');
+    await expect(cards.first()).toHaveAccessibleName('Отправить: Поддержка первопроходцев');
+    await panel.getByLabel('Поиск миссии').fill('Ледовый караван');
+    await panel.getByRole('button', { name: 'Отправить: Ледовый караван', exact: true }).click();
+    await expect.poll(() => f.worlds.get(1)!.account!.profile.expeditions?.active[0]?.mission).toBe('ice');
+    const flight = f.worlds.get(1)!.account!.profile.expeditions!.active[0];
+    expect(f.worlds.get(1)!.account!.profile.colony.stock.supplies).toBe(976);
+    await panel.getByLabel('Только доступные').check();
+    await expect(cards).toHaveCount(0);
+    await panel.getByRole('button', { name: 'Сбросить фильтры' }).click();
+    await page.getByRole('button', { name: 'Колония', exact: true }).click();
+    await expect(panel).toHaveCount(0);
+    await page.getByRole('button', { name: 'Гражданские операции', exact: true }).click();
+    await expect(panel.getByRole('progressbar', { name: 'Ледовый караван: полёт' })).toBeVisible();
+    await page.reload();
+    await page.getByRole('button', { name: 'Гражданские операции', exact: true }).click();
+    expect(f.worlds.get(1)!.account!.profile.expeditions!.active[0]).toEqual(flight);
+    await page.screenshot({ path: `.cache/civil-operations-${width}.png`, fullPage: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    f.worlds.get(1)!.account!.nextShiftAt = flight.returnsAt + 600000;
+    // Jump only wall time: this test verifies a persisted return on reconnect, not 20 minutes of UI timers.
+    await page.clock.setSystemTime(new Date(flight.returnsAt + 1));
+    await page.getByRole('button', { name: 'Обновить галактику', exact: true }).click();
+    await expect(panel.getByRole('progressbar')).toHaveCount(0);
+    expect(f.worlds.get(1)!.account!.profile.colony.stock.supplies).toBe(1030);
+    await page.getByRole('button', { name: 'Обновить галактику', exact: true }).click();
+    expect(f.worlds.get(1)!.account!.profile.colony.stock.supplies).toBe(1030);
+    expect(f.writes).toBe(1);
+    expect(errors).toEqual([]);
   });
 }

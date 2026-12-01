@@ -5,6 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { bundleFile } from './helpers/bundle.mjs';
 import { pgliteClient } from './helpers/pgliteSupabase.mjs';
 import { freshEmpire, GALAXY, technologyCost, empireProduction } from '../../src/lib/colonialGalaxy.ts';
+import { EXPEDITION_MISSIONS } from '../../src/lib/colonialExpeditions.ts';
 import { nextEvent } from '../../src/lib/colonialGame.ts';
 import { researchDependencies } from '../../src/lib/colonialResearchRules.ts';
 const alice = 'aaaaaaaa-1111-4111-8111-111111111111',
@@ -1138,4 +1139,33 @@ test('administration modernization uses paid CAS intents; the following authorit
   assert.equal(settled.status,200);
   assert.equal(Object.values(settled.body.account.profile.outposts[0]).reduce((a,b)=>a+b,0),1);
   assert.deepEqual((await read()).body.account,settled.body.account);
+});
+
+test('all fifteen new civilian contracts persist through the real API and SQL CAS without world mutations', async () => {
+  const legacy = new Set(['debris', 'mining', 'salvage', 'survey', 'trade']);
+  for (const [mission, definition] of Object.entries(EXPEDITION_MISSIONS)) {
+    if (legacy.has(mission)) continue;
+    await reset();
+    const p = freshEmpire();
+    p.colony.stock.supplies = 1000;
+    p.tech.logistics = 3;
+    p.tech.shipyard = 3;
+    p.tech.economy = 4;
+    await seed(alice, p);
+    const initial = (await read()).body;
+    const responses = await Promise.all([
+      post(initial.account, initial.world, { op: 'expedition', mission }),
+      post(initial.account, initial.world, { op: 'expedition', mission }),
+    ]);
+    assert.deepEqual(responses.map((r) => r.status).sort(), [200, 409], mission);
+    const saved = (await read()).body;
+    const flight = saved.account.profile.expeditions.active[0];
+    assert.equal(flight.mission, mission);
+    assert.equal(flight.returnsAt - flight.sentAt, definition.minutes * 60000);
+    assert.deepEqual(flight.rewards, definition.rewards);
+    assert.equal(saved.account.profile.colony.stock.supplies, 1000 - definition.supplies);
+    assert.equal(saved.world.revision, initial.world.revision);
+    assert.deepEqual(saved.world.sectors, initial.world.sectors);
+    assert.equal((await post(initial.account, initial.world, { op: 'expedition', mission })).status, 409);
+  }
 });
