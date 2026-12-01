@@ -4,6 +4,8 @@ export type DevelopmentBranch =
 export type DevelopmentIcon =
   | FrontierResearch
   | FrontierSkill
+  | 'warehouse'
+  | 'expansionBoom'
   | 'expansionDrive'
   | 'colonyLogistics'
   | 'colonyFabrication'

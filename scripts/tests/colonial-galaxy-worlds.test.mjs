@@ -57,6 +57,7 @@ await db.exec(readFileSync('supabase/migrations/20261209090000_colonial_world_pa
 await db.exec(readFileSync('supabase/migrations/20261210090000_colonial_administration.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261211090000_colonial_expeditions.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261212090000_colonial_expansion_clock.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261216090000_colonial_fleet_operations.sql', 'utf8'));
 const svc = pgliteClient({ db });
 const clock = await import(await bundleFile({ entry: 'src/lib/colonialGalaxyClock.ts' }));
 test.after(() => db.close());

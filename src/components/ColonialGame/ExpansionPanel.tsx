@@ -1,5 +1,6 @@
 'use client';
 import { autoExpansionRules, type Empire, type EmpireCommand } from '@/lib/colonialGalaxy';
+import { EXPANSION_WAVE } from '@/lib/colonialCapacity';
 import DevelopmentIcon from './DevelopmentIcon';
 import { AutomationDiagram, AutomationUpgrade } from './AutomationVisuals';
 import styles from './Automation.module.css';
@@ -36,6 +37,13 @@ export default function ExpansionPanel({
         active={unlocked && enabled}
         kind="expansion"
       />
+      {!!profile.skills?.expansionBoom && (
+        <p>
+          Бум экспансии: до <b>{EXPANSION_WAVE[profile.skills.expansionBoom]}</b> систем
+          одновременно · {profile.expansionBoomProgress ?? 0}/6 рабочих циклов. Каждая колония
+          оплачивается отдельно.
+        </p>
+      )}
       <div className={styles.metrics}>
         <span>
           <b>{rules.interval}</b>смен / колония

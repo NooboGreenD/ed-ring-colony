@@ -1,6 +1,12 @@
 'use client';
+import { flotillaMapFleet, type Operations } from '@/lib/colonialFlotillas';
 import type { Exploration } from '@/lib/colonialExploration';
-import { sectorControl, publicInfluenceRows, SYSTEM_REGION, regionVertices } from '@/lib/colonialSectors';
+import {
+  sectorControl,
+  publicInfluenceRows,
+  SYSTEM_REGION,
+  regionVertices,
+} from '@/lib/colonialSectors';
 import dynamic from 'next/dynamic';
 import { memo, useEffect, useMemo, useState, useRef, useId } from 'react';
 import {
@@ -13,12 +19,17 @@ import {
   SPECIAL_POINTS,
   type PublicSector,
 } from '@/lib/colonialGalaxy';
-import { fleetMapPose, fleetTravelRoute, fleetTravelQuote, fleetAway } from '@/lib/colonialFleetManeuvers';
+import {
+  fleetMapPose,
+  fleetTravelRoute,
+  fleetTravelQuote,
+  fleetAway,
+} from '@/lib/colonialFleetManeuvers';
 import { selectedTaskForce } from '@/lib/colonialFleetOrders';
 import { fleetCount, type Fleet } from '@/lib/colonialFleet';
 import { ownershipOverview } from '@/lib/colonialGalaxyCamera';
 import { FOG_EXTENT, FOG_RADIUS, GALAXY_DUST } from '@/lib/colonialGalaxyVisibility';
-import { CORE_ROUTES, ARM_CROSSINGS } from '@/lib/colonialGalaxyMap';
+import { GALAXY_ROUTES, CORE_ROUTES, ARM_CROSSINGS } from '@/lib/colonialGalaxyMap';
 import { ARM_PATHS, flatDetails, localRoutePath } from '@/lib/colonialGalaxyRender';
 import { useGrowingInfluence } from './useGrowingInfluence';
 import type { MapCommand } from './GalaxyScene';
@@ -26,7 +37,11 @@ import { FACTION_COLORS, NEUTRAL_COLOR, PLAYER_COLORS } from './galaxyPalette';
 import styles from './Galaxy.module.css';
 import SpecialPlaceIcon from './SpecialPlaceIcon';
 import FleetMapGlyph from './FleetMapGlyph';
-import { SPECIAL_SYSTEMS, SPECIAL_MARKERS, visibleSpecialMarkers } from '@/lib/colonialGalaxySpecialMarkers';
+import {
+  SPECIAL_SYSTEMS,
+  SPECIAL_MARKERS,
+  visibleSpecialMarkers,
+} from '@/lib/colonialGalaxySpecialMarkers';
 export { FACTION_COLORS } from './galaxyPalette';
 const Scene = dynamic(() => import('./GalaxyScene'), {
   ssr: false,
@@ -41,9 +56,15 @@ function GalaxyMap({
   worldId,
   fleet,
   exploration,
+  operations,
+  battleSystems = [],
+  focusRequest = 0,
   now = 0,
   onFleetMove,
 }: {
+  operations?: Operations;
+  battleSystems?: number[];
+  focusRequest?: number;
   fleet?: Fleet;
   exploration?: Exploration;
   now?: number;
@@ -86,6 +107,19 @@ function GalaxyMap({
         })
         .join(''),
     [visibility],
+  );
+  const colonyLinks = useMemo(
+    () =>
+      GALAXY_ROUTES.filter(
+        ([a, b]) =>
+          visibility.has(a) &&
+          visibility.has(b) &&
+          sectors[a].relation !== 'neutral' &&
+          sectors[b].relation !== 'neutral',
+      )
+        .map(([a, b]) => `M${GALAXY[a].x},${GALAXY[a].y}L${GALAXY[b].x},${GALAXY[b].y}`)
+        .join(''),
+    [sectors, visibility],
   );
   const corePath = useMemo(
     () =>
@@ -143,7 +177,16 @@ function GalaxyMap({
       setWebgl(false);
     }
   }, []);
-  const owned = useMemo(() => sectors.filter((s) => s.relation === 'own').map((s) => s.id), [sectors]);
+  useEffect(() => {
+    if (!focusRequest) return;
+    setPan({ x: GALAXY[selected].x, y: GALAXY[selected].y });
+    setZoom(10);
+    setCommand((c) => ({ kind: 'focus', sequence: c.sequence + 1 }));
+  }, [focusRequest]); // Explicit camera request, not every map poll.
+  const owned = useMemo(
+    () => sectors.filter((s) => s.relation === 'own').map((s) => s.id),
+    [sectors],
+  );
   useEffect(() => {
     if (autoFramed.current || !owned.length) return;
     const frame = ownershipOverview(owned, selected);
@@ -156,7 +199,9 @@ function GalaxyMap({
     ? fleetTravelRoute(fleet.location ?? fleet.plan?.home ?? owned[0], selected, owned)
     : null;
   const fleetQuote =
-    fleet && fleetRoute ? fleetTravelQuote(fleet, fleetRoute, selectedTaskForce(fleet, now).ships) : null;
+    fleet && fleetRoute
+      ? fleetTravelQuote(fleet, fleetRoute, selectedTaskForce(fleet, now).ships)
+      : null;
   const frontier = useMemo(
     () =>
       new Set(
@@ -276,13 +321,15 @@ function GalaxyMap({
       data-vision-hops="3"
       role="group"
       aria-label="Стратегическая карта галактики"
+      data-map-focus={focusRequest ? selected : undefined}
     >
       <div className={styles.mapHeader}>
         <div>
           <span className={styles.mapTitle}>Галактический рубеж</span>
           <small>
             {GALAXY_SIZE} систем · {GALAXY_ARMS} рукавов ·{' '}
-            {fallback ? 'резервная 2D-схема' : 'объёмная карта · гекс-секторы'} · округлые территории
+            {fallback ? 'резервная 2D-схема' : 'объёмная карта · гекс-секторы'} · округлые
+            территории
           </small>
         </div>
         <button
@@ -309,6 +356,8 @@ function GalaxyMap({
           <Scene
             exploration={exploration}
             fleet={fleet}
+            operations={operations}
+            battleSystems={battleSystems}
             now={now}
             sectors={sectors}
             visibility={visibility}
@@ -370,7 +419,14 @@ function GalaxyMap({
                 <stop offset="1" stopColor="#a4764d" stopOpacity="0" />
               </radialGradient>
             </defs>
-            <ellipse cx="0" cy="0" rx="580" ry="360" fill="url(#galaxy-core)" transform="rotate(25)" />
+            <ellipse
+              cx="0"
+              cy="0"
+              rx="580"
+              ry="360"
+              fill="url(#galaxy-core)"
+              transform="rotate(25)"
+            />
             {sectorGrid &&
               regions.map((region) => (
                 <polygon
@@ -443,6 +499,16 @@ function GalaxyMap({
                 pointerEvents="none"
               />
             ))}
+            <path
+              data-colony-links="always"
+              d={colonyLinks}
+              fill="none"
+              stroke="#afd7dc"
+              opacity=".9"
+              strokeWidth="2.2"
+              vectorEffect="non-scaling-stroke"
+              pointerEvents="none"
+            />
             {lanes && (
               <path
                 d={corePath}
@@ -583,11 +649,20 @@ function GalaxyMap({
                     cx={s.x}
                     cy={s.y}
                     r={(selected === id ? 48 : 25) / zoom}
-                    fill={selected === id ? '#efa954' : FACTION_COLORS[sectors[id]?.color ?? NEUTRAL_COLOR]}
+                    fill={
+                      selected === id
+                        ? '#efa954'
+                        : FACTION_COLORS[sectors[id]?.color ?? NEUTRAL_COLOR]
+                    }
                   />
                   <circle cx={s.x} cy={s.y} r={100 / zoom} fill="transparent" />
                   {labels && selected === id && (
-                    <text x={s.x + 100 / zoom} y={s.y - 80 / zoom} fill="#eee" fontSize={105 / zoom}>
+                    <text
+                      x={s.x + 100 / zoom}
+                      y={s.y - 80 / zoom}
+                      fill="#eee"
+                      fontSize={105 / zoom}
+                    >
                       {systemName(id, names)}
                     </text>
                   )}
@@ -634,7 +709,14 @@ function GalaxyMap({
                     viewBox="0 0 24 24"
                     aria-hidden="true"
                   >
-                    <circle cx="12" cy="12" r="11" fill="#141719" stroke={marker.color} strokeWidth="1.4" />
+                    <circle
+                      cx="12"
+                      cy="12"
+                      r="11"
+                      fill="#141719"
+                      stroke={marker.color}
+                      strokeWidth="1.4"
+                    />
                     <path
                       d={marker.path}
                       transform="translate(3 3) scale(.75)"
@@ -679,17 +761,68 @@ function GalaxyMap({
                       <path d="M0 -14 6 -2 11 8 0 4 -11 8 -6 -2Z" fill="#83f4ba" />
                       <circle cy="-1" r="6" stroke="#e2fff1" strokeWidth="1.3" fill="none" />
                     </g>
-                    <text x={star.x + 120 / zoom} y={star.y + 100 / zoom} fontSize={75 / zoom} fill="#83f4ba">
+                    <text
+                      x={star.x + 120 / zoom}
+                      y={star.y + 100 / zoom}
+                      fontSize={75 / zoom}
+                      fill="#83f4ba"
+                    >
                       ⌕ №{ship.id}
                     </text>
                   </g>
                 );
               })}
+            {operations?.flotillas.map((f) => {
+              const pose = fleetMapPose(flotillaMapFleet(f), now);
+              return pose && Object.values(f.ships).some(Boolean) ? (
+                <g key={f.id} data-flotilla={f.id}>
+                  {f.voyage && (
+                    <polyline
+                      points={f.voyage.route
+                        .map((id) => `${GALAXY[id].x},${GALAXY[id].y}`)
+                        .join(' ')}
+                      fill="none"
+                      stroke="#6fcff4"
+                      strokeWidth="1.5"
+                      strokeDasharray="5 4"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  )}
+                  <FleetMapGlyph x={pose.x} y={pose.y} bearing={pose.bearing} scale={12 / zoom} />
+                  <text x={pose.x + 130 / zoom} y={pose.y} fill="#c1e8f5" fontSize={100 / zoom}>
+                    {f.name}
+                  </text>
+                </g>
+              ) : null;
+            })}
+            {[...new Set([...battleSystems, ...(operations?.active.map((b) => b.target) ?? [])])]
+              .filter((id) => visibility.has(id))
+              .map((target) => (
+                <g
+                  key={target}
+                  transform={`translate(${GALAXY[target].x} ${GALAXY[target].y})`}
+                  aria-label="Бой в системе"
+                >
+                  <circle
+                    className={styles.combatPulse}
+                    r={160 / zoom}
+                    fill="#ec685e33"
+                    stroke="#ff9a71"
+                    strokeWidth="2"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                  <text fill="#ffd09a" fontSize={200 / zoom} textAnchor="middle">
+                    ⚔
+                  </text>
+                </g>
+              ))}
             {fleetPosition && (
               <g data-player-flotilla="true" pointerEvents="none">
                 {fleet?.voyage && (
                   <polyline
-                    points={fleet.voyage.route.map((id) => `${GALAXY[id].x},${GALAXY[id].y}`).join(' ')}
+                    points={fleet.voyage.route
+                      .map((id) => `${GALAXY[id].x},${GALAXY[id].y}`)
+                      .join(' ')}
                     fill="none"
                     stroke="#81d5f4"
                     strokeWidth={2}
@@ -826,15 +959,16 @@ function GalaxyMap({
           ))}
         </div>
         <p className={styles.mapLegend}>
-          ⌂ Зелёные маяки — старт новых пилотов · значки над звёздами — особые места с бонусом владельцу ·
-          захваты только по линиям маршрутов
+          ⌂ Зелёные маяки — старт новых пилотов · значки над звёздами — особые места с бонусом
+          владельцу · захваты только по линиям маршрутов
         </p>
         <button type="button" disabled={!owned.length} onClick={() => move('home')}>
           К моим владениям
         </button>
         <small className={styles.catalogNote}>
-          Поиск и выбор доступны только в пределах обзора; маршруты — при приближении. Названий из каталога:{' '}
-          {Object.keys(names).length}. Территория показывает влияние, но не захватывает соседние системы.
+          Поиск и выбор доступны только в пределах обзора; маршруты — при приближении. Названий из
+          каталога: {Object.keys(names).length}. Территория показывает влияние, но не захватывает
+          соседние системы.
         </small>
         <details className={styles.catalog}>
           <summary>Навигатор систем · поиск и выбор с клавиатуры</summary>
@@ -869,7 +1003,12 @@ function GalaxyMap({
           </label>
           <div className={styles.systemResults}>
             {results.slice(page * 20, page * 20 + 20).map((s) => (
-              <button type="button" key={s.id} aria-pressed={selected === s.id} onClick={() => choose(s.id)}>
+              <button
+                type="button"
+                key={s.id}
+                aria-pressed={selected === s.id}
+                onClick={() => choose(s.id)}
+              >
                 {String(s.id + 1).padStart(3, '0')} · {systemName(s.id, names)}
                 {s.gateway ? ' · ⌂ Старт' : s.special ? ' · ◆ Бонус' : ''}
                 <small>
@@ -888,8 +1027,8 @@ function GalaxyMap({
               Назад
             </button>
             <span>
-              {results.length ? `${page + 1} / ${Math.ceil(results.length / 20)}` : '0 / 0'} · найдено{' '}
-              {results.length}
+              {results.length ? `${page + 1} / ${Math.ceil(results.length / 20)}` : '0 / 0'} ·
+              найдено {results.length}
             </span>
             <button
               type="button"

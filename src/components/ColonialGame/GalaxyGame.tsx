@@ -1,4 +1,7 @@
 'use client';
+import { warehouseCapacity } from '@/lib/colonialCapacity';
+import { CombatResultDialog } from './FleetOperations';
+import { manifestCount, flotillaSight } from '@/lib/colonialFlotillas';
 import { createPortal } from 'react-dom';
 import OutpostPanel from './OutpostPanel';
 import SectorPanel from './SectorPanel';
@@ -24,7 +27,7 @@ import ResearchTree from './ResearchTree';
 import EmpireSkillTree from './EmpireSkillTree';
 import { empireSkillPoints } from '@/lib/colonialEmpireSkills';
 import treeStyles from './DevelopmentTree.module.css';
-import { fleetCount, freshFleet } from '@/lib/colonialFleet';
+import { freshFleet } from '@/lib/colonialFleet';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useEffect, useRef, useState, useMemo } from 'react';
@@ -115,7 +118,10 @@ export default function GalaxyGame() {
   const [catalogNames, setCatalogNames] = useState<Record<number, string>>({});
   useEffect(() => {
     const controller = new AbortController();
-    void fetch('/api/colonial-galaxy/names', { signal: controller.signal, credentials: 'omit' })
+    void fetch('/api/colonial-galaxy/names', {
+      signal: controller.signal,
+      credentials: 'omit',
+    })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!data?.names || controller.signal.aborted) return;
@@ -140,7 +146,13 @@ export default function GalaxyGame() {
   const [worldId, setWorldId] = useState(1);
   const worldRef = useRef(1);
   const [worlds, setWorlds] = useState<
-    { id: number; players: number; occupied: number; cycle: number; joined: boolean }[]
+    {
+      id: number;
+      players: number;
+      occupied: number;
+      cycle: number;
+      joined: boolean;
+    }[]
   >([]);
   const worldMenu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
@@ -170,7 +182,11 @@ export default function GalaxyGame() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [readStatus, setReadStatus] = useState<'loading' | 'ready' | 'retrying'>('loading');
-  const retryRead = useRef<{ failures: number; nextAt: number; limitedUntil?: number }>({
+  const retryRead = useRef<{
+    failures: number;
+    nextAt: number;
+    limitedUntil?: number;
+  }>({
     failures: 0,
     nextAt: 0,
   });
@@ -300,7 +316,11 @@ export default function GalaxyGame() {
         setReadStatus('retrying');
         const failures = retryRead.current.failures + 1;
         const nextAt = Date.now() + galaxyReadRetryDelay(failures, retryAfter);
-        retryRead.current = { failures, nextAt, limitedUntil: rateLimited ? nextAt : undefined };
+        retryRead.current = {
+          failures,
+          nextAt,
+          limitedUntil: rateLimited ? nextAt : undefined,
+        };
         setError(
           controller.signal.aborted
             ? 'Сервер галактики не ответил вовремя. Подключение будет повторено.'
@@ -324,7 +344,10 @@ export default function GalaxyGame() {
   const map = useMemo(() => pirateMap(world), [world]);
   const game = useMemo(() => (profile ? industryColony(profile) : undefined), [profile]);
   const serverNow = now + offset;
-  const rateLimitWait = Math.max(0, Math.ceil(((retryRead.current.limitedUntil ?? 0) - now) / 1000));
+  const rateLimitWait = Math.max(
+    0,
+    Math.ceil(((retryRead.current.limitedUntil ?? 0) - now) / 1000),
+  );
   const owner = user ?? 'spectator';
   const sectors: SectorState[] = useMemo(
     () =>
@@ -343,13 +366,13 @@ export default function GalaxyGame() {
     const update = () => {
       if (document.visibilityState === 'visible') void refresh(false);
     };
-    const timer = setInterval(update, 15000);
+    const timer = setInterval(update, profile?.operations?.active.length ? 1200 : 15000);
     document.addEventListener('visibilitychange', update);
     return () => {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', update);
     };
-  }, [user, localReady]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user, localReady, !!profile?.operations?.active.length]); // eslint-disable-line react-hooks/exhaustive-deps
   function chooseWorld(id: number) {
     readController.current?.abort();
     retryRead.current = {
@@ -405,6 +428,41 @@ export default function GalaxyGame() {
     }
   }
   const [battleRequest, setBattleRequest] = useState(0);
+  const [mapFocus, setMapFocus] = useState(0);
+  const [ackBattles, setAckBattles] = useState<string[]>([]);
+  const [ackLoaded, setAckLoaded] = useState('');
+  const ackKey = `combat-ack:${worldId}:${owner}`;
+  useEffect(() => {
+    let ids: string[] = [];
+    try {
+      const raw = localStorage.getItem(ackKey);
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) ids = parsed.filter((v) => typeof v === 'string');
+          else ids = [raw];
+        } catch {
+          ids = [raw];
+        }
+      }
+    } catch {}
+    setAckBattles(ids);
+    setAckLoaded(ackKey);
+  }, [ackKey]);
+  const latestBattle = profile?.operations?.history.find((r) => !ackBattles.includes(r.id));
+  const resultOpen = ackLoaded === ackKey && !!latestBattle;
+  const acknowledgeBattle = () => {
+    if (!latestBattle) return;
+    const ids = [...ackBattles, latestBattle.id].slice(-30);
+    setAckBattles(ids);
+    try {
+      localStorage.setItem(ackKey, JSON.stringify(ids));
+    } catch {}
+    const f = profile?.operations?.flotillas.find((f) => f.id === latestBattle.flotilla);
+    setSelected(f && manifestCount(f.ships) ? f.location : latestBattle.target);
+    setMapFocus((n) => n + 1);
+    setView('galaxy');
+  };
   async function send(command: EmpireCommand) {
     if (
       !profile ||
@@ -449,7 +507,7 @@ export default function GalaxyGame() {
         } else throw Error(d.error || 'Приказ отклонён.');
       } else {
         setAccount(d.account);
-        if (command.op === 'battle') {
+        if (command.op === 'battle' || command.op === 'flotillaBattle') {
           setBattleRequest((n) => n + 1);
           setView('navy');
         }
@@ -476,7 +534,11 @@ export default function GalaxyGame() {
     if (online && (v === 'galaxy' || v === 'ranking')) void refresh();
   };
   const owned = useMemo(() => map.sectors.filter((s) => s.relation === 'own'), [map.sectors]);
-  const sightSources = owned.map((s) => s.id).join(',');
+  const sightSources = [
+    ...owned.map((s) => s.id),
+    ...(profile?.operations?.flotillas.flatMap((f) => flotillaSight(f, serverNow)) ?? []),
+    ...(profile?.operations?.history.map((r) => r.target) ?? []),
+  ].join(',');
   const visibility = useMemo(
     () =>
       explorationSight(
@@ -498,7 +560,10 @@ export default function GalaxyGame() {
     return shares;
   }, [occupied]);
   const target = map.sectors.find((s) => s.id === selected)!;
-  const meta = { ...GALAXY[selected], name: systemName(selected, catalogNames) };
+  const meta = {
+    ...GALAXY[selected],
+    name: systemName(selected, catalogNames),
+  };
   const economy = profile
     ? empireProduction(profile, owned, {
         rows: publicInfluenceRows(map.sectors),
@@ -515,7 +580,10 @@ export default function GalaxyGame() {
     profile && online ? Math.max(0, Math.ceil((profile.expeditionReadyAt - serverNow) / 1000)) : 0;
   const order = (
     label: string,
-    action: Exclude<Action, { type: 'commission' } | { type: 'convoy'; cargo: 'alloy' | 'supplies' }>,
+    action: Exclude<
+      Action,
+      { type: 'commission' } | { type: 'convoy'; cargo: 'alloy' | 'supplies' }
+    >,
     primary = false,
   ) => {
     const reason =
@@ -601,9 +669,13 @@ export default function GalaxyGame() {
           {(Object.keys(RESOURCE_NAMES) as Resource[]).map((k, i) => (
             <div
               key={k}
-              title={`${RESOURCE_NAMES[k]} · регулярный баланс ${signedAmount(economy?.net[k] ?? 0)} за смену, с технологиями и форпостами; без событий и поставок`}
+              title={`${RESOURCE_NAMES[k]} · вместимость ${profile ? warehouseCapacity(profile).toLocaleString('ru-RU') : '100 000'} · регулярный баланс ${signedAmount(economy?.net[k] ?? 0)} за смену, с технологиями и форпостами; без событий и поставок`}
             >
-              <i style={{ color: ['#efc570', '#b7c0c8', '#cf9d6b', '#a6a0ee', '#93d8aa', '#6dc9ed'][i] }}>
+              <i
+                style={{
+                  color: ['#efc570', '#b7c0c8', '#cf9d6b', '#a6a0ee', '#93d8aa', '#6dc9ed'][i],
+                }}
+              >
                 <ResourceIcon kind={k} size={25} decorative />
               </i>
               <span>
@@ -648,7 +720,10 @@ export default function GalaxyGame() {
         </nav>
         <details className={styles.worldMenu} ref={worldMenu}>
           <summary aria-label="Информация о мире">
-            <span aria-hidden="true" className={readStatus === 'ready' ? styles.connected : styles.training}>
+            <span
+              aria-hidden="true"
+              className={readStatus === 'ready' ? styles.connected : styles.training}
+            >
               ●
             </span>
             Мир {worldId} <span aria-hidden="true">⌄</span>
@@ -695,7 +770,9 @@ export default function GalaxyGame() {
               {!user && <Link href="/login">Войти для участия</Link>}
             </div>
             <div className={styles.statusLine}>
-              <span className={readStatus === 'ready' && online ? styles.connected : styles.training}>
+              <span
+                className={readStatus === 'ready' && online ? styles.connected : styles.training}
+              >
                 {user === undefined
                   ? 'ПРОВЕРКА СЕССИИ'
                   : readStatus !== 'ready'
@@ -728,8 +805,14 @@ export default function GalaxyGame() {
                     : 'Профиль ещё не загружен — это не означает потерю участия или прогресса.'}
                 </p>
               )}
-              {rateLimitWait > 0 && <p role="status">Повторное подключение через {rateLimitWait} сек.</p>}
-              <button type="button" disabled={busy || rateLimitWait > 0} onClick={() => void refresh()}>
+              {rateLimitWait > 0 && (
+                <p role="status">Повторное подключение через {rateLimitWait} сек.</p>
+              )}
+              <button
+                type="button"
+                disabled={busy || rateLimitWait > 0}
+                onClick={() => void refresh()}
+              >
                 Обновить
               </button>
             </div>
@@ -747,17 +830,27 @@ export default function GalaxyGame() {
                   ? 'Загружаем вашу колонию и общую карту…'
                   : 'Не удалось загрузить мир с сервера. Подключение повторяется автоматически; локальные данные не заменяют ваш профиль.'}
               </p>
-              <button type="button" disabled={busy || rateLimitWait > 0} onClick={() => void refresh()}>
+              <button
+                type="button"
+                disabled={busy || rateLimitWait > 0}
+                onClick={() => void refresh()}
+              >
                 Повторить подключение
               </button>
             </div>
           ) : (
             <>
+              {resultOpen && latestBattle && (
+                <CombatResultDialog report={latestBattle} onConfirm={acknowledgeBattle} />
+              )}
               {view === 'galaxy' && (
                 <GalaxyMap
                   key={worldId}
                   worldId={worldId}
                   fleet={profile?.fleet}
+                  operations={profile?.operations}
+                  focusRequest={mapFocus}
+                  battleSystems={world.battles}
                   exploration={profile?.exploration}
                   now={serverNow}
                   onFleetMove={
@@ -778,8 +871,8 @@ export default function GalaxyGame() {
                 <section className={styles.page}>
                   <h1>{view === 'ranking' ? 'Прогресс мира' : 'Режим наблюдения'}</h1>
                   <p>
-                    Можно смотреть карту и развитие всех миров. Для собственной колонии войдите в аккаунт и
-                    вступите в выбранный мир. Прогресс каждого мира независим.
+                    Можно смотреть карту и развитие всех миров. Для собственной колонии войдите в
+                    аккаунт и вступите в выбранный мир. Прогресс каждого мира независим.
                   </p>
                   {map.leaderboard.map((r) => (
                     <p key={r.rank}>
@@ -820,10 +913,16 @@ export default function GalaxyGame() {
                     </button>
                   </div>
                   {profile && (
-                    <ColonyCommandDeck profile={profile} owned={owned.length} onNavigate={changeView} />
+                    <ColonyCommandDeck
+                      profile={profile}
+                      owned={owned.length}
+                      onNavigate={changeView}
+                    />
                   )}
                   {profile && <CoordinatorProgress profile={profile} onSkills={openSkills} />}
-                  {economy && <ColonyEconomy game={game} report={economy} ownedCount={owned.length} />}
+                  {economy && (
+                    <ColonyEconomy game={game} report={economy} ownedCount={owned.length} />
+                  )}
                   {three && <ColonyScene game={game} selected={site} onSelect={setSite} />}
                   <div className={styles.colonyGrid}>
                     {SITES.map((s, i) => (
@@ -861,9 +960,13 @@ export default function GalaxyGame() {
                           </b>
                         </div>
                         <span className={styles.buildingArt}>
-                          {game.sites[i] || game.construction.find((q) => q.site === i)?.building ? (
+                          {game.sites[i] ||
+                          game.construction.find((q) => q.site === i)?.building ? (
                             <BuildingIcon
-                              kind={game.sites[i] ?? game.construction.find((q) => q.site === i)!.building}
+                              kind={
+                                game.sites[i] ??
+                                game.construction.find((q) => q.site === i)!.building
+                              }
                             />
                           ) : (
                             '＋'
@@ -882,9 +985,14 @@ export default function GalaxyGame() {
                             className={styles.plotLevels}
                             aria-label={`Уровень здания ${game.levels[i]} из ${game.sites[i] === 'dataCenter' ? 1 : 5}`}
                           >
-                            {Array.from({ length: game.sites[i] === 'dataCenter' ? 1 : 5 }, (_, level) => (
-                              <i key={level} data-lit={level < game.levels[i]} />
-                            ))}
+                            {Array.from(
+                              {
+                                length: game.sites[i] === 'dataCenter' ? 1 : 5,
+                              },
+                              (_, level) => (
+                                <i key={level} data-lit={level < game.levels[i]} />
+                              ),
+                            )}
                           </div>
                         )}
                         {game.construction
@@ -900,8 +1008,8 @@ export default function GalaxyGame() {
                     <details>
                       <summary>Условия доставки</summary>
                       <p>
-                        Партии по 10 единиц. Четыре рейса; доставка за 2 смены, с работающим терминалом — за
-                        1.
+                        Партии по 10 единиц. Четыре рейса; доставка за 2 смены, с работающим
+                        терминалом — за 1.
                       </p>
                     </details>
                     <div>
@@ -932,7 +1040,11 @@ export default function GalaxyGame() {
                 </section>
               )}
               {view === 'dyson' && profile && (
-                <DysonPanel profile={profile} busy={busy || clockPending} send={(c) => void send(c)} />
+                <DysonPanel
+                  profile={profile}
+                  busy={busy || clockPending}
+                  send={(c) => void send(c)}
+                />
               )}
               {view === 'navy' && profile && (
                 <FleetPanel
@@ -943,7 +1055,10 @@ export default function GalaxyGame() {
                   names={catalogNames}
                   now={serverNow}
                   onMap={(id) => {
-                    if (id !== undefined) setSelected(id);
+                    if (id !== undefined) {
+                      setSelected(id);
+                      setMapFocus((n) => n + 1);
+                    }
                     setView('galaxy');
                   }}
                   busy={busy || clockPending}
@@ -983,14 +1098,17 @@ export default function GalaxyGame() {
                       onClick={() => setDevelopmentMode('research')}
                     >
                       Исследования
-                      <small>{Object.keys(TECH).length} направлений · технологии и пассивные ядра</small>
+                      <small>
+                        {Object.keys(TECH).length} направлений · технологии и пассивные ядра
+                      </small>
                     </button>
                     <button
                       type="button"
                       aria-pressed={developmentMode === 'skills'}
                       onClick={() => setDevelopmentMode('skills')}
                     >
-                      Навыки координатора<small>Доступно очков: {empireSkillPoints(profile)}</small>
+                      Навыки координатора
+                      <small>Доступно очков: {empireSkillPoints(profile)}</small>
                     </button>
                   </div>
                   {developmentMode === 'research' ? (
@@ -1009,7 +1127,9 @@ export default function GalaxyGame() {
                   )}
                 </section>
               )}
-              {view === 'achievements' && profile && <AchievementsPanel profile={profile} owned={owned} />}
+              {view === 'achievements' && profile && (
+                <AchievementsPanel profile={profile} owned={owned} />
+              )}
               {view === 'ranking' && profile && (
                 <section className={styles.page}>
                   <small>СОРЕВНОВАНИЕ КОМАНДИРОВ</small>
@@ -1023,9 +1143,9 @@ export default function GalaxyGame() {
                     }}
                   />
                   <p>
-                    Текущее влияние: инфраструктура + технологии + 100 за систему + 20 за уровень гарнизона +
-                    50 за каждый дополнительный уровень инфраструктуры. При потере системы влияние снижается.
-                    XP не заменяет владение территориями.
+                    Текущее влияние: инфраструктура + технологии + 100 за систему + 20 за уровень
+                    гарнизона + 50 за каждый дополнительный уровень инфраструктуры. При потере
+                    системы влияние снижается. XP не заменяет владение территориями.
                   </p>
                   {online ? (
                     <>
@@ -1078,8 +1198,8 @@ export default function GalaxyGame() {
                     </>
                   ) : (
                     <p>
-                      Симулятор не участвует в соревновании. Войдите в аккаунт проекта для общей карты и
-                      рейтинга.
+                      Симулятор не участвует в соревновании. Войдите в аккаунт проекта для общей
+                      карты и рейтинга.
                     </p>
                   )}
                 </section>
@@ -1090,83 +1210,91 @@ export default function GalaxyGame() {
                   <h1>Бесконечная стратегия</h1>
                   <h2>Экономика без финальной миссии</h2>
                   <p>
-                    Сначала стройте энергетику, шахту, металлургию и гидропонику. Руда превращается в сплавы,
-                    сплавы — в компоненты, компоненты — в исследования. Объекты вводятся через 1–3 смены.
-                    Уровни 1–5 масштабируют выпуск, сырьё, обслуживание и энергию. При дефиците энергии
-                    производство останавливается. Можно законсервировать или снести объект. Ремонтный док
-                    восстанавливает 5 / 10 / 15 / 20 / 25 п.п. целостности за смену на уровнях 1–5, расходуя
-                    энергию, сплавы и компоненты. Расходы дока продолжаются и при 100% целостности.
+                    Сначала стройте энергетику, шахту, металлургию и гидропонику. Руда превращается
+                    в сплавы, сплавы — в компоненты, компоненты — в исследования. Объекты вводятся
+                    через 1–3 смены. Уровни 1–5 масштабируют выпуск, сырьё, обслуживание и энергию.
+                    При дефиците энергии производство останавливается. Можно законсервировать или
+                    снести объект. Ремонтный док восстанавливает 5 / 10 / 15 / 20 / 25 п.п.
+                    целостности за смену на уровнях 1–5, расходуя энергию, сплавы и компоненты.
+                    Расходы дока продолжаются и при 100% целостности.
                   </p>
                   <p>
-                    Нет дедлайна, автоматической победы или сброса колонии после смены 36. Экономическая смена
-                    проходит автоматически каждые 10 минут, даже вне вкладки: доходы, расходы, строительство и
-                    поставки продолжаются. После сбоя сервера пропущенные смены рассчитываются по порядку.
-                    Ручного завершения нет. При нулевой целостности прогресс не стирается: используйте ремонт
-                    или спасательный рейс.
+                    Нет дедлайна, автоматической победы или сброса колонии после смены 36.
+                    Экономическая смена проходит автоматически каждые 10 минут, даже вне вкладки:
+                    доходы, расходы, строительство и поставки продолжаются. После сбоя сервера
+                    пропущенные смены рассчитываются по порядку. Ручного завершения нет. При нулевой
+                    целостности прогресс не стирается: используйте ремонт или спасательный рейс.
                   </p>
                   <h2>Территории и захват</h2>
                   <p>
-                    Общий мир: {GALAXY_SIZE} систем, до 15 пилотов. После 8 владений доступна автономная
-                    экспансия без лимита территорий. Начинайте со стартового маяка; далее доступны только
-                    системы по маршрутам от ваших владений. Между рукавами есть редкие переходы. Форпост
-                    приносит свой ресурс (1–3 за смену), логистика добавляет снабжение. Потеря территории
-                    прекращает её будущий доход, домашняя колония не затрагивается.
+                    Общий мир: {GALAXY_SIZE} систем, до 15 пилотов. После 8 владений доступна
+                    автономная экспансия без лимита территорий. Начинайте со стартового маяка; далее
+                    доступны только системы по маршрутам от ваших владений. Между рукавами есть
+                    редкие переходы. Форпост приносит свой ресурс (1–3 за смену), логистика
+                    добавляет снабжение. Потеря территории прекращает её будущий доход, домашняя
+                    колония не затрагивается.
                   </p>
                   <p>
-                    За каждую впервые присоединённую систему в этом мире: +{NEW_COLONY_XP} XP к опыту
-                    координатора. Основание, захват и автоэкспансия учитываются одинаково; потеря и повторное
-                    присоединение не повторяют награду. Уже существующие владения не выдают опыт задним
-                    числом.
+                    За каждую впервые присоединённую систему в этом мире: +{NEW_COLONY_XP} XP к
+                    опыту координатора. Основание, захват и автоэкспансия учитываются одинаково;
+                    потеря и повторное присоединение не повторяют награду. Уже существующие владения
+                    не выдают опыт задним числом.
                   </p>
                   <p>
-                    Новый или захваченный форпост защищён 10 минут. Обычная экспедиция сравнивает силу с
-                    гарнизоном; при поражении ресурсы расходуются. Флот кораблей использует отдельный боевой
-                    расчёт с реальными потерями. В штабе флота выберите состав группы, построение и опорную
-                    базу. Выжившие возвращаются по таймеру и до возвращения не защищают владения. Резерв
-                    атакующего не участвует в вылете. Укрепление не продлевает щит.
+                    Новый или захваченный форпост защищён 10 минут. Обычная экспедиция сравнивает
+                    силу с гарнизоном; при поражении ресурсы расходуются. Флот кораблей использует
+                    отдельный боевой расчёт с реальными потерями. В штабе флота выберите состав
+                    группы, построение и опорную базу. Выжившие возвращаются по таймеру и до
+                    возвращения не защищают владения. Резерв атакующего не участвует в вылете.
+                    Укрепление не продлевает щит.
                   </p>
                   <h2>Туман войны</h2>
                   <p>
-                    Карта открыта в пределах трёх переходов по связям от ваших колоний, а не по расстоянию на
-                    экране. После потери или оставления колонии обзор пересчитывается; посещённые ранее
-                    системы не остаются открытыми. До первой колонии видны только стартовые маяки для высадки.
-                    Скрытые системы не выбираются и не находятся в навигаторе карты. Это визуальный обзор
-                    карты: публичный рейтинг и серверные правила владения не изменены.
+                    Карта открыта в пределах трёх переходов по связям от ваших колоний, а не по
+                    расстоянию на экране. После потери или оставления колонии обзор пересчитывается;
+                    посещённые ранее системы не остаются открытыми. До первой колонии видны только
+                    стартовые маяки для высадки. Скрытые системы не выбираются и не находятся в
+                    навигаторе карты. Это визуальный обзор карты: публичный рейтинг и серверные
+                    правила владения не изменены.
                   </p>
                   <h2>Общий мир и приватность</h2>
                   <p>
-                    Карта обновляется каждые 15 секунд в открытой игре, при возвращении во вкладку и после
-                    территориального приказа. При конфликте приказ не повторяется. Участие в рейтинге
-                    добровольное; при выключенной публикации ваш владелец на чужой карте подписан «Закрытый
-                    позывной». Положение и сила форпостов видны участникам мира. Боевой флот несёт реальные
-                    потери; командиры получают опыт. Защита кораблями действует на любой атакованный форпост
-                    выбранного мира, но только доступным составом, не кораблями на возвращении.
+                    Карта обновляется каждые 15 секунд в открытой игре, при возвращении во вкладку и
+                    после территориального приказа. При конфликте приказ не повторяется. Участие в
+                    рейтинге добровольное; при выключенной публикации ваш владелец на чужой карте
+                    подписан «Закрытый позывной». Положение и сила форпостов видны участникам мира.
+                    Боевой флот несёт реальные потери; командиры получают опыт. Защита кораблями
+                    действует на любой атакованный форпост выбранного мира, но только доступным
+                    составом, не кораблями на возвращении.
                   </p>
                   <h2>Колонии и влияние секторов</h2>
                   <p>
-                    В разделе «Колонии» развивайте отдельные промышленные, логистические, научные и оборонные
-                    районы каждого форпоста. Для ранга района нужен такой же уровень местной инфраструктуры.
-                    Потерянные или оставленные районы не восстанавливаются при повторном захвате. Связанные
-                    своими маршрутами колонии получают до +2 профильного ресурса за смену. Захват 80% всех
-                    систем сектора при полном отсутствии соперников даёт влияние на весь сектор и
-                    дополнительный доход, включая нейтральные системы. Это не меняет их владельцев и не выдаёт
-                    опыт колонизации. Появление соперника сразу отменяет полный контроль.
+                    В разделе «Колонии» развивайте отдельные промышленные, логистические, научные и
+                    оборонные районы каждого форпоста. Для ранга района нужен такой же уровень
+                    местной инфраструктуры. Потерянные или оставленные районы не восстанавливаются
+                    при повторном захвате. Связанные своими маршрутами колонии получают до +2
+                    профильного ресурса за смену. Захват 80% всех систем сектора при полном
+                    отсутствии соперников даёт влияние на весь сектор и дополнительный доход,
+                    включая нейтральные системы. Это не меняет их владельцев и не выдаёт опыт
+                    колонизации. Появление соперника сразу отменяет полный контроль.
                   </p>
                   <h2>Гражданские операции</h2>
                   <p>
-                    Экспедиционный центр вынесен в отдельный раздел «Гражданские операции». 20 контрактов:
-                    разведка, промышленность, наука, помощь и торговля. Выбирайте нужную награду и
-                    длительность; снабжение списывается при отправке. Группы возвращаются автоматически, в том
-                    числе после выхода. Навыки диспетчера, руководителя экспедиций, интенданта и искателя
-                    ценностей улучшают новые рейсы. Гражданские миссии не занимают боевой флот, не захватывают
-                    системы и не ремонтируют свою колонию.
+                    Экспедиционный центр вынесен в отдельный раздел «Гражданские операции». 20
+                    контрактов: разведка, промышленность, наука, помощь и торговля. Выбирайте нужную
+                    награду и длительность; снабжение списывается при отправке. Группы возвращаются
+                    автоматически, в том числе после выхода. Навыки диспетчера, руководителя
+                    экспедиций, интенданта и искателя ценностей улучшают новые рейсы. Гражданские
+                    миссии не занимают боевой флот, не захватывают системы и не ремонтируют свою
+                    колонию.
                   </p>
                   <h2>Прокачка</h2>
                   <p>
-                    Каждая смена: +2 XP; новая технология: +40 XP; новая колония: +{NEW_COLONY_XP} XP за
-                    систему однократно; новое достижение: +75 XP однократно. 200 XP на уровень без предела
-                    карьеры. Очки влияния зависят от реальных объектов и технологий, а не от количества
-                    кликов. Все числа — только для мини-игры; ресурсы проекта и Helper не используются.
+                    Каждая смена: +2 XP; новая технология: +40 XP; новая колония: +{NEW_COLONY_XP}{' '}
+                    XP за систему однократно; новое достижение: +75 XP однократно. 200 XP на уровень
+                    без предела карьеры. Очки влияния зависят от реальных объектов и технологий, а
+                    не от количества кликов. Все числа — только для мини-игры; ресурсы проекта и
+                    Helper не используются.
                   </p>
                 </section>
               )}
@@ -1195,8 +1323,8 @@ export default function GalaxyGame() {
                   {BUILDINGS[game.sites[site]!].repair && (
                     <p>
                       Ремонтная мощность ур. {game.levels[site]}: +
-                      {BUILDINGS[game.sites[site]!].repair! * game.levels[site]} п.п. целостности за смену при
-                      работе объекта.
+                      {BUILDINGS[game.sites[site]!].repair! * game.levels[site]} п.п. целостности за
+                      смену при работе объекта.
                     </p>
                   )}
                   <small>
@@ -1219,8 +1347,13 @@ export default function GalaxyGame() {
                     type="button"
                     disabled={busy || clockPending}
                     onClick={() => {
-                      if (window.confirm('Демонтировать объект? Вернётся половина базовых сплавов.'))
-                        void send({ op: 'action', action: { type: 'demolish', site } });
+                      if (
+                        window.confirm('Демонтировать объект? Вернётся половина базовых сплавов.')
+                      )
+                        void send({
+                          op: 'action',
+                          action: { type: 'demolish', site },
+                        });
                     }}
                   >
                     Демонтировать
@@ -1241,7 +1374,11 @@ export default function GalaxyGame() {
                         <small>
                           {cost(BUILDINGS[b].cost)} · {BUILDINGS[b].turns} смен.
                         </small>
-                        {order(`Строить: ${BUILDINGS[b].short}`, { type: 'build', site, building: b })}
+                        {order(`Строить: ${BUILDINGS[b].short}`, {
+                          type: 'build',
+                          site,
+                          building: b,
+                        })}
                       </article>
                     ))}
                 </div>
@@ -1255,7 +1392,11 @@ export default function GalaxyGame() {
               </div>
               <div
                 className={styles.planet}
-                style={{ '--planet-color': FACTION_COLORS[target.color] } as React.CSSProperties}
+                style={
+                  {
+                    '--planet-color': FACTION_COLORS[target.color],
+                  } as React.CSSProperties
+                }
               >
                 <span />
               </div>
@@ -1270,11 +1411,19 @@ export default function GalaxyGame() {
                 </div>
                 <div>
                   <dt>Доход за смену</dt>
-                  <dd>+{meta.richness * (target.relation === 'neutral' ? 1 : (target.development ?? 1))}</dd>
+                  <dd>
+                    +
+                    {meta.richness *
+                      (target.relation === 'neutral' ? 1 : (target.development ?? 1))}
+                  </dd>
                 </div>
                 <div>
                   <dt>Инфраструктура</dt>
-                  <dd>{target.relation === 'neutral' ? 'Не основана' : `${target.development ?? 1} / 3`}</dd>
+                  <dd>
+                    {target.relation === 'neutral'
+                      ? 'Не основана'
+                      : `${target.development ?? 1} / 3`}
+                  </dd>
                 </div>
                 <div>
                   <dt>Гарнизон</dt>
@@ -1294,12 +1443,14 @@ export default function GalaxyGame() {
                 </div>
               </dl>
               {meta.gateway && (
-                <p>Стартовый маяк: первая колония для нового пилота. Автоматический захват запрещён.</p>
+                <p>
+                  Стартовый маяк: первая колония для нового пилота. Автоматический захват запрещён.
+                </p>
               )}
               {meta.special && (
                 <p className={styles.notice}>
-                  ◆ {SPECIAL_POINTS[meta.special].name}: {SPECIAL_POINTS[meta.special].description}, пока
-                  система ваша.
+                  ◆ {SPECIAL_POINTS[meta.special].name}: {SPECIAL_POINTS[meta.special].description},
+                  пока система ваша.
                 </p>
               )}
               {profile?.exploration?.surveyed.includes(selected) && (
@@ -1307,16 +1458,15 @@ export default function GalaxyGame() {
               )}
               {RELIC_IDS.includes(selected) && (
                 <p role="status">
-                  Инопланетная реликвия: +50% выпуска всех ресурсов на 10 смен, без суммирования. Затем утрата
-                  контроля и 144 смены блокировки.
+                  Инопланетная реликвия: +50% выпуска всех ресурсов на 10 смен, без суммирования.
+                  Затем утрата контроля и 144 смены блокировки.
                   {target.shieldUntil > serverNow &&
                     ` До ${new Date(target.shieldUntil).toLocaleString('ru-RU')}: ${target.relation === 'neutral' ? 'захват заблокирован' : 'активна'}.`}
                 </p>
               )}
               {target.pirate && (
                 <p>
-                  Пиратская база. Атаковать можно основным флотом, только если система прилегает к вашим
-                  колониям.
+                  Пиратская база. Сначала доставьте флотилию в систему. Дальний рейд без поддержки колоний получает штрафы.
                 </p>
               )}
               {profile && target.relation !== 'own' && (
@@ -1346,7 +1496,12 @@ export default function GalaxyGame() {
                           'Отказаться от этого форпоста без возврата ресурсов? Его инфраструктура и гарнизон будут потеряны, автоэкспансия приостановится. Домашняя колония останется.',
                         )
                       )
-                        void send({ op: 'sector', mode: 'abandon', sector: selected, strength: 1 });
+                        void send({
+                          op: 'sector',
+                          mode: 'abandon',
+                          sector: selected,
+                          strength: 1,
+                        });
                     }}
                   >
                     Отказаться от форпоста
@@ -1354,73 +1509,13 @@ export default function GalaxyGame() {
                 </>
               ) : (
                 <>
-                  {!target.pirate && (!profile?.fleet || !fleetCount(profile.fleet)) && (
-                    <>
-                      <label className={styles.strength}>
-                        Сила атаки
-                        <select
-                          aria-label="Сила атаки"
-                          value={Math.min(strength, (profile?.tech.fleet ?? 0) + 1)}
-                          onChange={(e) => setStrength(Number(e.target.value))}
-                        >
-                          {Array.from({ length: 1 + (profile?.tech.fleet ?? 0) }, (_, i) => (
-                            <option key={i} value={i + 1}>
-                              {i + 1}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <p
-                        className={
-                          Math.min(strength, (profile?.tech.fleet ?? 0) + 1) > target.garrison
-                            ? styles.connected
-                            : styles.warning
-                        }
-                      >
-                        {Math.min(strength, (profile?.tech.fleet ?? 0) + 1) > target.garrison
-                          ? 'Прогноз: захват форпоста'
-                          : 'Прогноз: атака будет отражена'}
-                      </p>
-                    </>
-                  )}
-                  {profile?.fleet && fleetCount(profile.fleet) > 0 ? (
-                    <button
-                      disabled={
-                        busy ||
-                        clockPending ||
-                        (target.pirate
-                          ? !owned.some((s) => GALAXY_NEIGHBORS[s.id].includes(selected))
-                          : !!sectorError(
-                              profile,
-                              { op: 'sector', mode: 'attack', sector: selected, strength: 1 },
-                              sectors,
-                              owner,
-                              serverNow,
-                            ))
-                      }
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            target.pirate
-                              ? 'Атаковать пиратскую базу? 80 кредитов и 2 снабжения на корабль. Потери необратимы.'
-                              : 'Отправить сохранённую боевую группу? Потери необратимы. Стоимость: 80 кредитов, 10 сплавов, 8 компонентов и до 2 снабжения на корабль (скидка доктрин).',
-                          )
-                        )
-                          void send({ op: 'battle', sector: selected });
-                      }}
-                    >
-                      Атаковать боевым флотом
-                    </button>
-                  ) : target.pirate ? (
-                    <p>Для атаки пиратов постройте основной боевой флот в разделе «Флот».</p>
-                  ) : (
-                    territory('attack')
-                  )}
                   <p>
-                    {target.pirate
-                      ? 'Победа уничтожает пиратскую базу и открывает систему для отдельной колонизации. Стоимость: 80 кредитов и 2 снабжения на корабль.'
-                      : 'Корабли и командиры: раздел «Флот». Экспедиции без кораблей не пробивают флот защитника. Боевой вылет стоит 80 кредитов, 10 сплавов, 8 компонентов и снабжение группы; действуют щит, готовность флота и лимит территорий.'}
+                    Сначала доставьте флотилию в эту систему. Рейды вне поддержки колоний разрешены:
+                    −35% урона, −20% прочности, повышенный расход снабжения.
                   </p>
+                  <button type="button" onClick={() => setView('navy')}>
+                    Управление флотилиями · перелёт и атака
+                  </button>
                 </>
               )}
               <div className={styles.factionSummary}>
@@ -1438,7 +1533,10 @@ export default function GalaxyGame() {
                         <i
                           key={color}
                           title={`${count} систем`}
-                          style={{ background: FACTION_COLORS[color], flex: count }}
+                          style={{
+                            background: FACTION_COLORS[color],
+                            flex: count,
+                          }}
                         />
                       ),
                   )}
@@ -1459,10 +1557,13 @@ export default function GalaxyGame() {
           <span className={styles.miniPlanet} />
           <span>
             <b>{profile ? 'Колония «Пионер»' : 'Обзор мира'}</b>
-            <small>{profile ? 'Домашняя система · не захватывается' : 'Карта и прогресс пилотов'}</small>
+            <small>
+              {profile ? 'Домашняя система · не захватывается' : 'Карта и прогресс пилотов'}
+            </small>
             {economy && (
               <small>
-                За смену: {signedAmount(economy.net.credits)} кр. · {signedAmount(economy.net.supplies)} снаб.
+                За смену: {signedAmount(economy.net.credits)} кр. ·{' '}
+                {signedAmount(economy.net.supplies)} снаб.
               </small>
             )}
           </span>
@@ -1501,7 +1602,9 @@ export default function GalaxyGame() {
               {nextShiftAt && shiftSeconds > 0
                 ? `Автосмена через ${shiftCountdown}`
                 : 'Расчёт автоматической смены…'}
-              <small>{online ? 'Доходы и расходы каждые 10 минут, даже вне игры' : 'Наблюдение'}</small>
+              <small>
+                {online ? 'Доходы и расходы каждые 10 минут, даже вне игры' : 'Наблюдение'}
+              </small>
             </p>
           )}
           {profile &&

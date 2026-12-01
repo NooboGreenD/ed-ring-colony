@@ -41,6 +41,7 @@ await db.exec(readFileSync('supabase/migrations/20261212090000_colonial_expansio
 await db.exec(readFileSync('supabase/migrations/20261213090000_colonial_administration_upgrades.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261214090000_colonial_router_ranks.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261215090000_colonial_exploration_relics.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261216090000_colonial_fleet_operations.sql', 'utf8'));
 const state = { db, userId: alice, log: [] };
 globalThis.cgService = pgliteClient(state);
 globalThis.cgUser = alice;
@@ -88,7 +89,7 @@ const post = (account, world, command) =>
 const claim = { op: 'sector', mode: 'claim', sector: 0, strength: 1 };
 async function reset() {
   await db.exec(
-    `TRUNCATE colonial_world_profiles CASCADE;INSERT INTO colonial_world_sectors(world_id,id) SELECT 1,generate_series(0,26109);UPDATE colonial_world_sectors SET owner=NULL,garrison=0,development=1,shield_until='epoch',version=1;UPDATE colonial_worlds SET revision=1;TRUNCATE colonial_world_events;`,
+    `TRUNCATE colonial_world_combats;TRUNCATE colonial_world_profiles CASCADE;INSERT INTO colonial_world_sectors(world_id,id) SELECT 1,generate_series(0,26109);UPDATE colonial_world_sectors SET owner=NULL,garrison=0,development=1,shield_until='epoch',version=1;UPDATE colonial_worlds SET revision=1;TRUNCATE colonial_world_events;`,
   );
   globalThis.cgUser = alice;
   globalThis.cgRate = true;
@@ -175,37 +176,11 @@ test('concurrent same-account purchases commit only once; malformed/forged inten
       400,
     );
 });
-test('PvP captures foreign territory without modifying the defender home, and current ranking drops', async () => {
-  await reset();
-  const a = freshEmpire();
-  a.tech.fleet = 5;
-  a.visible = true;
-  a.colony.stock.credits = 5000;
-  a.colony.stock.alloy = 1000;
-  a.colony.stock.parts = 1000;
-  const b = freshEmpire();
-  b.visible = true;
-  await seed(alice, a);
-  await seed(bob, b);
-  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE id=4', [alice]);
-  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=2 WHERE id=0', [bob]);
-  const initial = (await read()).body;
-  assert.equal(initial.world.sectors[0].relation, 'rival');
-  assert.equal(initial.world.sectors[0].name, 'Bob');
-  assert.equal(initial.world.leaderboard.find((r) => r.name === 'Bob').score, 140);
-  const response = await post(initial.account, initial.world, { ...claim, mode: 'attack', strength: 4 });
-  assert.equal(response.status, 200, JSON.stringify(response.body));
-  const current = (await read()).body;
-  assert.equal(current.world.sectors[0].relation, 'own');
-  assert.equal(current.world.sectors[0].garrison, 2);
-  assert.equal(current.world.leaderboard.find((r) => r.name === 'Bob').score, 0);
-  assert.ok(current.world.leaderboard.find((r) => r.isYou).score > 140);
-  const privateBob = (await db.query('SELECT document FROM colonial_world_profiles WHERE user_id=$1', [bob]))
-    .rows[0].document;
-  assert.deepEqual(privateBob, { ...b, colonizationRewards: [0] });
-  assert.ok(!JSON.stringify(current.world).includes(alice));
-  assert.ok(!JSON.stringify(current.world).includes(bob));
-  assert.ok(!JSON.stringify(current.world).includes('email'));
+test('legacy remote sector attack is rejected without cost or ownership change',async()=>{
+ await reset();const a=freshEmpire();a.tech.fleet=5;await seed(alice,a);await seed(bob);
+ await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE id=4',[alice]);await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=2 WHERE id=0',[bob]);
+ const before=(await read()).body;const result=await post(before.account,before.world,{...claim,mode:'attack',strength:4});assert.equal(result.status,400);assert.match(result.body.error,/флотили/);
+ const after=(await read()).body;assert.deepEqual(after.account,before.account);assert.equal(after.world.sectors[0].relation,'rival');
 });
 test('shield/cooldowns and economic pacing are server-enforced even for direct HTTP callers', async () => {
   await reset();
@@ -516,7 +491,7 @@ test('fleet battle atomically commits attacker and defender casualties; concurre
     b = freshEmpire();
   a.fleet = freshFleet();
   b.fleet = freshFleet();
-  a.fleet.ships.cruiser = 8;
+  a.operations={nextId:2,flotillas:[{id:1,name:'Ударная',location:0,ships:{frigate:0,cruiser:8,carrier:0,titan:0},formation:'balanced',commander:null}],active:[],history:[]};
   b.fleet.ships.frigate = 15;
   for (const p of [a, b]) for (const k in p.colony.stock) p.colony.stock[k] = 10000;
   b.fleet.commanders = [{ id: 1, specialty: 'warden', xp: 0 }];
@@ -531,19 +506,29 @@ test('fleet battle atomically commits attacker and defender casualties; concurre
     post(before.account, before.world, { op: 'battle', sector: 0 }),
   ]);
   assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  const live=(await read()).body;
+  assert.equal(live.account.profile.operations.active[0].record.frames.length,0);
+  assert.equal(live.account.profile.operations.history.length,0);
+  assert.equal(live.account.profile.operations.flotillas[0].ships.cruiser,8);
+  // Move only the authoritative test clock into the past; the GET worker must execute
+  // and atomically commit each due round, not receive a client result.
+  await db.exec(`UPDATE colonial_world_combats SET next_at=clock_timestamp()-interval '20 seconds',state=jsonb_set(jsonb_set(state,'{startedAt}',to_jsonb(floor(extract(epoch FROM clock_timestamp())*1000-22800)::bigint)),'{nextAt}',to_jsonb(floor(extract(epoch FROM clock_timestamp())*1000-20000)::bigint))`);
+  const after=(await read()).body;
+  assert.equal(after.account.profile.operations.active.length,0);
+  assert.equal(after.account.profile.operations.history.length,1);
   const defender = (
     await db.query('SELECT document,version FROM colonial_world_profiles WHERE world_id=1 AND user_id=$1', [
       bob,
     ])
   ).rows[0];
-  assert.equal(defender.version, 2);
+  assert.ok(defender.version>=3);
   assert.ok(defender.document.fleet.ships.frigate < 15);
   assert.equal(defender.document.fleet.commanders[0].xp, 20);
-  const after = (await read()).body;
   assert.equal(after.world.sectors[0].relation, 'own');
-  assert.ok(after.account.profile.fleet.ships.cruiser < 8);
+  assert.ok(after.account.profile.operations.flotillas[0].ships.cruiser < 8);
   assert.equal(after.account.profile.colony.stock.credits, 9920);
-  assert.equal(after.account.profile.fleet.reports.length, 1);
+  assert.equal(after.account.profile.operations.history[0].result,'victory');
+  assert.equal((await read()).body.account.profile.operations.history.length,1);
 });
 test('battle RPC rolls back both fleets when sector CAS fails and refuses stale defender versions', async () => {
   await reset();
@@ -1171,4 +1156,36 @@ test('all fifteen new civilian contracts persist through the real API and SQL CA
     assert.deepEqual(saved.world.sectors, initial.world.sectors);
     assert.equal((await post(initial.account, initial.world, { op: 'expedition', mission })).status, 409);
   }
+});
+
+test('flotilla reserve transfer is CAS fenced, rejects forged manifests and never duplicates ships',async()=>{
+ await reset();const {freshFleet}=await import('../../src/lib/colonialFleet.ts');const p=freshEmpire();p.fleet=freshFleet();p.fleet.ships.frigate=10;p.fleet.location=4;await seed(alice,p);await db.query('UPDATE colonial_world_sectors SET owner=$1 WHERE world_id=1 AND id=4',[alice]);
+ const initial=(await read()).body,command={op:'flotillaCreate',name:'Альфа',sector:4,ships:{frigate:6,cruiser:0,carrier:0,titan:0},formation:'balanced',commander:null};
+ const results=await Promise.all([post(initial.account,initial.world,command),post(initial.account,initial.world,command)]);assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+ const current=(await read()).body;assert.equal(current.account.profile.fleet.ships.frigate,4);assert.equal(current.account.profile.operations.flotillas.length,1);assert.equal(current.account.profile.operations.flotillas[0].ships.frigate,6);
+ assert.equal((await post(current.account,current.world,command)).status,400);assert.equal((await post(current.account,current.world,{...command,arrivesAt:0})).status,400);
+});
+test('storage research purchases all six caps through strict CAS and restores inventory above the old limit',async()=>{
+ await reset();const p=freshEmpire();p.tech.logistics=1;p.colony.stock.credits=50000;p.colony.stock.data=50000;await seed(alice,p);
+ for(let rank=1;rank<=6;rank++){const before=(await read()).body;const result=await post(before.account,before.world,{op:'research',tech:'warehouse'});assert.equal(result.status,200,JSON.stringify(result.body));assert.equal(result.body.account.profile.tech.warehouse,rank);}
+ await db.query("UPDATE colonial_world_profiles SET document=jsonb_set(document,'{colony,stock,credits}','2500000') WHERE world_id=1 AND user_id=$1",[alice]);const result=await read();assert.equal(result.status,200);assert.equal(result.body.account.profile.colony.stock.credits,2500000);assert.equal(result.body.account.profile.tech.warehouse,6);
+});
+
+test('live-round SQL rejects early/skipped rounds and stale participant CAS; browser roles cannot access controller state',async()=>{
+ await reset();const {freshFleet}=await import('../../src/lib/colonialFleet.ts'),{advanceCombat}=await import('../../src/lib/colonialFleetCombat.ts');
+ const p=freshEmpire(),d=freshEmpire();p.fleet=freshFleet();for(const k in p.colony.stock)p.colony.stock[k]=10000;
+ p.operations={nextId:2,flotillas:[{id:1,name:'Штурм',location:0,ships:{frigate:0,cruiser:0,carrier:0,titan:10},formation:'balanced',commander:null}],active:[],history:[]};
+ await seed(alice,p);await seed(bob,d);await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=1 WHERE world_id=1 AND id=0',[bob]);await db.query('UPDATE colonial_world_sectors SET owner=$1 WHERE world_id=1 AND id=4',[alice]);
+ const before=(await read()).body;assert.equal((await post(before.account,before.world,{op:'flotillaBattle',id:1,sector:0})).status,200);
+ const current=(await read()).body,battle=(await db.query('SELECT * FROM colonial_world_combats')).rows[0],defender=(await db.query('SELECT document,version FROM colonial_world_profiles WHERE world_id=1 AND user_id=$1',[bob])).rows[0],snap=(await globalThis.cgService.rpc('colonial_world_snapshot',{p_world_id:1})).data;
+ assert.deepEqual(current.world.battles,[0]);assert.ok(!JSON.stringify(current.world).includes(battle.id));
+ const step=advanceCombat(current.account.profile,defender.document,battle.state,snap.sectors,alice,battle.state.nextAt);
+ const args={p_world:1,p_id:battle.id,p_version:battle.version,p_user:alice,p_expected:current.account.version,p_defender:bob,p_defender_expected:defender.version,p_world_version:snap.revision,p_document:step.profile,p_defender_document:step.defender,p_state:step.state,p_sector:step.sector,p_start:false};
+ assert.ok((await globalThis.cgService.rpc('colonial_combat_commit',args)).error);
+ assert.equal((await globalThis.cgService.rpc('colonial_combat_commit',{...args,p_expected:0})).data,null);assert.equal((await globalThis.cgService.rpc('colonial_combat_commit',{...args,p_defender_expected:0})).data,null);
+ const skipped=structuredClone(step.state);skipped.duel.record.frames.push({...skipped.duel.record.frames[0],round:2});assert.ok((await globalThis.cgService.rpc('colonial_combat_commit',{...args,p_state:skipped})).error);
+ const saved=(await db.query('SELECT document,version FROM colonial_world_profiles WHERE world_id=1 AND user_id=$1',[alice])).rows[0];assert.equal(saved.version,current.account.version);assert.equal(saved.document.operations.history.length,0);
+ const signature='colonial_combat_commit(integer,uuid,integer,uuid,integer,uuid,integer,bigint,jsonb,jsonb,jsonb,jsonb,boolean)';
+ assert.equal((await db.query("SELECT has_function_privilege('authenticated',$1,'EXECUTE') allowed",[signature])).rows[0].allowed,false);
+ assert.equal((await db.query("SELECT has_table_privilege('anon','colonial_world_combats','SELECT') allowed")).rows[0].allowed,false);
 });
