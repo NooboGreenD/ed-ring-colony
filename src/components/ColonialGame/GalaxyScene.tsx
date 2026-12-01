@@ -1,6 +1,8 @@
 'use client';
 import { galaxyStarSprite } from '@/lib/colonialGalaxyVolume';
 import GalaxyAtmosphere from './GalaxyAtmosphere';
+import GalaxySky from './GalaxySky';
+import { ownershipCameraPose } from '@/lib/colonialGalaxyCamera';
 import SectorOverlay from './SectorOverlay';
 import type { RegionControl } from '@/lib/colonialSectors';
 import {
@@ -43,7 +45,7 @@ import SpecialPlaceIcon from './SpecialPlaceIcon';
 import { SPECIAL_SYSTEMS, SPECIAL_MARKERS, visibleSpecialMarkers } from '@/lib/colonialGalaxySpecialMarkers';
 import { FACTION_COLORS, NEUTRAL_COLOR } from './galaxyPalette';
 export type MapCommand = {
-  kind: 'in' | 'out' | 'reset' | 'focus' | 'left' | 'right' | 'up' | 'down';
+  kind: 'in' | 'out' | 'reset' | 'focus' | 'home' | 'left' | 'right' | 'up' | 'down';
   sequence: number;
 };
 class Boundary extends Component<{ children: ReactNode; onFailure: () => void }, { failed: boolean }> {
@@ -109,7 +111,8 @@ function Systems({
     return result;
   }, [sectors, ids]);
   return (
-    <points renderOrder={3}
+    <points
+      renderOrder={3}
       onClick={(e) => {
         const index = closestPoint(e.intersections);
         const id = index === undefined ? undefined : ids[index];
@@ -129,7 +132,16 @@ function Systems({
         <bufferAttribute attach="attributes-position" args={[positions, 3]} />
         <bufferAttribute attach="attributes-color" args={[colors, 3]} />
       </bufferGeometry>
-      <pointsMaterial size={0.48} map={sprite} alphaTest={.015} transparent depthWrite={false} vertexColors sizeAttenuation toneMapped={false} />
+      <pointsMaterial
+        size={0.48}
+        map={sprite}
+        alphaTest={0.015}
+        transparent
+        depthWrite={false}
+        vertexColors
+        sizeAttenuation
+        toneMapped={false}
+      />
     </points>
   );
 }
@@ -296,16 +308,30 @@ function Background({ sprite }: { sprite: DataTexture }) {
     }
     return new Float32Array(a);
   }, []);
+  const colors = useMemo(() => {
+    const colors = new Float32Array(positions.length),
+      base = new Color('#b1b5c2');
+    for (let i = 0; i < positions.length; i += 3) {
+      const radius = Math.hypot(positions[i], positions[i + 2]);
+      const fade = Math.max(0, Math.min(1, (180 - radius) / 45));
+      base
+        .clone()
+        .multiplyScalar(fade * fade * (3 - 2 * fade))
+        .toArray(colors, i);
+    }
+    return colors;
+  }, [positions]);
   return (
     <>
       <points raycast={() => null} renderOrder={-2}>
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[positions, 3]} />
+          <bufferAttribute attach="attributes-color" args={[colors, 3]} />
         </bufferGeometry>
         <pointsMaterial
-          color="#b1b5c2"
+          vertexColors
           map={sprite}
-          alphaTest={.015}
+          alphaTest={0.015}
           size={0.22}
           transparent
           opacity={0.22}
@@ -313,37 +339,38 @@ function Background({ sprite }: { sprite: DataTexture }) {
           depthWrite={false}
         />
       </points>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -7, 0]} raycast={() => null} renderOrder={-2}>
-        <planeGeometry args={[130, 130]} />
-        <shaderMaterial
-          transparent
-          depthWrite={false}
-          vertexShader={`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`}
-          fragmentShader={`varying vec2 vUv;void main(){vec2 p=(vUv-.5)*2.;float a=exp(-dot(p,p)*8.)*.22;vec3 c=mix(vec3(.28,.22,.18),vec3(.8,.58,.32),exp(-dot(p,p)*35.));gl_FragColor=vec4(c,a);}`}
-        />
-      </mesh>
     </>
   );
 }
-function Camera({ command, selected }: { command: MapCommand; selected: number }) {
+function Camera({ command, selected, owned }: { command: MapCommand; selected: number; owned: number[] }) {
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
   const { camera, invalidate, size } = useThree();
-  useEffect(() => {
-    if (!controls.current) return;
-    const fit = 1 / Math.min(1, size.width / size.height);
-    camera.position.set(0, 430 * fit, 150 * fit);
-    controls.current.target.set(0, 0, 0);
-    controls.current.update();
-    invalidate();
-  }, [camera, invalidate, size.width, size.height]);
+  const framed = useRef(false),
+    processed = useRef(0);
+  const ownedKey = owned.join(',');
   useEffect(() => {
     const c = controls.current;
-    if (!c || !command.sequence) return;
+    if (!c || framed.current) return;
+    const pose = ownershipCameraPose(owned, selected, size.width / size.height);
+    camera.position.set(...pose.position);
+    c.target.set(...pose.target);
+    c.update();
+    invalidate();
+    if (owned.length) framed.current = true;
+  }, [camera, invalidate, size.width, size.height, ownedKey]); // Initial open/first ownership, not each poll or selection.
+  useEffect(() => {
+    const c = controls.current;
+    if (!c || !command.sequence || processed.current === command.sequence) return;
+    processed.current = command.sequence;
     const offset = camera.position.clone().sub(c.target);
     if (command.kind === 'reset') {
       const fit = 1 / Math.min(1, size.width / size.height);
       c.target.set(0, 0, 0);
       camera.position.set(0, 430 * fit, 150 * fit);
+    } else if (command.kind === 'home') {
+      const pose = ownershipCameraPose(owned, selected, size.width / size.height);
+      camera.position.set(...pose.position);
+      c.target.set(...pose.target);
     } else if (command.kind === 'focus') {
       c.target.set(...POSITIONS[selected]);
       offset.normalize().multiplyScalar(18);
@@ -397,7 +424,13 @@ function SpecialPlaces({
       if (!visibility.has(s.id)) return [];
       point.set(...POSITIONS[s.id]).project(camera);
       if (point.z < -1 || point.z > 1) return [];
-      return [{ id: s.id, x: ((point.x + 1) * size.width) / 2, y: ((1 - point.y) * size.height) / 2 - 26 }];
+      return [
+        {
+          id: s.id,
+          x: ((point.x + 1) * size.width) / 2,
+          y: ((1 - point.y) * size.height) / 2 - 26,
+        },
+      ];
     });
     const ids = visibleSpecialMarkers(projected, size.width, size.height, selected).map((p) => p.id);
     const key = ids.join(',');
@@ -569,6 +602,7 @@ export default function GalaxyScene({
   onFailure: () => void;
   names?: Record<number, string>;
 }) {
+  const owned = useMemo(() => sectors.filter((s) => s.relation === 'own').map((s) => s.id), [sectors]);
   const sprite = useMemo(() => {
     const texture = new DataTexture(galaxyStarSprite(), 64, 64, RGBAFormat);
     texture.minFilter = texture.magFilter = LinearFilter;
@@ -582,7 +616,13 @@ export default function GalaxyScene({
         camera={{ position: [0, 430, 150], fov: 50, near: 0.1, far: 3000 }}
         dpr={[1, 1.5]}
         raycaster={{
-          params: { Points: { threshold: 0.6 }, Mesh: {}, Line: { threshold: 1 }, LOD: {}, Sprite: {} },
+          params: {
+            Points: { threshold: 0.6 },
+            Mesh: {},
+            Line: { threshold: 1 },
+            LOD: {},
+            Sprite: {},
+          },
         }}
         frameloop="demand"
         gl={{ antialias: true, alpha: false }}
@@ -593,26 +633,45 @@ export default function GalaxyScene({
       >
         <ContextHealth onFailure={onFailure} />
         <Suspense fallback={null}>
+          <GalaxySky />
           <Background sprite={sprite} />
           <GalaxyAtmosphere visibility={visibility} />
           {regions.length > 0 && <SectorOverlay regions={regions} />}
           <Routes selected={selected} lanes={lanes} visibility={visibility} />
           <Influence regions={influence} labels={labels} />
-          <Systems sprite={sprite} visibility={visibility} sectors={sectors} onSelect={onSelect} onHover={onHover} />
-          <mesh position={POSITIONS[selected]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null} renderOrder={3}>
+          <Systems
+            sprite={sprite}
+            visibility={visibility}
+            sectors={sectors}
+            onSelect={onSelect}
+            onHover={onHover}
+          />
+          <mesh
+            position={POSITIONS[selected]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            raycast={() => null}
+            renderOrder={3}
+          >
             <torusGeometry args={[0.8, 0.05, 6, 32]} />
             <meshBasicMaterial color="#e67e22" toneMapped={false} transparent depthWrite={false} />
           </mesh>
           {labels && visibility.has(CORE_ID) && (
             <Html position={[0, 2, 0]} center zIndexRange={[2, 0]} style={{ pointerEvents: 'none' }}>
-              <span style={{ color: '#dac998', fontSize: 10, whiteSpace: 'nowrap', background: '#141719dd' }}>
+              <span
+                style={{
+                  color: '#dac998',
+                  fontSize: 10,
+                  whiteSpace: 'nowrap',
+                  background: '#141719dd',
+                }}
+              >
                 Общий центр · 10 рукавов
               </span>
             </Html>
           )}
           <SpecialPlaces visibility={visibility} selected={selected} names={names} onSelect={onSelect} />
           <Labels visibility={visibility} selected={selected} hover={hover} enabled={labels} names={names} />
-          <Camera command={command} selected={selected} />
+          <Camera command={command} selected={selected} owned={owned} />
         </Suspense>
       </Canvas>
     </Boundary>

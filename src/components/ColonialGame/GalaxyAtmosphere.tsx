@@ -54,7 +54,7 @@ void main(){
         ? `
     float visible=texture2D(sight,p.xz*.5+.5).r;
     float vertical=(1.-smoothstep(.15,1.,abs(p.y)+(.5-noiseValue)*.45))*(1.-smoothstep(.88,1.,abs(p.y)));
-    float disk=1.-smoothstep(.88,1.,length(p.xz));
+    float disk=1.-smoothstep(.65,1.,length(p.xz));
     float density=(1.-visible)*vertical*disk*(.42+.58*noiseValue);
     vec3 shade=mix(vec3(.012,.022,.042),vec3(.038,.058,.095),noiseValue*.65+(p.y*.5+.5)*.35);
     float alpha=1.-exp(-density*worldStep*.11);

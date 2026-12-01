@@ -1,68 +1,51 @@
 'use client';
 import { useMemo } from 'react';
-import { REGION_SIZE, type RegionControl } from '@/lib/colonialSectors';
+import { DoubleSide } from 'three';
+import { REGION_RADIUS, regionVertices, type RegionControl } from '@/lib/colonialSectors';
+import { FOG_HALF_HEIGHT } from '@/lib/colonialGalaxyVolume';
 import { FACTION_COLORS } from './galaxyPalette';
-/** One line batch for the spatial partition; a plane only for completely controlled regions. */
+
+/** Hexagonal prisms enclose the full disk; one line batch, no selectable walls. */
 export default function SectorOverlay({ regions }: { regions: RegionControl[] }) {
   const positions = useMemo(
     () =>
       new Float32Array(
-        regions.flatMap((s) => {
-          const x = s.x / 14,
-            z = s.y / 14,
-            d = REGION_SIZE / 14,
-            y = -3.4;
-          return [
-            x,
-            y,
-            z,
-            x + d,
-            y,
-            z,
-            x + d,
-            y,
-            z,
-            x + d,
-            y,
-            z + d,
-            x + d,
-            y,
-            z + d,
-            x,
-            y,
-            z + d,
-            x,
-            y,
-            z + d,
-            x,
-            y,
-            z,
-          ];
+        regions.flatMap((region) => {
+          const corners = regionVertices(region).map(([x, z]) => [x / 14, z / 14]);
+          return corners.flatMap(([x, z], i) => {
+            const [nx, nz] = corners[(i + 1) % 6],
+              h = FOG_HALF_HEIGHT;
+            return [x, -h, z, nx, -h, nz, x, h, z, nx, h, nz, x, -h, z, x, h, z];
+          });
         }),
       ),
     [regions],
   );
   return (
-    <group>
-      <lineSegments>
+    <group name="hexagonal-sector-prisms">
+      <lineSegments raycast={() => null}>
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[positions, 3]} />
         </bufferGeometry>
-        <lineBasicMaterial color="#7291a2" transparent opacity={0.15} depthWrite={false} />
+        <lineBasicMaterial color="#7291a2" transparent opacity={0.16} depthWrite={false} />
       </lineSegments>
       {regions
         .filter((s) => s.owner !== null)
-        .map((s) => (
+        .map((region) => (
           <mesh
-            key={s.id}
-            position={[(s.x + REGION_SIZE / 2) / 14, -3.5, (s.y + REGION_SIZE / 2) / 14]}
-            rotation={[-Math.PI / 2, 0, 0]}
+            key={region.id}
+            name="controlled-hex-sector"
+            position={[region.x / 14, 0, region.y / 14]}
+            raycast={() => null}
           >
-            <planeGeometry args={[REGION_SIZE / 14, REGION_SIZE / 14]} />
+            <cylinderGeometry
+              args={[REGION_RADIUS / 14, REGION_RADIUS / 14, FOG_HALF_HEIGHT * 2, 6, 1, true]}
+            />
             <meshBasicMaterial
-              color={FACTION_COLORS[Number(s.owner)]}
+              side={DoubleSide}
+              color={FACTION_COLORS[Number(region.owner)]}
               transparent
-              opacity={0.13}
+              opacity={0.045}
               depthWrite={false}
             />
           </mesh>

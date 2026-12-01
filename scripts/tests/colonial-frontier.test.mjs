@@ -26,7 +26,8 @@ import {
 import {
   GALACTIC_REGIONS,
   SYSTEM_REGION,
-  REGION_SIZE,
+  regionAt,
+  regionVertices,
   sectorControl,
   influenceIncome,
   publicInfluenceRows,
@@ -191,8 +192,12 @@ test('geographic sectors partition all 26110 stable system IDs exactly once', ()
   for (const region of GALACTIC_REGIONS)
     for (const id of region.systems) {
       assert.equal(SYSTEM_REGION[id], region.id);
-      assert.ok(GALAXY[id].x >= region.x && GALAXY[id].x < region.x + REGION_SIZE);
-      assert.ok(GALAXY[id].y >= region.y && GALAXY[id].y < region.y + REGION_SIZE);
+      assert.deepEqual(regionAt(GALAXY[id].x,GALAXY[id].y),{q:region.q,r:region.r});
+      const vertices=regionVertices(region), point=GALAXY[id];
+      for(let i=0;i<6;i++) {
+        const [x,y]=vertices[i], [nx,ny]=vertices[(i+1)%6];
+        assert.ok((nx-x)*(point.y-y)-(ny-y)*(point.x-x)>=-1e-6,'system inside its displayed hex');
+      }
     }
 });
 test('80% uses ALL systems; any rival vetoes influence, removal restores it; no ownership/XP transfer', () => {
