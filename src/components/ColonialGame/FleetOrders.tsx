@@ -1,4 +1,5 @@
 'use client';
+import { fleetAway } from '@/lib/colonialFleetManeuvers';
 import { useEffect, useState } from 'react';
 import { SHIPS, freshFleet, fleetCount, type Ship } from '@/lib/colonialFleet';
 import {
@@ -42,6 +43,7 @@ export default function FleetOrders({
     home: null,
   };
   const [plan, setPlan] = useState<FleetPlan>(saved);
+  const savedKey=JSON.stringify(saved);
   useEffect(() => {
     setPlan(
       profile.fleet?.plan ?? {
@@ -50,7 +52,7 @@ export default function FleetOrders({
         home: null,
       },
     );
-  }, [profile.fleet]);
+  }, [savedKey]);
   const available = fleetAvailable(fleet, now),
     force = selectedTaskForce({ ...fleet, plan }, now);
   const power = taskForcePower(force, profile.tech.weapons, profile.tech.armor, plan.formation);
@@ -61,7 +63,7 @@ export default function FleetOrders({
   const valid = (Object.keys(SHIPS) as Ship[]).every(
     (k) => Number.isInteger(plan.ships[k]) && plan.ships[k] >= 0 && plan.ships[k] <= available[k],
   );
-  const cooldown = now < profile.expeditionReadyAt;
+  const cooldown = now < profile.expeditionReadyAt || fleetAway(fleet,now);
   return (
     <section className={styles.fleetOrders} aria-label="Управление боевой группой">
       <header className={styles.heading}>
@@ -233,7 +235,7 @@ export default function FleetOrders({
             onClick={() => {
               if (
                 window.confirm(
-                  `Отправить ${fleetCount(force)} кораблей к ${GALAXY[selected].name}? Потери необратимы. Стоимость: 80 кредитов, 10 сплавов, 8 компонентов. Сервер проверит маршрут и щит.`,
+                  `Отправить ${fleetCount(force)} кораблей к ${GALAXY[selected].name}? Потери необратимы. Стоимость: 80 кредитов, 10 сплавов, 8 компонентов и снабжение боевой группы (2 на корабль до скидок доктрин). Сервер проверит маршрут и щит.`,
                 )
               )
                 send({ op: 'battle', sector: selected });

@@ -1,16 +1,20 @@
+import { navyBonuses, validNavyResearch } from './colonialNavyResearch.ts';
 import {
-  validFleetOrders,
-  FORMATIONS,
-  type Formation,
-  type FleetPlan,
-  type FleetDeployment,
-} from './colonialFleetOrders.ts';
+  tacticalBattle,
+  validBattleOrders,
+  validBattleRecord,
+  COMMANDER_TALENTS,
+  type CommanderTalent,
+  type BattleOrders,
+  type BattleRecord,
+} from './colonialTacticalBattle.ts';
+import { validFleetVoyage, type FleetVoyage } from './colonialFleetManeuvers.ts';
+import { validFleetOrders, type FleetPlan, type FleetDeployment } from './colonialFleetOrders.ts';
 import { productionReport, type GameState, type Stock, type Resource } from './colonialGame.ts';
 export function shipyardOperational(s: GameState) {
   const report = productionReport(s);
   return (
-    s.integrity >= 40 &&
-    s.sites.some((b, i) => b === 'factory' && s.enabled[i] && !report.idle.includes(i))
+    s.integrity >= 40 && s.sites.some((b, i) => b === 'factory' && s.enabled[i] && !report.idle.includes(i))
   );
 }
 export const SHIPS = {
@@ -54,8 +58,20 @@ export const SPECIALTIES = {
   engineer: 'Инженер',
 } as const;
 export type Specialty = keyof typeof SPECIALTIES;
-export type Commander = { id: number; specialty: Specialty; xp: number };
+export type Commander = {
+  id: number;
+  specialty: Specialty;
+  xp: number;
+  talent?: CommanderTalent;
+  talentRank?: number;
+};
 export type Fleet = {
+  research?: string[];
+  tactics?: BattleOrders;
+  lastBattle?: BattleRecord;
+  location?: number;
+  detachment?: Record<Ship, number>;
+  voyage?: FleetVoyage;
   plan?: FleetPlan;
   deployment?: FleetDeployment;
   ships: Record<Ship, number>;
@@ -81,10 +97,20 @@ export function fleetPower(f: Fleet, weapons: number, armor: number) {
   const hull = Object.entries(f.ships).reduce((n, [k, v]) => n + SHIPS[k as Ship].hull * v, 0);
   return {
     attack: Math.floor(
-      attack * (1 + weapons * 0.08 + level * (c?.specialty === 'assault' ? 0.05 : 0.02)),
+      attack *
+        (1 +
+          weapons * 0.08 +
+          level * (c?.specialty === 'assault' ? 0.05 : 0.02) +
+          navyBonuses(f).attack +
+          (c?.talent === 'gunnery' ? (c.talentRank ?? 0) * 0.03 : 0)),
     ),
     defense: Math.floor(
-      hull * (1 + armor * 0.08 + level * (c?.specialty === 'warden' ? 0.05 : 0.02)),
+      hull *
+        (1 +
+          armor * 0.08 +
+          level * (c?.specialty === 'warden' ? 0.05 : 0.02) +
+          navyBonuses(f).hull +
+          (c?.talent === 'guardian' ? (c.talentRank ?? 0) * 0.03 : 0)),
     ),
   };
 }
@@ -101,85 +127,8 @@ export function advanceFleet(f: Fleet, ready: boolean) {
     return [];
   });
 }
-function casualties(
-  f: Fleet,
-  damage: number,
-  armor: number,
-  doctrine = 0,
-  survival = 0,
-  formation: Formation = 'balanced',
-) {
-  const c = fleetCommander(f),
-    level = c ? commanderLevel(c) : 0;
-  let losses = 0;
-  for (const key of Object.keys(SHIPS) as Ship[]) {
-    const hull =
-      SHIPS[key].hull *
-      FORMATIONS[formation].hull *
-      (1 +
-        armor * 0.08 +
-        doctrine * 0.1 +
-        survival * 0.03 +
-        level * (c?.specialty === 'engineer' ? 0.06 : 0.02));
-    const lost = Math.min(f.ships[key], Math.floor(damage / hull));
-    f.ships[key] -= lost;
-    damage -= lost * hull;
-    losses += lost;
-  }
-  return losses;
-}
-/** Simultaneous, deterministic losses. No client-provided outcome, seed or rewards. */
-export function fleetBattle(
-  attacker: Fleet,
-  defender: Fleet,
-  tech: {
-    weapons: number;
-    armor: number;
-    doctrine?: number;
-    survival?: number;
-    formation?: Formation;
-  },
-  enemyTech: {
-    weapons: number;
-    armor: number;
-    doctrine?: number;
-    survival?: number;
-    formation?: Formation;
-  },
-  garrison: number,
-) {
-  if (!fleetCount(attacker)) throw Error('В строю нет кораблей.');
-  const a = fleetPower(attacker, tech.weapons, tech.armor),
-    d = fleetPower(defender, enemyTech.weapons, enemyTech.armor);
-  a.attack = Math.floor(a.attack * FORMATIONS[tech.formation ?? 'balanced'].attack);
-  d.attack = Math.floor(d.attack * FORMATIONS[enemyTech.formation ?? 'balanced'].attack);
-  const defense =
-    Math.floor(d.defense * FORMATIONS[enemyTech.formation ?? 'balanced'].hull) + garrison * 15;
-  const attackLoss = casualties(
-      attacker,
-      (d.attack + garrison * 15) * 0.6,
-      tech.armor,
-      tech.doctrine,
-      tech.survival,
-      tech.formation,
-    ),
-    defenseLoss = casualties(
-      defender,
-      a.attack * 0.6,
-      enemyTech.armor,
-      enemyTech.doctrine,
-      enemyTech.survival,
-      enemyTech.formation,
-    );
-  const won = a.attack > defense && fleetCount(attacker) > 0;
-  for (const f of [attacker, defender]) {
-    const c = fleetCommander(f);
-    if (c) c.xp = Math.min(900, c.xp + 20);
-  }
-  const report = `${won ? 'Победа атакующего' : 'Атака отражена'} · мощь ${a.attack} / ${defense} · потери: атакующий ${attackLoss}, защитник ${defenseLoss}.`;
-  for (const f of [attacker, defender]) f.reports = [report, ...f.reports].slice(0, 12);
-  return { won, report };
-}
+/** Shared server-authoritative tactical engine; retained public entry point for old saves. */
+export const fleetBattle = tacticalBattle;
 export function validFleet(raw: unknown): boolean {
   if (raw === undefined) return true;
   if (!raw || typeof raw !== 'object') return false;
@@ -189,6 +138,10 @@ export function validFleet(raw: unknown): boolean {
   return (
     !!f.ships &&
     validFleetOrders(f) &&
+    validFleetVoyage(f) &&
+    validNavyResearch(f.research) &&
+    (f.tactics === undefined || validBattleOrders(f.tactics)) &&
+    validBattleRecord(f.lastBattle) &&
     Object.keys(f.ships).length === 4 &&
     (Object.keys(SHIPS) as Ship[]).every((k) => integer(f.ships[k], 0, 1000)) &&
     Array.isArray(f.queue) &&
@@ -201,9 +154,7 @@ export function validFleet(raw: unknown): boolean {
         integer(q.eta, 1, SHIPS[q.ship].turns),
     ) &&
     (Object.keys(SHIPS) as Ship[]).every(
-      (k) =>
-        f.ships[k] + f.queue.filter((q) => q.ship === k).reduce((n, q) => n + q.quantity, 0) <=
-        1000,
+      (k) => f.ships[k] + f.queue.filter((q) => q.ship === k).reduce((n, q) => n + q.quantity, 0) <= 1000,
     ) &&
     Array.isArray(f.commanders) &&
     f.commanders.length <= 3 &&
@@ -212,7 +163,12 @@ export function validFleet(raw: unknown): boolean {
         c &&
         integer(c.id, 1, 3) &&
         Object.hasOwn(SPECIALTIES, c.specialty) &&
-        integer(c.xp, 0, 900),
+        integer(c.xp, 0, 900) &&
+        ((c.talent === undefined && c.talentRank === undefined) ||
+          (typeof c.talent === 'string' &&
+            Object.hasOwn(COMMANDER_TALENTS, c.talent) &&
+            integer(c.talentRank, 1, 3) &&
+            c.talentRank! <= commanderLevel(c))),
     ) &&
     new Set(f.commanders.map((c) => c.id)).size === f.commanders.length &&
     (f.assigned === null || f.commanders.some((c) => c.id === f.assigned)) &&

@@ -516,7 +516,7 @@ test('fleet battle atomically commits attacker and defender casualties; concurre
   a.fleet = freshFleet();
   b.fleet = freshFleet();
   a.fleet.ships.cruiser = 8;
-  b.fleet.ships.frigate = 10;
+  b.fleet.ships.frigate = 15;
   for (const p of [a, b]) for (const k in p.colony.stock) p.colony.stock[k] = 10000;
   b.fleet.commanders = [{ id: 1, specialty: 'warden', xp: 0 }];
   b.fleet.assigned = 1;
@@ -536,7 +536,7 @@ test('fleet battle atomically commits attacker and defender casualties; concurre
     ])
   ).rows[0];
   assert.equal(defender.version, 2);
-  assert.ok(defender.document.fleet.ships.frigate < 10);
+  assert.ok(defender.document.fleet.ships.frigate < 15);
   assert.equal(defender.document.fleet.commanders[0].xp, 20);
   const after = (await read()).body;
   assert.equal(after.world.sectors[0].relation, 'own');

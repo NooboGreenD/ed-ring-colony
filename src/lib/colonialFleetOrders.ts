@@ -1,11 +1,5 @@
-import {
-  SHIPS,
-  freshFleet,
-  fleetCount,
-  fleetPower,
-  type Fleet,
-  type Ship,
-} from './colonialFleet.ts';
+import { fleetInTransit } from './colonialFleetManeuvers.ts';
+import { SHIPS, freshFleet, fleetCount, fleetPower, type Fleet, type Ship } from './colonialFleet.ts';
 import { GALAXY_SIZE, GALAXY_NEIGHBORS } from './colonialGalaxyMap.ts';
 export const FORMATIONS = {
   balanced: { name: 'Линия', description: 'Сбалансированные удар и защита.', attack: 1, hull: 1 },
@@ -35,15 +29,45 @@ export const fleetAvailable = (f: Fleet, now: number): ShipManifest =>
   Object.fromEntries(
     (Object.keys(SHIPS) as Ship[]).map((k) => [
       k,
-      f.ships[k] - (f.deployment && f.deployment.returnsAt > now ? f.deployment.ships[k] : 0),
+      f.ships[k] -
+        (fleetInTransit(f, now) ? f.voyage!.ships[k] : 0) -
+        (f.deployment && f.deployment.returnsAt > now ? f.deployment.ships[k] : 0),
     ]),
   ) as ShipManifest;
+/** A relocated strike group defends only its station; home reserves retain legacy network defence. */
+export function fleetDefenseShips(f: Fleet, now: number, target: number): ShipManifest {
+  if (!f.detachment || (target === f.location && f.location === f.plan?.home)) return fleetAvailable(f, now);
+  return Object.fromEntries(
+    (Object.keys(SHIPS) as Ship[]).map((k) => [
+      k,
+      target === f.location
+        ? Math.max(
+            0,
+            f.detachment![k] -
+              (f.deployment && f.deployment.returnsAt > now ? f.deployment.ships[k] : 0) -
+              (fleetInTransit(f, now) ? f.voyage!.ships[k] : 0),
+          )
+        : f.ships[k] - f.detachment![k],
+    ]),
+  ) as ShipManifest;
+}
 export function selectedTaskForce(f: Fleet, now: number) {
   const available = fleetAvailable(f, now);
   const ships = Object.fromEntries(
     (Object.keys(SHIPS) as Ship[]).map((k) => [
       k,
-      Math.min(available[k], f.plan?.ships[k] ?? available[k]),
+      Math.min(
+        available[k],
+        f.detachment
+          ? Math.max(
+              0,
+              f.detachment[k] -
+                (fleetInTransit(f, now) ? f.voyage!.ships[k] : 0) -
+                (f.deployment && f.deployment.returnsAt > now ? f.deployment.ships[k] : 0),
+            )
+          : available[k],
+        f.plan?.ships[k] ?? available[k],
+      ),
     ]),
   ) as ShipManifest;
   return {
@@ -51,14 +75,11 @@ export function selectedTaskForce(f: Fleet, now: number) {
     ships,
     commanders: structuredClone(f.commanders),
     assigned: f.assigned,
+    research: f.research,
+    tactics: f.tactics,
   };
 }
-export function taskForcePower(
-  f: Fleet,
-  weapons: number,
-  armor: number,
-  formation: Formation = 'balanced',
-) {
+export function taskForcePower(f: Fleet, weapons: number, armor: number, formation: Formation = 'balanced') {
   const power = fleetPower(f, weapons, armor),
     m = FORMATIONS[formation];
   return {
@@ -66,10 +87,17 @@ export function taskForcePower(
     defense: Math.floor(power.defense * m.hull),
   };
 }
-export function applyTaskForceLosses(total: Fleet, before: Fleet, after: Fleet) {
-  for (const key of Object.keys(SHIPS) as Ship[])
-    total.ships[key] -= before.ships[key] - after.ships[key];
+export function applyTaskForceLosses(total: Fleet, before: Fleet, after: Fleet, detached = true) {
+  for (const key of Object.keys(SHIPS) as Ship[]) {
+    const lost = before.ships[key] - after.ships[key];
+    total.ships[key] -= lost;
+    if (detached && total.detachment) {
+      const locked = total.voyage?.ships[key] ?? total.deployment?.ships[key] ?? 0;
+      total.detachment[key] = Math.max(locked, total.detachment[key] - lost);
+    }
+  }
   total.commanders = after.commanders;
+  if (after.lastBattle) total.lastBattle = structuredClone(after.lastBattle);
   total.reports = [after.reports[0], ...total.reports].filter((s): s is string => !!s).slice(0, 12);
 }
 export function validManifest(raw: unknown) {
@@ -91,6 +119,10 @@ const validHome = (n: unknown) =>
   n === null || (Number.isInteger(n) && Number(n) >= 0 && Number(n) < GALAXY_SIZE);
 export function validFleetOrders(f: Fleet) {
   return (
+    (f.detachment === undefined ||
+      (validManifest(f.detachment) &&
+        f.location !== undefined &&
+        (Object.keys(SHIPS) as Ship[]).every((k) => f.detachment![k] <= f.ships[k]))) &&
     (f.plan === undefined ||
       (!!f.plan &&
         validManifest(f.plan.ships) &&
@@ -128,8 +160,7 @@ export function fleetSupplyRoute(
     const id = queue[i];
     if (GALAXY_NEIGHBORS[id].includes(target)) {
       const route: number[] = [];
-      for (let at: number | null = id; at !== null; at = previous.get(at) ?? null)
-        route.unshift(at);
+      for (let at: number | null = id; at !== null; at = previous.get(at) ?? null) route.unshift(at);
       return route;
     }
     for (const next of GALAXY_NEIGHBORS[id])

@@ -6,6 +6,7 @@ import { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import dynamic from "next/dynamic";
 import { readAllRows } from '@/lib/readAllRows';
 import { RoutePagination, useRoutePagination } from '@/components/Admin/RoutePagination';
+import ColonialBattleLab from '@/components/Admin/ColonialBattleLab';
 import AdminNavigation, { ADMIN_ONLY_TABS, isAdminTab, type AdminTab } from "@/components/Admin/AdminNavigation";
 import { decideAccess, type AccessHint } from '@/lib/adminAccess';
 
@@ -1035,6 +1036,7 @@ export default function AdminPage() {
       )}
       {tab === 'billing' && <BillingDashboard currentUser={me} />}
       {tab === 'monitor' && role === 'admin' && <ServerMonitorTab />}
+      {tab === 'colonial-battle' && role === 'admin' && <ColonialBattleLab />}
       {tab === 'galaxy' && role === 'admin' && <GalaxyCatalogTab />}
       {tab === 'powerplay' && role === 'admin' && <PowerplayAdminTab />}
       {tab === 'factions' && role === 'admin' && <FactionsAdminTab />}

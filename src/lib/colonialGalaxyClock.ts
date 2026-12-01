@@ -1,3 +1,4 @@
+import { settleFleetVoyage } from './colonialFleetManeuvers';
 import { settleExpeditionReturns } from './colonialExpeditions';
 import type { createServiceClient } from './supabaseServer';
 import {
@@ -40,8 +41,9 @@ export async function settleEmpireClock(svc: Service, user: string, now = Date.n
     const account = await clockAccount(svc, user, worldId);
     if (!account) return { account: null, shifts: 0 };
     if (account.nextShiftAt > now) {
-      const arrival = settleExpeditionReturns(account.profile, now);
-      if (!arrival.completed) return { account, shifts: 0 };
+      const arrival = settleExpeditionReturns(structuredClone(account.profile), now);
+      const fleetArrived=arrival.profile.fleet ? settleFleetVoyage(arrival.profile.fleet,now) : false;
+      if (!arrival.completed && !fleetArrived) return { account, shifts: 0 };
       const snap = await galaxySnapshot(svc, worldId);
       const saved = await svc.rpc('colonial_world_commit', {
         p_world_id: worldId,

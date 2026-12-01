@@ -1,5 +1,6 @@
 import { nextEvent, type Resource } from '../../src/lib/colonialGame';
 import { freshFleet } from '../../src/lib/colonialFleet';
+import { freshLabSide, runBattleScenario } from '../../src/lib/colonialBattleLab';
 import { DYSON_REQUIRED, DYSON_STAGES } from '../../src/lib/colonialMegastructures';
 import { NEUTRAL_COLOR } from '../../src/lib/colonialGalaxyPalette';
 import { galaxyVisibility } from '../../src/lib/colonialGalaxyVisibility';
@@ -681,7 +682,7 @@ test('Real fleet combat UI sends one battle intent and displays actual losses', 
     page
       .locator('section')
       .filter({ has: page.getByRole('heading', { name: 'Развитие флота', exact: true }) })
-      .getByText(/Победа атакующего · мощь.*потери/),
+      .getByRole('heading', {name:'Прорыв обороны',exact:true}),
   ).toBeVisible();
   expect(f.commands.filter((c) => c.op === 'battle').length).toBe(1);
 });
@@ -2390,3 +2391,83 @@ for (const width of [390,1440]) {
     expect(errors).toEqual([]);
   });
 }
+
+for (const width of [390,1440]) {
+  test(`Navy doctrines, commander talent and real map redeployment at ${width}px`,async({page,baseURL})=>{
+    test.setTimeout(120000);
+    await page.setViewportSize({width,height:1000});
+    const errors:string[]=[];page.on('pageerror',(e)=>errors.push(e.message));
+    const p=freshEmpire();for(const k of Object.keys(p.colony.stock))p.colony.stock[k as keyof typeof p.colony.stock]=10000;
+    p.fleet=freshFleet();p.fleet.ships.frigate=12;p.fleet.commanders=[{id:1,specialty:'assault',xp:100}];p.fleet.assigned=1;
+    p.fleet.plan={ships:{frigate:6,cruiser:0,carrier:0,titan:0},formation:'balanced',home:0};
+    const f=await fixture(page,baseURL!,{profile:p,owned:[0,4],noWebgl:width===390});
+    await page.getByRole('button',{name:'Флот',exact:true}).click();
+    await page.getByRole('button',{name:/Доктрины флота ·/}).click();
+    const research=page.getByRole('region',{name:'Доктрины адмиралтейства'});
+    await expect(research.locator('[data-navy-research]')).toHaveCount(36);
+    await research.locator('[data-navy-research="weapons-1"]').click();
+    await research.getByRole('button',{name:'Исследовать доктрину',exact:true}).click();
+    await expect.poll(()=>f.worlds.get(1)!.account!.profile.fleet!.research).toEqual(['weapons-1']);
+    expect(f.worlds.get(1)!.account!.profile.colony.stock.data).toBe(10000);
+    await page.screenshot({path:`.cache/navy-doctrines-${width}.png`,fullPage:true});
+    await page.getByRole('button',{name:'⋀ Флотилия',exact:true}).click();
+    await page.getByRole('button',{name:/^Артиллерист · 0\/3/}).click();
+    await expect.poll(()=>f.worlds.get(1)!.account!.profile.fleet!.commanders[0].talent).toBe('gunnery');
+    await page.getByRole('combobox',{name:'Манёвр фазы 1'}).selectOption('evasive');
+    await page.getByRole('button',{name:'Сохранить тактические приказы',exact:true}).click();
+    await expect.poll(()=>f.worlds.get(1)!.account!.profile.fleet!.tactics?.maneuvers[0]).toBe('evasive');
+    await page.getByRole('button',{name:'Управлять на карте ↗',exact:true}).click();
+    await selectSystem(page,4);
+    page.once('dialog',(d)=>d.dismiss());
+    await page.getByRole('button',{name:/Переместить флотилию в выбранную систему/}).click();expect(f.writes).toBe(3);
+    page.once('dialog',(d)=>d.accept());
+    await page.getByRole('button',{name:/Переместить флотилию в выбранную систему/}).click();
+    await expect.poll(()=>f.worlds.get(1)!.account!.profile.fleet!.voyage?.route).toEqual([0,4]);
+    if(width===390) await expect(page.locator('[data-player-flotilla]')).toHaveCount(1);
+    else await expect(page.getByText('⋀ Флотилия · в пути',{exact:true})).toHaveCount(1);
+    await page.screenshot({path:`.cache/navy-route-${width}.png`,fullPage:true});
+    const eta=f.worlds.get(1)!.account!.profile.fleet!.voyage!.arrivesAt;
+    await page.clock.setSystemTime(eta+1000);
+    await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+    await expect.poll(()=>f.worlds.get(1)!.account!.profile.fleet!.location).toBe(4);
+    expect(f.worlds.get(1)!.account!.profile.fleet!.ships.frigate).toBe(12);
+    await page.getByRole('button',{name:'Флот',exact:true}).click();
+    await page.screenshot({path:`.cache/navy-bridge-${width}.png`,fullPage:true});
+    expect(f.commands.map((c)=>c.op)).toEqual(['navyResearch','commanderTalent','fleetTactics','fleetMove']);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);expect(errors).toEqual([]);
+  });
+  test(`Tactical 3D protocol playback is read-only with context-loss fallback at ${width}px`,async({page,baseURL})=>{
+    test.setTimeout(120000);await page.setViewportSize({width,height:1000});
+    const errors:string[]=[];page.on('pageerror',(e)=>errors.push(e.message));page.on('console',(m)=>{if(m.type()==='error'&&/shader|THREE|WebGL|GL_INVALID/i.test(m.text()))errors.push(m.text());});
+    const p=freshEmpire();p.fleet=freshFleet();p.fleet.lastBattle=runBattleScenario({attacker:freshLabSide(),defender:freshLabSide(),garrison:2}).record;
+    const f=await fixture(page,baseURL!,{profile:p,owned:[0]});const before=structuredClone(f.worlds.get(1)!.account!.profile);
+    await page.getByRole('button',{name:'Флот',exact:true}).click();await page.getByRole('button',{name:'⚔ Тактический бой',exact:true}).click();
+    const stage=page.getByLabel('Трёхмерный тактический бой флотов',{exact:true});await expect(stage).toBeVisible();
+    const replay=page.getByRole('region',{name:'Протокол тактического боя'});
+    await replay.getByRole('button',{name:'Раунд 1',exact:true}).click();await expect(page.locator('[data-battle-round]')).toHaveAttribute('data-battle-round','1');
+    await page.screenshot({path:`.cache/navy-battle-${width}.png`,fullPage:true});
+    await replay.getByRole('button',{name:'Воспроизвести',exact:true}).click();await page.clock.runFor(1600);await replay.getByRole('button',{name:'Пауза',exact:true}).click();
+    await stage.locator('canvas').evaluate((el)=>el.dispatchEvent(new Event('webglcontextlost')));
+    await expect(page.getByRole('img',{name:'Тактическая схема боя без WebGL'})).toBeVisible();
+    await replay.getByRole('button',{name:'Исходные силы',exact:true}).click();
+    expect(f.writes).toBe(0);expect(f.worlds.get(1)!.account!.profile).toEqual(before);expect(errors).toEqual([]);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  });
+}
+
+test('Admin tactical range runs an isolated editable scenario and exposes the shared 3D protocol',async({page,baseURL})=>{
+  test.setTimeout(120000);const errors:string[]=[];page.on('pageerror',(e)=>errors.push(e.message));
+  await session(page,baseURL!);
+  await page.route('**/rest/v1/profiles*',(r)=>r.fulfill({json:{role:'admin',cmdr_name:'Fixture'}}));
+  await page.route('**/api/admin/access',(r)=>r.fulfill({json:{role:'admin',staff:true,allowed:true,userId:'aaaaaaaa-1111-4111-8111-111111111111'}}));
+  let calls=0;
+  await page.route('**/api/admin/colonial-battle',(r)=>{calls++;return r.fulfill({json:{sandbox:true,...runBattleScenario(r.request().postDataJSON())}});});
+  await page.goto('/admin?tab=colonial-battle');
+  await expect(page.getByRole('heading',{name:'Тактический полигон',exact:true})).toBeVisible();
+  await page.getByRole('spinbutton',{name:'attacker: frigate',exact:true}).fill('18');
+  await page.getByRole('combobox',{name:'attacker: фаза 1',exact:true}).selectOption('evasive');
+  await page.getByRole('button',{name:'Запустить тестовый бой',exact:true}).click();
+  await expect(page.getByRole('region',{name:'Протокол тактического боя'})).toBeVisible();
+  await expect(page.getByLabel('Трёхмерный тактический бой флотов',{exact:true})).toBeVisible();
+  expect(calls).toBe(1);await page.screenshot({path:'.cache/navy-admin-range.png',fullPage:true});expect(errors).toEqual([]);
+});

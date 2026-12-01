@@ -377,6 +377,7 @@ export default function GalaxyGame() {
       }
     }
   }
+  const [battleRequest,setBattleRequest]=useState(0);
   async function send(command: EmpireCommand) {
     if (
       !profile ||
@@ -421,6 +422,7 @@ export default function GalaxyGame() {
         } else throw Error(d.error || 'Приказ отклонён.');
       } else {
         setAccount(d.account);
+        if(command.op==='battle'){setBattleRequest((n)=>n+1);setView('navy');}
         setNotice(d.message);
         reload = !!d.worldChanged || command.op === 'visibility';
       }
@@ -702,6 +704,8 @@ export default function GalaxyGame() {
                 <GalaxyMap
                   key={worldId}
                   worldId={worldId}
+                  fleet={profile?.fleet} now={serverNow}
+                  onFleetMove={profile && !busy && !clockPending ? (id)=>void send({op:'fleetMove',sector:id}) : undefined}
                   visibility={visibility}
                   sectors={map.sectors}
                   selected={selected}
@@ -860,7 +864,7 @@ export default function GalaxyGame() {
                 <DysonPanel profile={profile} busy={busy || clockPending} send={(c) => void send(c)} />
               )}
               {view === 'navy' && profile && (
-                <FleetPanel profile={profile} sectors={map.sectors} selected={selected} names={catalogNames} now={serverNow} onMap={() => setView('galaxy')} busy={busy || clockPending} send={(c) => void send(c)} />
+                <FleetPanel battleRequest={battleRequest} profile={profile} sectors={map.sectors} selected={selected} names={catalogNames} now={serverNow} onMap={() => setView('galaxy')} busy={busy || clockPending} send={(c) => void send(c)} />
               )}
               {view === 'research' && profile && (
                 <section className={styles.page}>
@@ -1282,7 +1286,7 @@ export default function GalaxyGame() {
                         )
                       }
                       onClick={() => {
-                        if (window.confirm('Отправить весь боевой флот? Корабли могут быть уничтожены.'))
+                        if (window.confirm('Отправить сохранённую боевую группу? Потери необратимы. Стоимость: 80 кредитов, 10 сплавов, 8 компонентов и до 2 снабжения на корабль (скидка доктрин).'))
                           void send({ op: 'battle', sector: selected });
                       }}
                     >
@@ -1293,7 +1297,7 @@ export default function GalaxyGame() {
                   )}
                   <p>
                     Корабли и командиры: раздел «Флот». Экспедиции без кораблей не пробивают флот защитника.
-                    Боевой вылет стоит 80 кредитов, 10 сплавов и 8 компонентов; действуют щит, готовность
+                    Боевой вылет стоит 80 кредитов, 10 сплавов, 8 компонентов и снабжение группы; действуют щит, готовность
                     флота и лимит территорий.
                   </p>
                 </>
