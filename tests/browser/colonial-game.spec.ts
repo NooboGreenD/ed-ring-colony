@@ -2307,3 +2307,56 @@ for (const width of [390, 1440]) {
     expect(errors).toEqual([]);
   });
 }
+
+for (const width of [1440, 390]) {
+  test(`Volumetric fog and dust render above, edge-on and inside with round stars at ${width}px`, async ({ page, baseURL }) => {
+    test.setTimeout(180000);
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error' && /THREE|shader|WebGL|GL_INVALID|VALIDATE_STATUS/i.test(m.text())) errors.push(m.text());
+    });
+    await page.addInitScript(() => {
+      const sources: string[] = [];
+      (window as unknown as { galaxyShaderSources: string[] }).galaxyShaderSources = sources;
+      const original = WebGL2RenderingContext.prototype.shaderSource;
+      WebGL2RenderingContext.prototype.shaderSource = function(shader, source) {
+        if (source.includes('noiseAtlas') || source.includes('gl_PointCoord')) sources.push(source);
+        return original.call(this, shader, source);
+      };
+    });
+    const f = await fixture(page, baseURL!, { owned: [0, 30, 40] });
+    const before = structuredClone(f.worlds.get(1)!.account);
+    const canvas = page.getByLabel('Трёхмерная карта спиральной галактики', { exact: true });
+    await expect(canvas).toBeVisible();
+    const sources = () => page.evaluate(() => (window as unknown as { galaxyShaderSources: string[] }).galaxyShaderSources);
+    await expect.poll(async () => (await sources()).some((s) => s.includes('const int STEPS=32'))).toBe(true);
+    await expect.poll(async () => (await sources()).some((s) => s.includes('const int STEPS=16'))).toBe(true);
+    expect((await sources()).some((s) => s.includes('gl_PointCoord') && /#define USE_MAP\b/.test(s))).toBe(true);
+    const overview = await canvas.screenshot({path:`.cache/galaxy-volume-above-${width}.png`});
+    const bounds = (await canvas.boundingBox())!;
+    await page.mouse.move(bounds.x+bounds.width*.5, bounds.y+bounds.height*.5);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x+bounds.width*.57, bounds.y+bounds.height*.22, {steps:4});
+    await page.mouse.up();
+    const edge = await canvas.screenshot({path:`.cache/galaxy-volume-edge-${width}.png`});
+    expect(overview.equals(edge)).toBe(false);
+    await selectSystem(page, 0);
+    await expect(page.getByRole('heading',{name:'Сол',exact:true})).toBeVisible();
+    for(let i=0;i<5;i++) await page.getByRole('button',{name:'Приблизить карту',exact:true}).click();
+    await expect(canvas).toBeVisible();
+    await canvas.screenshot({path:`.cache/galaxy-volume-inside-${width}.png`});
+    await page.getByRole('button',{name:'2D-схема',exact:true}).click();
+    await expect(page.getByRole('img',{name:'Резервная схема галактики'})).toBeVisible();
+    await expect(page.locator('[data-fog-layer]')).toHaveCount(1);
+    await page.getByRole('button',{name:'Включить 3D',exact:true}).click();
+    await expect(canvas).toBeVisible();
+    await expect(page.getByRole('heading',{name:'Сол',exact:true})).toBeVisible();
+    expect(f.writes).toBe(0);
+    expect(f.worlds.get(1)!.account).toEqual(before);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+}
