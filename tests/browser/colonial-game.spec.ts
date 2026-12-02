@@ -2009,7 +2009,7 @@ for (const width of [390, 1440]) {
     await page.screenshot({path:`.cache/frontier-tree-${width}.png`});
     await page.getByRole('group',{name:'Вид развития'}).getByRole('button',{name:/^Навыки координатора/}).click();
     const skills=page.getByRole('region',{name:'Навыки координатора',exact:true});
-    await expect(skills.locator('[data-development-select]')).toHaveCount(39);
+    await expect(skills.locator('[data-development-select]')).toHaveCount(Object.keys(EMPIRE_SKILLS).length);
     await skills.locator('[data-development-select="observer"]').click();
     await skills.getByRole('button',{name:'Изучить навык · 1 очко',exact:true}).click();
     await expect.poll(()=>f.worlds.get(1)!.account!.profile.skills?.observer).toBe(1);
@@ -2781,3 +2781,51 @@ test('Sovereign megaconstructions remain completely absent before founding a sta
  await expect(page.getByText('Мегаконструкции',{exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'Галактика',exact:true}).click();await expect(page.locator('[data-map-mega]')).toHaveCount(0);
 });
+
+for (const width of [390, 1440]) {
+  test(`Development threads never cross and keep their routes on branch filters at ${width}px`, async ({page,baseURL}) => {
+    test.setTimeout(120000);
+    await page.setViewportSize({width,height:1000});
+    const errors: string[]=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    const p=freshEmpire(4000), before=structuredClone(p);
+    const f=await fixture(page,baseURL!,{profile:p,noWebgl:true});
+    await page.getByRole('button',{name:'Технологии',exact:true}).click();
+    for(const [title,count,nodes] of [['Дерево технологий',46,Object.keys(TECH).length],['Навыки координатора',32,Object.keys(EMPIRE_SKILLS).length]] as const){
+      const tree=page.getByRole('region',{name:title,exact:true});
+      const diagram=tree.getByRole('group',{name:'Связи и ранги развития',exact:true});
+      await expect(diagram.locator('path[data-tree-dependency]')).toHaveCount(count);
+      await expect(diagram.locator('[data-tree-path]')).toHaveCount(nodes);
+      const paths=await diagram.locator('path[data-tree-dependency]').evaluateAll(elements=>elements.map(el=>({id:el.getAttribute('data-tree-dependency'),d:el.getAttribute('d')!})));
+      const geometry=paths.map(r=>({...r,points:[...r.d.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map(m=>({x:Number(m[1]),y:Number(m[2])}))}));
+      type Point={x:number;y:number};
+      const cross=(a:Point,b:Point,c:Point)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+      const distance=(p:Point,a:Point,b:Point)=>{
+        const dx=b.x-a.x,dy=b.y-a.y,n=dx*dx+dy*dy;
+        const t=n?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/n)):0;
+        return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy);
+      };
+      for(let i=0;i<geometry.length;i++)for(let j=i+1;j<geometry.length;j++){
+        const first=geometry[i],second=geometry[j];
+        for(let a=1;a<first.points.length;a++)for(let b=1;b<second.points.length;b++){
+          const p=first.points[a-1],q=first.points[a],r=second.points[b-1],s=second.points[b];
+          const crossing=cross(p,q,r)*cross(p,q,s)<0&&cross(r,s,p)*cross(r,s,q)<0;
+          const gap=crossing?0:Math.min(distance(p,r,s),distance(q,r,s),distance(r,p,q),distance(s,p,q));
+          expect(gap,`${first.id} vs ${second.id}`).toBeGreaterThanOrEqual(8.99);
+        }
+      }
+      await tree.getByRole('button',{name:'Колониальная сеть',exact:true}).click();
+      const filtered=await diagram.locator('path[data-tree-dependency]').evaluateAll(elements=>elements.map(el=>({id:el.getAttribute('data-tree-dependency'),d:el.getAttribute('d')!})));
+      expect(filtered.length).toBeGreaterThan(0);
+      for(const path of filtered)expect(paths.find(p=>p.id===path.id)?.d).toBe(path.d);
+      await tree.getByRole('button',{name:'Все ветви',exact:true}).click();
+      await expect(diagram.locator('path[data-tree-dependency]')).toHaveCount(count);
+      await tree.getByRole('region',{name:'Карта развития: прокрутка при увеличении',exact:true}).screenshot({path:`.cache/uncrossed-${title==='Дерево технологий'?'research':'skills'}-${width}.png`});
+      if(title==='Дерево технологий')await page.getByRole('group',{name:'Вид развития'}).getByRole('button',{name:/^Навыки координатора/}).click();
+    }
+    expect(f.writes).toBe(0);
+    expect(f.worlds.get(1)!.account!.profile).toEqual(before);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+}
