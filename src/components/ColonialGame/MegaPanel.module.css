@@ -1,0 +1,142 @@
+.panel {
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1px solid #779db54a;
+  color: #c8d6df;
+}
+.panel header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+.panel h2 {
+  margin: 7px 0;
+}
+.panel p {
+  font-size: 13px;
+  line-height: 1.65;
+}
+.panel small {
+  display: block;
+  font-size: 11px;
+  line-height: 1.65;
+  color: #98adbe;
+}
+.catalog {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+.catalog article,
+.site {
+  padding: 18px;
+  border: 1px solid #45677b77;
+  background: #0b1928a3;
+  border-radius: 12px;
+}
+.panel h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+}
+.panel button {
+  padding: 10px 12px;
+  border: 1px solid #60889980;
+  background: #183344;
+  border-radius: 7px;
+  color: #d7e8ec;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: normal;
+}
+.catalog button {
+  margin-top: 12px;
+  width: 100%;
+}
+.panel button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.controls {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 18px 0;
+}
+.controls p,
+.controls > small {
+  flex-basis: 100%;
+}
+.controls label {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+}
+.controls input,
+.controls select {
+  max-width: 100%;
+  padding: 10px;
+  background: #101f2e;
+  color: #d7e8ec;
+  border: 1px solid #45677b;
+  border-radius: 6px;
+}
+.tree {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(165px, 1fr));
+  gap: 12px;
+  overflow: auto;
+  padding-bottom: 16px;
+}
+.tree section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tree h4 {
+  margin: 8px 0;
+  font-size: 13px;
+}
+.tree section > small {
+  min-height: 65px;
+}
+.tree button {
+  position: relative;
+  text-align: left;
+  min-height: 95px;
+}
+.tree button small {
+  margin-top: 7px;
+}
+.panel details {
+  margin-top: 15px;
+}
+.panel summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+@media (max-width: 600px) {
+  .panel header {
+    align-items: start;
+    flex-direction: column;
+  }
+  .catalog {
+    grid-template-columns: 1fr;
+  }
+  .controls label {
+    max-width: 100%;
+  }
+}
+
+.tree button:not(:first-of-type)::before {
+  content: '';
+  position: absolute;
+  width: 1px;
+  height: 11px;
+  top: -12px;
+  left: 50%;
+  background: #79a9b0;
+}

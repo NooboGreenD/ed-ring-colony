@@ -3,10 +3,10 @@ import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'r
 import {
   DEVELOPMENT_BRANCHES,
   developmentMap,
-  developmentRoute,
   type DevelopmentBranch,
   type DevelopmentIcon as IconKind,
 } from '@/lib/colonialDevelopmentTree';
+import { developmentConnections } from '@/lib/colonialDevelopmentRoutes';
 import DevelopmentIcon from './DevelopmentIcon';
 import styles from './DevelopmentTree.module.css';
 
@@ -46,6 +46,7 @@ export default function DevelopmentTree({
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const plan = useMemo(() => developmentMap(items), [items]);
   const layout = plan.nodes;
+  const connections = useMemo(() => developmentConnections(items, plan), [items, plan]);
   const visibleItems = items.filter(
     (i) => layout[i.id] && (filter === 'all' || filter === i.branch),
   );
@@ -278,32 +279,23 @@ export default function DevelopmentTree({
                       </text>
                     </g>
                   ))}
-                {visibleItems.flatMap((i) =>
-                  (i.prerequisites ?? []).map((dep) => {
-                    const parent = items.find((p) => p.id === dep.id),
-                      from = layout[dep.id],
-                      to = layout[i.id];
-                    if (!parent || !from || parent.branch !== i.branch) return null;
-                    return (
-                      <path
-                        key={`${dep.id}-${i.id}`}
-                        d={developmentRoute(
-                          from,
-                          to,
-                          items.filter((n) => n.branch === i.branch).map((n) => layout[n.id]),
-                        )}
-                        className={styles.dependency}
-                        data-active={item.id === i.id}
-                        data-met={parent.rank >= dep.rank}
-                        data-tree-dependency={`${dep.id}-${i.id}`}
-                      >
-                        <title>
-                          {parent.name} {dep.rank} → {i.name}
-                        </title>
-                      </path>
-                    );
-                  }),
-                )}
+                {connections.filter((edge) => visibleItems.some((i) => i.id === edge.to)).map((edge) => {
+                  const parent = items.find((p) => p.id === edge.from)!;
+                  const child = items.find((p) => p.id === edge.to)!;
+                  const dep = child.prerequisites!.find((d) => d.id === edge.from)!;
+                  return (
+                    <path
+                      key={`${edge.from}-${edge.to}`}
+                      d={edge.path}
+                      className={styles.dependency}
+                      data-active={item.id === edge.to}
+                      data-met={parent.rank >= dep.rank}
+                      data-tree-dependency={`${edge.from}-${edge.to}`}
+                    >
+                      <title>{parent.name} {dep.rank} → {child.name}</title>
+                    </path>
+                  );
+                })}
                 {visibleItems.map((i) => {
                   const cluster = layout[i.id],
                     active = i.id === item.id;

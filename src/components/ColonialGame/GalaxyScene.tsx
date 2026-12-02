@@ -1,5 +1,8 @@
 'use client';
 import { COLONY_LINK_OPACITY, STANDARD_ROUTE_OPACITY } from '@/lib/colonialRouteStyle';
+import type { StateMegas } from '@/lib/colonialStateMegas';
+import { MEGA_TYPES } from '@/lib/colonialStateMegasCatalog';
+import MegaIcon from './MegaIcon';
 import RealmCrest from './RealmCrest';
 import GalaxyPirates from './GalaxyPirates';
 import GalaxyScouts from './GalaxyScouts';
@@ -652,6 +655,7 @@ export default function GalaxyScene({
   names = {},
   fleet,
   exploration,
+  megaprojects,
   operations,
   battleSystems = [],
   now = 0,
@@ -660,6 +664,7 @@ export default function GalaxyScene({
   battleSystems?: number[];
   fleet?: Fleet;
   exploration?: Exploration;
+  megaprojects?: StateMegas;
   now?: number;
   sectors: PublicSector[];
   visibility: ReadonlySet<number>;
@@ -765,6 +770,58 @@ export default function GalaxyScene({
           />
           <GalaxyPirates sectors={sectors} selected={selected} />
           <GalaxyScouts exploration={exploration} />
+          {Object.entries(megaprojects?.sites ?? {})
+            .filter(
+              ([id]) =>
+                visibility.has(Number(id)) &&
+                sectors.some((s) => s.id === Number(id) && s.relation === 'own'),
+            )
+            .map(([id, site]) => {
+              const star = GALAXY[Number(id)];
+              return (
+                <group
+                  key={`mega-${id}`}
+                  position={[star.x / 14, star.height + 1.6, star.y / 14]}
+                >
+                  <Html
+                    center
+                    position={[0, 1.8, 0]}
+                    zIndexRange={[4, 0]}
+                    style={{ pointerEvents: 'none' }}
+                  >
+                    <span
+                      data-map-mega={id}
+                      title={`${MEGA_TYPES[site.type].name}${site.ready ? '' : ' · строительство'}`}
+                      style={{
+                        display: 'inline-flex',
+                        padding: 5,
+                        borderRadius: 7,
+                        background: '#0a1728dd',
+                        border: `1px solid ${MEGA_TYPES[site.type].color}`,
+                        color: MEGA_TYPES[site.type].color,
+                        opacity: site.enabled ? 1 : 0.45,
+                      }}
+                    >
+                      <MegaIcon type={site.type} />
+                    </span>
+                  </Html>
+                </group>
+              );
+            })}
+          {operations?.flotillas.map((f) => (
+            <GalaxyFleetRoute key={f.id} fleet={flotillaMapFleet(f)} now={now} />
+          ))}
+          {[
+            ...new Set([
+              ...battleSystems,
+              ...(operations?.active.map((b) => b.target) ?? []),
+            ]),
+          ]
+            .filter((id) => visibility.has(id))
+            .map((target) => (
+              <GalaxyCombatBeacon key={target} target={target} />
+            ))}
+          {fleet && <GalaxyFleetRoute fleet={fleet} now={now} />}
           {operations?.flotillas.map((f) => (
             <GalaxyFleetRoute key={f.id} fleet={flotillaMapFleet(f)} now={now} />
           ))}

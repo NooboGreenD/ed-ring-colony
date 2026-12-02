@@ -1,4 +1,14 @@
 import {
+  validStateMegas,
+  reconcileStateMegas,
+  applyMegaCommand,
+  advanceStateMegas,
+  emptyMegaStock,
+  isMegaCommand,
+  type MegaCommand,
+  type StateMegas,
+} from './colonialStateMegas.ts';
+import {
   validPolitics,
   applyPoliticalCommand,
   advancePolitics,
@@ -233,6 +243,7 @@ export type Empire = {
   schema: 3;
   rules: 3;
   politics?: Politics;
+  megaprojects?: StateMegas;
   xp: number;
   wins: number;
   bestScore: number;
@@ -306,6 +317,7 @@ export type GalaxyWorld = {
   serverTime: number;
 };
 export type EmpireCommand =
+  | MegaCommand
   | PoliticalCommand
   | {
       op: 'action';
@@ -452,7 +464,13 @@ export function restoreEmpire(raw: unknown): Empire | null {
         new Set(p.colonizationRewards).size !== p.colonizationRewards.length)
     )
       return null;
-    if (!validPolitics(p.politics)) return null;
+    if (
+      !validPolitics(p.politics) ||
+      !validStateMegas(p.megaprojects) ||
+      (p.megaprojects && !p.politics)
+    )
+      return null;
+
     if (p.tech) {
       const tech = { ...p.tech };
       for (const k of [
@@ -669,10 +687,11 @@ export function empireShiftIncome(
   influence?: { rows: InfluenceRow[]; user: string },
 ) {
   const perColony = 10 * skillRank(p, 'governor') + 5 * skillRank(p, 'magnate');
+  const ordinaryColonies = owned.filter((s) => !p.megaprojects?.sites[s.id]?.ready).length;
   const colonialRevenue = {
-    colonies: owned.length,
+    colonies: ordinaryColonies,
     perColony,
-    credits: perColony * owned.length,
+    credits: perColony * ordinaryColonies,
   };
   const outposts: Stock = {
     credits: 0,
@@ -683,6 +702,7 @@ export function empireShiftIncome(
     data: 0,
   };
   for (const s of owned) {
+    if (p.megaprojects?.sites[s.id]?.ready) continue;
     const meta = GALAXY[s.id];
     outposts[meta.resource] += meta.richness * (s.development ?? 1);
     outposts.supplies += p.tech.logistics + 2 * skillRank(p, 'logistician');
@@ -694,7 +714,7 @@ export function empireShiftIncome(
   }
   const modules = outpostIncome(
     p,
-    owned.map((s) => s.id),
+    owned.filter((s) => !p.megaprojects?.sites[s.id]?.ready).map((s) => s.id),
   );
   const influenceBonus = influence
     ? influenceIncome(influence.rows, influence.user).gain
@@ -806,8 +826,36 @@ export function empireProduction(
     income[k] += policy[k];
     net[k] += policy[k] - administration[k];
   }
+  let megaprojects: ReturnType<typeof advanceStateMegas> = {
+    reserved: emptyMegaStock(),
+    income: emptyMegaStock(),
+    cost: emptyMegaStock(),
+    sites: [],
+  };
+  if (p.megaprojects) {
+    const preview = structuredClone(p);
+    const nextHome = play(industryColony(preview), { type: 'advance' });
+    preview.colony = nextHome.state;
+    delete preview.colony.efficiency;
+    for (const k of Object.keys(income) as Resource[])
+      preview.colony.stock[k] = Math.max(
+        0,
+        preview.colony.stock[k] +
+          bonus[k] +
+          development.gain[k] +
+          relicGain[k] +
+          policy[k],
+      );
+    advancePolitics(preview, owned.length);
+    megaprojects = advanceStateMegas(preview, owned);
+  }
+  for (const k of Object.keys(income) as Resource[]) {
+    income[k] += megaprojects.income[k];
+    net[k] += megaprojects.income[k] - megaprojects.cost[k] - megaprojects.reserved[k];
+  }
   return {
     ...home,
+    megaprojects,
     policy,
     administration,
     relic: { active: relicActive, gain: relicGain },
@@ -947,7 +995,11 @@ export function applyEmpire(
     }
   };
   settleOperations(n, now);
-  if (
+  reconcileStateMegas(n, sectors.filter((s) => s.owner === user));
+  if (isMegaCommand(c)) {
+    message = applyMegaCommand(n, c, sectors.filter((s) => s.owner === user));
+    log(message);
+  } else if (
     c.op === 'realmFound' ||
     c.op === 'realmIdentity' ||
     c.op === 'politicalLearn' ||
@@ -1133,6 +1185,7 @@ export function applyEmpire(
           n.colony.stock[k] = Math.max(0, n.colony.stock[k] + delta[k]);
         advancePolitics(n, owned.length);
       }
+      advanceStateMegas(n, owned);
       advanceScouts(n, sectors, user, shipyardOperational(industryColony(p)));
       message = `Смена ${n.colony.cycle}. Доход форпостов: ${owned.length}.`;
     }
@@ -1633,6 +1686,20 @@ export function applyEmpire(
     ...sectors.filter((s) => s.owner === user && s.id !== changed?.id),
     ...(changed?.owner === user ? [changed] : []),
   ]);
+  reconcileStateMegas(n, [
+    ...sectors.filter((s) => s.owner === user && s.id !== changed?.id),
+    ...(changed?.owner === user ? [changed] : []),
+  ]);
+  if (
+    defender &&
+    changed &&
+    sectors[changed.id]?.owner &&
+    changed.owner !== sectors[changed.id].owner
+  )
+    reconcileStateMegas(
+      defender,
+      sectors.filter((s) => s.owner === sectors[changed.id].owner && s.id !== changed.id),
+    );
   n.bestScore = baseInfluence(n);
   return {
     profile: n,

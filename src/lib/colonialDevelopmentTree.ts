@@ -135,10 +135,29 @@ export function developmentMap(items: LayoutItem[]) {
   const branches = activeBranches.map((id, index) => {
     const angle = -Math.PI / 2 + (index * 2 * Math.PI) / axes;
     const members = items.filter((i) => i.branch === id);
+    // Keep descendants together instead of alphabetically interleaving unrelated
+    // families on each ring. The deepest prerequisite is the visual tree parent;
+    // all additional prerequisites remain real, separately routed connections.
+    const children = new Map<string, LayoutItem[]>();
+    const roots: LayoutItem[] = [];
+    for (const member of members) {
+      const parents = (member.prerequisites ?? []).map(d => byId.get(d.id))
+        .filter((p): p is LayoutItem => !!p && p.branch === id)
+        .sort((a,b) => depths.get(b.id)! - depths.get(a.id)! || a.id.localeCompare(b.id));
+      if (!parents.length) roots.push(member);
+      else children.set(parents[0].id, [...(children.get(parents[0].id) ?? []), member]);
+    }
+    const order = new Map<string, number>();
+    const visit = (item: LayoutItem) => {
+      if (order.has(item.id)) return;
+      order.set(item.id, order.size);
+      (children.get(item.id) ?? []).sort((a,b)=>a.id.localeCompare(b.id)).forEach(visit);
+    };
+    roots.sort((a,b)=>a.id.localeCompare(b.id)).forEach(visit);
     for (let stage = 0; stage < columns; stage++) {
       const bucket = members.filter((i) => depths.get(i.id) === stage);
-      // Stable identifier order: unlocks/ranks/selection cannot reshuffle the graph.
-      bucket.sort((a, b) => a.id.localeCompare(b.id));
+      // Stable family order: unlocks/ranks/selection cannot reshuffle the graph.
+      bucket.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0) || a.id.localeCompare(b.id));
       bucket.forEach((item, slot) => {
         const theta =
           angle + (slot - (bucket.length - 1) / 2) * (wedge / Math.max(1, bucket.length));

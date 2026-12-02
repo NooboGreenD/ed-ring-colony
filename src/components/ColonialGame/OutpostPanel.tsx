@@ -17,6 +17,7 @@ import {
 } from '@/lib/colonialOutposts';
 import { RESOURCE_NAMES, type Resource } from '@/lib/colonialGame';
 import { SYSTEM_REGION, sectorControl, publicInfluenceRows } from '@/lib/colonialSectors';
+import MegaPanel from './MegaPanel';
 import DevelopmentIcon from './DevelopmentIcon';
 import ResourceIcon from './ResourceIcon';
 import styles from './Frontier.module.css';
@@ -173,11 +174,11 @@ export default function OutpostPanel({
           </button>
           <details>
             <summary>Доход и правила развития</summary>
-            <p>
+            {profile.megaprojects?.sites[target.id]?.ready ? <p>Экономика преобразована мегаконструкцией. Обычный выпуск планеты и районов заменён; подробности и содержание — ниже.</p> : <><p>
               Базовый выпуск: +{meta.richness * development} {RESOURCE_NAMES[meta.resource]} за
               смену. Районы дают дополнительный выпуск:
             </p>
-            <p>{costLabel(modules)}.</p>
+            <p>{costLabel(modules)}.</p></>}
             <p>
               Следующий ранг района требует такого же уровня инфраструктуры. Покупка списывает общий
               резерв, но улучшает только выбранную колонию. При её оставлении или потере районы
@@ -218,6 +219,16 @@ export default function OutpostPanel({
           );
         })}
       </div>
+      {profile.politics && (
+        <MegaPanel
+          key={target.id}
+          profile={profile}
+          sectors={sectors}
+          target={target}
+          busy={busy}
+          send={send}
+        />
+      )}
     </section>
   );
 }
