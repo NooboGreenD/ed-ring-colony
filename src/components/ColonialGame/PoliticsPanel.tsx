@@ -18,30 +18,19 @@ import {
   POLITICAL_EXPANSION_BP,
 } from '@/lib/colonialPoliticsCatalog';
 import {
-  edictCost,
   REALM_COLORS,
   CREST_SYMBOLS,
   CONSTITUTIONS,
   FOUNDING_COST,
-  FACTIONS,
-  LAW_OPTIONS,
-  LAW_NAMES,
-  EDICTS,
   realmRequirements,
-  politicalUpkeep,
-  politicalModifiers,
   politicalCapacity,
   politicalCapacityBreakdown,
-  lawVotes,
   validIdentity,
   type RealmIdentity,
   type Constitution,
-  type Faction,
-  type LawAxis,
-  type Edict,
-  type Politics,
 } from '@/lib/colonialPolitics';
 import RealmCrest from './RealmCrest';
+import CouncilBudget from './CouncilBudget';
 import RealmDashboard, { RealmMeter, RealmIcon } from './RealmDashboard';
 import { REALM_SYSTEMS_REQUIRED } from '@/lib/colonialRealmRules';
 import type { RealmEconomy } from '@/lib/colonialRealmIntel';
@@ -225,11 +214,6 @@ export default function PoliticsPanel({
     [search, setSearch] = useState(''),
     [megaOnly, setMegaOnly] = useState(false);
   const handleSceneFailure = useCallback(() => setMode('list'), []);
-  const [coalition, setCoalition] = useState<[Faction, Faction]>(
-    () => s?.coalition ?? ['citizens', 'academy'],
-  );
-  const [axis, setAxis] = useState<LawAxis>('tax'),
-    [law, setLaw] = useState('low');
   if (!s)
     return (
       <section className={styles.panel} aria-label="Учреждение державы">
@@ -335,9 +319,7 @@ export default function PoliticsPanel({
         </details>
       </section>
     );
-  const mods = politicalModifiers(profile),
-    upkeep = politicalUpkeep(profile, owned.length),
-    node = POLITICAL_NODE_BY_ID.get(selected)!,
+  const node = POLITICAL_NODE_BY_ID.get(selected)!,
     capacity = politicalCapacityBreakdown(profile, owned.length),
     price = politicalSkillCost(node, s.learned.length, owned.length),
     parents = node.parents.every((id) => s.learned.includes(id)),
@@ -348,11 +330,6 @@ export default function PoliticsPanel({
         (!megaOnly || reformMegaTypes(n.branch).length > 0) &&
         (!search || n.name.toLowerCase().includes(search.toLowerCase())),
     );
-  const budgetNames: Record<Politics['budget'], string> = {
-    austere: 'Экономия: ×0,5 бюджета, доверие −10',
-    standard: 'Стандарт: обычное содержание',
-    generous: 'Инвестиции: ×2 бюджета, доверие +10',
-  };
   return (
     <section className={styles.panel} aria-label="Управление державой">
       <header className={styles.realmHeader}>
@@ -690,299 +667,7 @@ export default function PoliticsPanel({
           </div>
         </>
       ) : tab === 'council' ? (
-        <>
-          <div className={styles.grid}>
-            <article className={styles.card}>
-              <h2>Палата ста делегатов</h2>
-              <p>
-                Конгресс через {Math.max(0, s.electionCycle - profile.colony.cycle)} циклов. Места
-                перераспределяются по поддержке групп; колонии усиливают пограничную фракцию.
-              </p>
-              <div className={styles.seats}>
-                {FACTIONS.map((f) => (
-                  <i
-                    key={f.id}
-                    title={`${f.name}: ${s.seats[f.id]}`}
-                    style={{ width: `${s.seats[f.id]}%`, background: f.color }}
-                  />
-                ))}
-              </div>
-              {FACTIONS.map((f) => (
-                <div key={f.id} className={styles.faction}>
-                  <span style={{ color: f.color }}>
-                    {f.name}
-                    {s.coalition.includes(f.id) ? ' · коалиция' : ''}
-                  </span>
-                  <b>
-                    {s.seats[f.id]} мест · {s.approval[f.id]}% доверия
-                  </b>
-                </div>
-              ))}
-              <p>
-                Коалиция влияет на легитимность и доверие. Союз граждан с адмиралтейством (−12) и
-                промышленников с пограничьем (−8) несёт идеологический штраф легитимности.
-              </p>
-              <div className={styles.row}>
-                {[0, 1].map((i) => (
-                  <label key={i}>
-                    Партнёр {i + 1}
-                    <select
-                      value={coalition[i]}
-                      onChange={(e) => {
-                        const next: [Faction, Faction] = [...coalition];
-                        next[i] = e.target.value as Faction;
-                        setCoalition(next);
-                      }}
-                    >
-                      {FACTIONS.map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ))}
-              </div>
-              <button
-                disabled={
-                  busy ||
-                  s.mandate < 15 ||
-                  coalition[0] === coalition[1] ||
-                  coalition.every((f) => s.coalition.includes(f)) ||
-                  !afford(profile, { credits: 15000 })
-                }
-                onClick={() => onCommand({ op: 'politicalCoalition', factions: coalition })}
-              >
-                Сформировать коалицию · 15 мандата · 15 000 кредитов
-              </button>
-            </article>
-            <article className={styles.card}>
-              <h2>Бюджет и управляемость</h2>
-              <p>
-                Содержание следующего цикла: <strong>{costText(upkeep)}</strong>.
-              </p>
-              <p>
-                Просроченных бюджетов: {s.arrears}. При нехватке любого ресурса бюджет не
-                списывается частично: легитимность −4, недовольство +5, регулярный выпуск получает
-                дополнительный штраф 8%. После обеспеченного бюджета просрочка снимается.
-                Необеспеченные указы отменяются без возврата и без сброса срока восстановления.
-              </p>
-              <label>
-                Режим финансирования
-                <select
-                  value={s.budget}
-                  disabled={busy || s.mandate < 5}
-                  onChange={(e) =>
-                    onCommand({
-                      op: 'politicalBudget',
-                      budget: e.target.value as Politics['budget'],
-                    })
-                  }
-                >
-                  {Object.entries(budgetNames).map(([id, name]) => (
-                    <option key={id} value={id}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-                <small>
-                  Изменение стоит 5 мандата. Экономия также повышает целевое недовольство на 15.
-                </small>
-              </label>
-              <p>
-                Каждые 12 систем сверх ёмкости: −1% выпуска (до −25%). Недовольство: −0,25% за
-                пункт. Совокупный политический штраф не ниже −45%. Государство сохраняется при
-                утрате столицы и территорий; герб переносится над оставшимися владениями.
-              </p>
-              <p>
-                Текущие вклады институтов и указов: ёмкость +{mods.capacity}, экономия{' '}
-                {mods.efficiency.toFixed(1)}%, устойчивость {mods.cohesion.toFixed(1)}, доверие{' '}
-                {mods.approval.toFixed(1)}.
-              </p>
-            </article>
-          </div>
-          <article className={styles.card}>
-            <h2>Законы и три чтения</h2>
-            <p>
-              {Object.values(s.laws)
-                .map((v) => LAW_NAMES[v])
-                .join(' · ')}
-            </p>
-            <p>
-              Высокие налоги: кредиты +12%, гражданское доверие −15, целевое недовольство 25 вместо
-              8. Низкие: кредиты −8%, доверие +12. Рынок: кредиты +8%, снабжение −5%, симпатии
-              торговли. План: сплавы/компоненты +8%, кредиты −8%, сопротивление торговли. Автономия:
-              ёмкость +80 и поддержка колоний. Централизация: ёмкость −40, поддержка флота,
-              сопротивление колоний.
-            </p>
-            {s.proposal ? (
-              <p role="status">
-                На рассмотрении: {LAW_NAMES[s.proposal.value]}. Чтений{' '}
-                {Number(s.proposal.progress.toFixed(2))}/3 ·{' '}
-                {lawVotes(s, s.proposal.axis, s.proposal.value)}/100 голосов. Нужны 51 голос и
-                легитимность 40. При отсутствии решения за 12 циклов проект отклоняется без возврата
-                средств.
-              </p>
-            ) : (
-              <>
-                <div className={styles.row}>
-                  <label>
-                    Область
-                    <select
-                      value={axis}
-                      onChange={(e) => {
-                        const a = e.target.value as LawAxis;
-                        setAxis(a);
-                        setLaw(LAW_OPTIONS[a][0]);
-                      }}
-                    >
-                      <option value="tax">Налоги</option>
-                      <option value="economy">Экономическая модель</option>
-                      <option value="rights">Права колоний</option>
-                    </select>
-                  </label>
-                  <label>
-                    Проект
-                    <select value={law} onChange={(e) => setLaw(e.target.value)}>
-                      {LAW_OPTIONS[axis].map((v) => (
-                        <option key={v} value={v}>
-                          {LAW_NAMES[v]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-                <p>
-                  Готовы поддержать: {lawVotes(s, axis, law)}/100. Идейные сторонники голосуют за;
-                  остальные присоединяются при доверии ≥70. До следующей сессии:{' '}
-                  {Math.max(0, s.lawReadyCycle - profile.colony.cycle)} циклов.
-                </p>
-                <button
-                  disabled={
-                    busy ||
-                    s.mandate < 20 ||
-                    s.laws[axis] === law ||
-                    profile.colony.cycle < s.lawReadyCycle ||
-                    !afford(profile, {
-                      credits: 20000 + owned.length * 100,
-                      data: 10000,
-                    })
-                  }
-                  onClick={() => onCommand({ op: 'politicalLaw', axis, value: law })}
-                >
-                  Внести проект · 20 мандата · {20000 + owned.length * 100} кредитов · 10 000
-                  исследований
-                </button>
-              </>
-            )}
-          </article>
-          <article className={styles.card}>
-            <h2>Государственные указы</h2>
-            <p>
-              Одновременно не более трёх. Срок — 6 циклов, повторный запуск через 18 циклов после
-              начала. Досрочная отмена не возвращает стоимость. Мандат — 25; запуск: 30 000 кредитов
-              + (30 000 + 50 × системы) целевого ресурса. Ежесменное содержание: 3 × системы
-              целевого ресурса, для академии — 20 × системы кредитов.
-            </p>
-            <div className={styles.edicts}>
-              {(Object.entries(EDICTS) as [Edict, (typeof EDICTS)[Edict]][]).map(([id, e]) => {
-                const active = s.edicts.find((x) => x.id === id),
-                  wait = Math.max(0, (s.edictReady[id] ?? 0) - profile.colony.cycle),
-                  effect =
-                    id === 'relief'
-                      ? 'Устойчивость +12'
-                      : id === 'industry'
-                        ? 'Компоненты +8%'
-                        : id === 'science'
-                          ? 'Исследования +8%'
-                          : id === 'frontier'
-                            ? 'Ёмкость +80'
-                            : id === 'unity'
-                              ? 'Доверие +8'
-                              : 'Экономия содержания +8%';
-                return (
-                  <div key={id}>
-                    <strong>{e.name}</strong>
-                    <p>
-                      {effect} · ресурс: {RESOURCE_NAMES[e.resource].toLowerCase()}
-                    </p>
-                    <button
-                      disabled={
-                        busy ||
-                        (!active &&
-                          (s.mandate < 25 ||
-                            s.edicts.length >= 3 ||
-                            wait > 0 ||
-                            !afford(profile, edictCost(id, owned.length))))
-                      }
-                      onClick={() =>
-                        onCommand({
-                          op: 'politicalEdict',
-                          edict: id,
-                          enabled: !active,
-                        })
-                      }
-                    >
-                      {active
-                        ? `Отменить · осталось ${active.until - profile.colony.cycle}`
-                        : wait
-                          ? `Восстановление ${wait} циклов`
-                          : 'Ввести указ'}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </article>
-          {s.petition && (
-            <article className={styles.crisis}>
-              <h2>Обращение: {FACTIONS.find((f) => f.id === s.petition!.faction)!.name}</h2>
-              <p>
-                Ответ через {Math.max(0, s.petition.due - profile.colony.cycle)} циклов. Инвестиция:{' '}
-                {owned.length * 200} кредитов + {owned.length * 100}{' '}
-                {RESOURCE_NAMES[s.petition.resource].toLowerCase()}. Доверие +20, легитимность +8,
-                недовольство −12. Компромисс: 30 мандата, доверие +8, недовольство −5. Отказ или
-                истечение срока: доверие −12, недовольство +10.
-              </p>
-              <div className={styles.row}>
-                <button
-                  disabled={
-                    busy ||
-                    !afford(profile, {
-                      credits: owned.length * 200,
-                      [s.petition.resource]: owned.length * 100,
-                    })
-                  }
-                  onClick={() => onCommand({ op: 'politicalPetition', choice: 'invest' })}
-                >
-                  Финансировать
-                </button>
-                <button
-                  disabled={busy || s.mandate < 30}
-                  onClick={() => onCommand({ op: 'politicalPetition', choice: 'mediate' })}
-                >
-                  Переговоры · 30 мандата
-                </button>
-                <button
-                  disabled={busy}
-                  onClick={() => onCommand({ op: 'politicalPetition', choice: 'refuse' })}
-                >
-                  Отказать
-                </button>
-              </div>
-            </article>
-          )}
-          <details>
-            <summary>Журнал государства · {s.log.length}</summary>
-            <ol className={styles.log}>
-              {s.log.map((e, i) => (
-                <li key={i}>
-                  <b>Цикл {e.cycle}</b> {e.text}
-                </li>
-              ))}
-            </ol>
-          </details>
-        </>
+        <CouncilBudget profile={profile} systems={owned.length} busy={busy} onCommand={onCommand} />
       ) : null}
     </section>
   );
