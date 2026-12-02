@@ -35,6 +35,17 @@ export const DYSON_STAGES = [
 export type Dyson = { stage: number; invested: Partial<Stock> };
 export const dysonPower = (s: GameState) => (s.dyson?.stage ? DYSON_STAGES[s.dyson.stage - 1].energy : 0);
 export const dysonBonus = (s: GameState) => (s.dyson?.stage ? DYSON_STAGES[s.dyson.stage - 1].bonus : 0);
+/** Only actual recurring production, never balances, costs or financial transfers. */
+export const dysonOutput = (s: GameState, resource: Resource, base: number) =>
+  resource === 'credits' ? base : Math.floor(base * (100 + dysonBonus(s)) / 100);
+export function dysonProduction(s: GameState, base: Stock) {
+  const output = { ...base }, gain = { ...base };
+  for (const k of Object.keys(base) as Resource[]) {
+    output[k] = dysonOutput(s, k, base[k]);
+    gain[k] = output[k] - base[k];
+  }
+  return { output, gain };
+}
 export const dysonReady = (s: GameState) =>
   DYSON_REQUIRED.every((b) => s.sites.some((kind, i) => kind === b && s.levels[i] >= 5));
 export function investDyson(s: GameState, resource: Resource, amount: number) {

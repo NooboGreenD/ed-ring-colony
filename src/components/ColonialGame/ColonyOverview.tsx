@@ -1,5 +1,6 @@
 import { BUILDINGS, RESOURCE_NAMES, SITES, type GameState, type Resource } from '@/lib/colonialGame';
 import type { CSSProperties } from 'react';
+import DysonIncome from './DysonIncome';
 import ResourceIcon from './ResourceIcon';
 import type { empireProduction } from '@/lib/colonialGalaxy';
 import styles from './Galaxy.module.css';
@@ -77,6 +78,7 @@ export function ColonyEconomy({
           <small>Спутниковая сеть: +{report.relay.percent}% к доходам форпостов</small>
         </div>
       </div>
+      <DysonIncome report={report} />
       <details className={styles.economyDetails}>
         <summary>Источники бонусов и развитие</summary>
         {report.colonialRevenue.perColony > 0 && (
@@ -133,7 +135,7 @@ export function ColonyEconomy({
               {report.development.repair > 0 ? ` · Авторемонт +${report.development.repair} п.п.` : ''}
             </p>
             <small>
-              Дополнительный выпуск в конце смены, без умножения ретрансляторами или Сферой Дайсона. Бонусы
+              Дополнительный выпуск в конце смены, без умножения ретрансляторами. Ресурсный бонус Дайсона уже включён. Бонусы
               зданий требуют их работы; новые постройки и поставки помогают со следующей смены.
             </small>
           </div>

@@ -185,6 +185,7 @@ test('production and repair combine research/skills once, forecast settlement ex
     base = productionReport(p.colony),
     gain = empireDevelopmentYield(p);
   assert.deepEqual(gain, {
+    dyson: { credits: 0, ore: 0, alloy: 0, parts: 0, supplies: 0, data: 0 },
     gain: { credits: 0, ore: 6, alloy: 6, parts: 4, supplies: 2, data: 6 },
     repair: 9,
   });
@@ -200,6 +201,7 @@ test('production and repair combine research/skills once, forecast settlement ex
   const off = structuredClone(p);
   for (let i = 2; i <= 6; i++) off.colony.enabled[i] = false;
   assert.deepEqual(empireDevelopmentYield(off), {
+    dyson: { credits: 0, ore: 0, alloy: 0, parts: 0, supplies: 0, data: 0 },
     gain: { credits: 0, ore: 0, alloy: 0, parts: 0, supplies: 2, data: 0 },
     repair: 0,
   });
@@ -216,7 +218,7 @@ test('production and repair combine research/skills once, forecast settlement ex
   assert.equal(empireDevelopmentYield(hungry).repair, 0);
 });
 
-test('end-of-shift boosts cannot feed recipes early or reward unfinished buildings, and are not multiplied by Dyson/relays', () => {
+test('end-of-shift boosts cannot feed recipes early or reward unfinished buildings, are amplified once by Dyson but not by relays', () => {
   const p = industry();
   p.colony.stock.ore = 0;
   p.colony.enabled[2] = false;
@@ -236,7 +238,12 @@ test('end-of-shift boosts cannot feed recipes early or reward unfinished buildin
     normal = empireDevelopmentYield(amplified);
   amplified.colony.dyson = { stage: 5, invested: {} };
   amplified.colony.sites[9] = 'relay';
-  assert.deepEqual(empireDevelopmentYield(amplified), normal);
+  const boosted = empireDevelopmentYield(amplified);
+  for (const k of Object.keys(normal.gain)) {
+    assert.equal(boosted.gain[k], normal.gain[k] * (k === 'credits' ? 1 : 11));
+    assert.equal(boosted.dyson[k], boosted.gain[k] - normal.gain[k]);
+  }
+  assert.equal(boosted.repair, normal.repair);
 });
 
 test('offline catch-up equals sequential shifts with advanced yields and never awards extra skill purchases', () => {

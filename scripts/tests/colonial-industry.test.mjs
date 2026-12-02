@@ -147,7 +147,7 @@ test('maintenance saves aggregate credit upkeep even during blackout, but not co
   p.colony.enabled = p.colony.enabled.map(() => false);
   assert.equal(upkeepReport(industryColony(p)).cost, 0);
 });
-test('hydroponics requires an operational completed farm and gives unamplified end-of-shift supply', () => {
+test('hydroponics requires an operational completed farm and gives Dyson-amplified end-of-shift supply', () => {
   const p = ready();
   p.colony.levels[0] = 5;
   p.colony.levels[4] = 3;
@@ -156,7 +156,7 @@ test('hydroponics requires an operational completed farm and gives unamplified e
   const report = empireProduction(p, []);
   assert.equal(tick(p).colony.stock.supplies, p.colony.stock.supplies + report.net.supplies);
   p.colony.dyson = { stage: 5, invested: {} };
-  assert.equal(empireDevelopmentYield(p).gain.supplies, 30);
+  assert.equal(empireDevelopmentYield(p).gain.supplies, 330);
   p.colony.enabled[4] = false;
   assert.equal(empireDevelopmentYield(p).gain.supplies, 0);
   p.colony.enabled[4] = true;

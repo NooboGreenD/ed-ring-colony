@@ -1,3 +1,4 @@
+import { REALM_SYSTEMS_REQUIRED } from './colonialRealmRules.ts';
 import type { Resource, Stock } from './colonialGame.ts';
 export type PoliticalEffect =
   | Resource
@@ -258,7 +259,7 @@ export const POLITICAL_NODES: PoliticalNode[] = POLITICAL_BRANCHES.flatMap((b) =
         effect: b.effect,
         amount,
         parents,
-        description: `${stage} для института «${program}»: усиливает ${effectText[b.effect]}. ${['credits', 'ore', 'alloy', 'parts', 'supplies', 'data'].includes(b.effect) ? `+${amount.toFixed(1)}% регулярного выпуска соответствующего ресурса; общий бонус политики ограничен.` : 'Постоянный вклад в работу государства; эффект ограничен общими пределами.'} ${POLITICAL_EXPANSION_BP[b.id] ? ` Дополнительно покрывает ${(POLITICAL_EXPANSION_BP[b.id] / 100).toLocaleString('ru-RU')}% текущих подконтрольных систем сверх первых 200 административной ёмкостью.` : ''} Принятие необратимо, ресурсы не возвращаются.`,
+        description: `${stage} для института «${program}»: усиливает ${effectText[b.effect]}. ${['credits', 'ore', 'alloy', 'parts', 'supplies', 'data'].includes(b.effect) ? `+${amount.toFixed(1)}% регулярного выпуска соответствующего ресурса; общий бонус политики ограничен.` : 'Постоянный вклад в работу государства; эффект ограничен общими пределами.'} ${POLITICAL_EXPANSION_BP[b.id] ? ` Дополнительно покрывает ${(POLITICAL_EXPANSION_BP[b.id] / 100).toLocaleString('ru-RU')}% текущих подконтрольных систем сверх первых ${REALM_SYSTEMS_REQUIRED} административной ёмкостью.` : ''} Принятие необратимо, ресурсы не возвращаются.`,
       };
     }),
   ),
@@ -276,7 +277,7 @@ export function politicalSkillCost(node: PoliticalNode, learned: number, systems
   const scale =
     (1 + (node.tier - 1) * 0.7) *
     (1 + Math.min(learned, 420) / 280) *
-    (1 + Math.min(Math.max(0, systems - 200), 1800) / 2000);
+    (1 + Math.min(Math.max(0, systems - REALM_SYSTEMS_REQUIRED), 1800) / 2000);
   const bases: Stock = {
     credits: 40000,
     ore: 6000,

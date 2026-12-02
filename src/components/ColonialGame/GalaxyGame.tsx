@@ -1052,6 +1052,7 @@ export default function GalaxyGame() {
               {view === 'dyson' && profile && (
                 <DysonPanel
                   profile={profile}
+                  report={economy}
                   busy={busy || clockPending}
                   send={(c) => void send(c)}
                 />
@@ -1080,6 +1081,14 @@ export default function GalaxyGame() {
                   key={worldId}
                   profile={profile}
                   sectors={map.sectors}
+                  economy={economy}
+                  onMap={(id) => {
+                    if (id !== undefined && visibility.has(id)) {
+                      setSelected(id);
+                      setMapFocus(n => n + 1);
+                    }
+                    setView('galaxy');
+                  }}
                   busy={busy}
                   onCommand={send}
                 />

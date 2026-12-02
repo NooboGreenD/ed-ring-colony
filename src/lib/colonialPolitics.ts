@@ -1,3 +1,4 @@
+import { REALM_SYSTEMS_REQUIRED, REALM_BASE_CAPACITY } from './colonialRealmRules.ts';
 import type { Empire, SectorState, Technology } from './colonialGalaxy.ts';
 import type { Stock } from './colonialGame.ts';
 import {
@@ -59,16 +60,16 @@ export type Faction = (typeof FACTIONS)[number]['id'];
 export const CONSTITUTIONS = {
   republic: {
     name: 'Парламентская республика',
-    description: 'Доверие граждан +8, мандат дополнительно +2/цикл, ёмкость 240.',
+    description: `Доверие граждан +8, мандат дополнительно +2/цикл, ёмкость ${REALM_BASE_CAPACITY.republic}.`,
   },
   federation: {
     name: 'Федерация колоний',
-    description: 'Ёмкость 320; мандат дополнительно +1/цикл.',
+    description: `Ёмкость ${REALM_BASE_CAPACITY.federation}; мандат дополнительно +1/цикл.`,
   },
   directorate: {
     name: 'Технократический директорат',
     description:
-      'Ёмкость 280, исследования +5%, гражданское доверие −5; мандат дополнительно +1/цикл.',
+      `Ёмкость ${REALM_BASE_CAPACITY.directorate}, исследования +5%, гражданское доверие −5; мандат дополнительно +1/цикл.`,
   },
 } as const;
 export type Constitution = keyof typeof CONSTITUTIONS;
@@ -305,7 +306,7 @@ export function realmRequirements(
     coordinator,
     coordinatorTotal: Object.keys(skills).length,
     ready:
-      owned >= 200 &&
+      owned >= REALM_SYSTEMS_REQUIRED &&
       research === Object.keys(tech).length &&
       coordinator === Object.keys(skills).length,
   };
@@ -376,11 +377,11 @@ export function politicalModifiers(p: Pick<Empire, 'politics'>) {
   return out;
 }
 /** Current controlled systems only; empty influence territory and former conquests do not count. */
-export function politicalCapacityBreakdown(p: Empire, systems = 200) {
+export function politicalCapacityBreakdown(p: Empire, systems = REALM_SYSTEMS_REQUIRED) {
   const s = p.politics;
   const base = !s
       ? 0
-      : s.constitution === 'federation' ? 320 : s.constitution === 'directorate' ? 280 : 240,
+      : REALM_BASE_CAPACITY[s.constitution],
     institutions = s ? politicalModifiers(p).capacity : 0,
     rights = !s
       ? 0
@@ -393,14 +394,14 @@ export function politicalCapacityBreakdown(p: Empire, systems = 200) {
       }, 0),
     ),
     expansionSystems = Number.isFinite(systems)
-      ? Math.max(0, Math.floor(systems) - 200) : 0,
+      ? Math.max(0, Math.floor(systems) - REALM_SYSTEMS_REQUIRED) : 0,
     expansion = Math.floor(expansionSystems * basisPoints / 10000);
   return {
     base, institutions, rights, basisPoints, expansionSystems, expansion,
     total: base + institutions + rights + expansion,
   };
 }
-export function politicalCapacity(p: Empire, systems = 200) {
+export function politicalCapacity(p: Empire, systems = REALM_SYSTEMS_REQUIRED) {
   return politicalCapacityBreakdown(p, systems).total;
 }
 export function politicalUpkeep(p: Empire, systems: number): Stock {
@@ -480,7 +481,7 @@ export function applyPoliticalCommand(
     if (p.politics) throw Error('Держава уже учреждена.');
     if (!realmRequirements(p, owned.length, catalogs.tech, catalogs.skills).ready)
       throw Error(
-        'Нужно 200 своих систем, все базовые технологии и все навыки координатора максимального ранга.',
+        `Нужно ${REALM_SYSTEMS_REQUIRED} своих систем, все базовые технологии и все навыки координатора максимального ранга.`,
       );
     if (!owned.some((s) => s.id === c.capital))
       throw Error('Столица должна находиться в вашей системе.');

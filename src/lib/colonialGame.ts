@@ -1,5 +1,5 @@
 import { industryModifiers, efficiencyCost, type IndustryModifiers } from './colonialIndustry.ts';
-import { dysonPower, dysonBonus, validDyson, type Dyson } from './colonialMegastructures.ts';
+import { dysonPower, dysonOutput, validDyson, type Dyson } from './colonialMegastructures.ts';
 /** Rules v2: deterministic economic simulation, shared by server and training. */
 export const GAME_SAVE_KEY = 'edrc-colonial-game-v2';
 export const MAX_CYCLES = 36;
@@ -306,6 +306,7 @@ function settle(s: GameState) {
   const stock = { ...s.stock };
   const income: Stock = { credits: 35, ore: 0, alloy: 0, parts: 0, supplies: 0, data: 0 };
   const expense: Stock = { credits: 0, ore: 0, alloy: 0, parts: 0, supplies: 6, data: 0 };
+  const dyson: Stock = { credits: 0, ore: 0, alloy: 0, parts: 0, supplies: 0, data: 0 };
   stock.credits += income.credits;
   stock.supplies -= expense.supplies;
   const upkeep = upkeepReport(s);
@@ -351,24 +352,24 @@ function settle(s: GameState) {
       }
       repair += (f.repair ?? 0) * level;
       for (const k of Object.keys(f.output) as Resource[]) {
-        const amount = Math.floor(
-          (f.output[k] ?? 0) * level * (1 + (k === 'credits' ? 0 : dysonBonus(s)) / 100),
-        );
+        const base = (f.output[k] ?? 0) * level;
+        const amount = dysonOutput(s, k, base);
+        dyson[k] += amount - base;
         stock[k] += amount;
         income[k] += amount;
       }
     });
   }
-  return { stock, idle, income, expense, repair };
+  return { stock, idle, income, expense, repair, dyson };
 }
 /** Recurring flows before events, freight, shortage clamps and empire bonuses.
  * Uses the very same ordered settlement as a real shift, including idle upkeep. */
 export function productionReport(s: GameState) {
-  const { income, expense, idle, repair } = settle(s);
+  const { income, expense, idle, repair, dyson } = settle(s);
   const net = Object.fromEntries(
     (Object.keys(income) as Resource[]).map((k) => [k, income[k] - expense[k]]),
   ) as Stock;
-  return { income, expense, net, idle, repair };
+  return { income, expense, net, idle, repair, dyson };
 }
 export function production(s: GameState): Stock {
   return productionReport(s).net;

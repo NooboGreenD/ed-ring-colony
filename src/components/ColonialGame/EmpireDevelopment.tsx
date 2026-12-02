@@ -30,6 +30,8 @@ import {
   shipyardOperational,
   type Specialty,
 } from '@/lib/colonialFleet';
+import DysonIncome from './DysonIncome';
+import type { empireProduction } from '@/lib/colonialGalaxy';
 import BuildingIcon from './BuildingIcon';
 import styles from './Galaxy.module.css';
 const price = (cost: object) =>
@@ -38,10 +40,12 @@ const price = (cost: object) =>
     .join(' · ');
 export function DysonPanel({
   profile,
+  report,
   busy,
   send,
 }: {
   profile: Empire;
+  report?: ReturnType<typeof empireProduction> | null;
   busy: boolean;
   send: (c: EmpireCommand) => void;
 }) {
@@ -92,9 +96,12 @@ export function DysonPanel({
       </div>
       <p>
         Пять завершённых этапов: от 1 000 до 1 000 000 энергии. Бонус усиливает фактический выпуск
-        руды, сплавов, компонентов, снабжения и исследований работающих зданий; не кредиты и не
-        бесплатные входные ресурсы.
+        руды, сплавов, компонентов, снабжения и исследований всей державы: домашние здания,
+        технологии и навыки, колонии, научные районы и производство мегаконструкций.
+        Кредиты, складские запасы, торговые операции, вклады, возвраты и разовые награды не умножаются.
+        Простой не даёт бесплатного выпуска, входные ресурсы и содержание оплачиваются как прежде.
       </p>
+      {report && <DysonIncome report={report} />}
       <div className={styles.projectGrid}>
         {DYSON_REQUIRED.map((b) => {
           const level = Math.max(

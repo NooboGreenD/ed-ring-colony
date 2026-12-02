@@ -42,6 +42,9 @@ import {
   type Politics,
 } from '@/lib/colonialPolitics';
 import RealmCrest from './RealmCrest';
+import RealmDashboard, { RealmMeter, RealmIcon } from './RealmDashboard';
+import { REALM_SYSTEMS_REQUIRED } from '@/lib/colonialRealmRules';
+import type { RealmEconomy } from '@/lib/colonialRealmIntel';
 import ReformBadge from './ReformBadge';
 import MegaIcon from './MegaIcon';
 import { MEGA_TYPES, type MegaType } from '@/lib/colonialStateMegasCatalog';
@@ -196,9 +199,13 @@ export default function PoliticsPanel({
   sectors,
   busy,
   onCommand,
+  economy,
+  onMap,
 }: {
   profile: Empire;
   sectors: PublicSector[];
+  economy?: RealmEconomy | null;
+  onMap?: (id?: number) => void;
   busy: boolean;
   onCommand: (c: EmpireCommand) => void;
 }) {
@@ -211,7 +218,7 @@ export default function PoliticsPanel({
   const [constitution, setConstitution] = useState<Constitution>('republic'),
     [capital, setCapital] = useState(s?.capital ?? owned[0]?.id ?? 0),
     [edit, setEdit] = useState(false),
-    [tab, setTab] = useState<'council' | 'tree'>('council'),
+    [tab, setTab] = useState<'overview' | 'council' | 'tree' | 'sbs'>('overview'),
     [mode, setMode] = useState<'3d' | 'list'>('3d'),
     [selected, setSelected] = useState('constitution-1-1'),
     [branch, setBranch] = useState('all'),
@@ -235,8 +242,8 @@ export default function PoliticsPanel({
           </p>
         </header>
         <div className={styles.stats}>
-          <span data-ready={owned.length >= 200}>
-            Системы <b>{owned.length} / 200</b>
+          <span data-ready={owned.length >= REALM_SYSTEMS_REQUIRED}>
+            Системы <b>{owned.length} / {REALM_SYSTEMS_REQUIRED}</b>
           </span>
           <span data-ready={gate.research === gate.researchTotal}>
             Технологии{' '}
@@ -250,6 +257,20 @@ export default function PoliticsPanel({
               {gate.coordinator} / {gate.coordinatorTotal}
             </b>
           </span>
+        </div>
+        <div className={styles.readiness} aria-label="Готовность к учреждению">
+          <label>
+            Территориальная основа
+            <RealmMeter value={owned.length} max={REALM_SYSTEMS_REQUIRED} label="Системы для учреждения" />
+          </label>
+          <label>
+            Научная основа
+            <RealmMeter value={gate.research} max={gate.researchTotal} label="Технологии для учреждения" />
+          </label>
+          <label>
+            Координатор
+            <RealmMeter value={gate.coordinator} max={gate.coordinatorTotal} label="Навыки для учреждения" />
+          </label>
         </div>
         <p>
           Технологии и навыки нужны максимального ранга. Проверяются все технологии основной ветки;
@@ -368,32 +389,49 @@ export default function PoliticsPanel({
           </button>
         </div>
       )}
-      <div className={styles.stats}>
-        <span>
-          Мандат <b>{Number(s.mandate.toFixed(2))}/100</b>
-        </span>
-        <span>
-          Легитимность <b>{s.legitimacy}%</b>
-        </span>
-        <span>
-          Недовольство <b>{s.unrest}%</b>
-        </span>
-        <span>
-          Ёмкость{' '}
-          <b>
-            <span data-political-capacity>{owned.length}/{capacity.total}</span>
-          </b>
-        </span>
-        <span>
-          Реформы <b>{s.learned.length}/420</b>
-        </span>
-      </div>
+      {(tab === 'council' || tab === 'tree') && (
+        <div className={styles.stats}>
+          <span>
+            Мандат <b>{Number(s.mandate.toFixed(2))}/100</b>
+          </span>
+          <span>
+            Легитимность <b>{s.legitimacy}%</b>
+          </span>
+          <span>
+            Недовольство <b>{s.unrest}%</b>
+          </span>
+          <span>
+            Ёмкость{' '}
+            <b>
+              <span data-political-capacity>{owned.length}/{capacity.total}</span>
+            </b>
+          </span>
+          <span>
+            Реформы <b>{s.learned.length}/420</b>
+          </span>
+        </div>
+      )}
+      <nav className={styles.realmTabs} aria-label="Разделы державы">
+        <button aria-pressed={tab === 'overview'} onClick={() => setTab('overview')}>
+          <RealmIcon kind="systems" /> Обзор державы
+        </button>
+        <button aria-pressed={tab === 'council'} onClick={() => setTab('council')}>
+          <RealmIcon kind="pulse" /> Совет и бюджет
+        </button>
+        <button aria-pressed={tab === 'tree'} onClick={() => setTab('tree')}>
+          <RealmIcon kind="reform" /> Дерево реформ · 420
+        </button>
+        <button aria-pressed={tab === 'sbs'} onClick={() => setTab('sbs')}
+          title="Служба безопасности и статистики">
+          <RealmIcon kind="shield" /> СБС
+        </button>
+      </nav>
       <details className={styles.megaGuide} data-capacity-guide>
         <summary>Административная ёмкость · {capacity.total} систем · как расширить</summary>
         <p>Основа {capacity.base} + институты и указы {capacity.institutions} + права колоний {capacity.rights}
           {' '}+ территориальное управление {capacity.expansion}.</p>
         <p>Каждая реформа государственного устройства покрывает ещё 2% расширения, представительства колоний — 0,5%.
-          Покрытие: {(capacity.basisPoints / 100).toLocaleString('ru-RU')}% × {capacity.expansionSystems} систем сверх первых 200,
+          Покрытие: {(capacity.basisPoints / 100).toLocaleString('ru-RU')}% × {capacity.expansionSystems} систем сверх первых {REALM_SYSTEMS_REQUIRED},
           с округлением вниз. Максимум — 87,5%. Учитываются только текущие собственные системы, не пустые области влияния.</p>
         <p>При расширении на 100 систем ёмкость составит {politicalCapacity(profile, owned.length + 100)}.
           Потеря систем уменьшает территориальный бонус, но не удаляет принятые реформы. Склад ресурсов не меняется.</p>
@@ -404,14 +442,10 @@ export default function PoliticsPanel({
           }}>Реформы: {POLITICAL_BRANCHES.find(b => b.id === id)!.name}</button>)}
         </div>
       </details>
-      <div className={styles.row}>
-        <button aria-pressed={tab === 'council'} onClick={() => setTab('council')}>
-          Совет и бюджет
-        </button>
-        <button aria-pressed={tab === 'tree'} onClick={() => setTab('tree')}>
-          Дерево реформ · 420
-        </button>
-      </div>
+      {(tab === 'overview' || tab === 'sbs') && (
+        <RealmDashboard profile={profile} sectors={sectors} economy={economy}
+          onPage={setTab} onMap={onMap} intelligence={tab === 'sbs'} />
+      )}
       {tab === 'tree' ? (
         <>
           <div className={styles.toolbar}>
@@ -610,7 +644,7 @@ export default function PoliticsPanel({
               {!!POLITICAL_EXPANSION_BP[node.branch] && (
                 <div className={styles.reformMegaDetail} data-capacity-reform>
                   <strong>↗ Расширение административной ёмкости</strong>
-                  <p>Эта реформа: +{(POLITICAL_EXPANSION_BP[node.branch] / 100).toLocaleString('ru-RU')}% покрытия систем сверх первых 200.
+                  <p>Эта реформа: +{(POLITICAL_EXPANSION_BP[node.branch] / 100).toLocaleString('ru-RU')}% покрытия систем сверх первых {REALM_SYSTEMS_REQUIRED}.
                     Фиксированный эффект реформы сохраняется.</p>
                   <small>Текущее покрытие {(capacity.basisPoints / 100).toLocaleString('ru-RU')}%, территориальный бонус +{capacity.expansion}.
                     При текущих владениях вклад этой реформы в покрытие — около {Math.floor(capacity.expansionSystems * POLITICAL_EXPANSION_BP[node.branch] / 10000)} систем.</small>
@@ -655,7 +689,7 @@ export default function PoliticsPanel({
             </aside>
           </div>
         </>
-      ) : (
+      ) : tab === 'council' ? (
         <>
           <div className={styles.grid}>
             <article className={styles.card}>
@@ -949,7 +983,7 @@ export default function PoliticsPanel({
             </ol>
           </details>
         </>
-      )}
+      ) : null}
     </section>
   );
 }
