@@ -2628,7 +2628,7 @@ for (const width of [390, 1440])
     await page.setViewportSize({ width, height: 1000 });
     const f = await fixture(page, baseURL!, {
       profile: politicalFixture(),
-      owned: Array.from({ length: 200 }, (_, i) => i),
+      owned: Array.from({ length: 400 }, (_, i) => i),
       noWebgl: true,
     });
     await expect(page.getByRole('group', { name: 'Стратегическая карта галактики' })).toBeVisible();
@@ -2641,6 +2641,7 @@ for (const width of [390, 1440])
     await page.getByRole('combobox', { name: 'Эмблема', exact: true }).selectOption('crown');
     await page.getByRole('button', { name: 'Учредить державу', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Союз Ориона', exact: true })).toBeVisible();
+    await page.getByRole('button', {name:'Совет и бюджет',exact:true}).click();
     await expect(page.getByRole('heading', { name: 'Палата ста делегатов' })).toBeVisible();
     await page.getByRole('button', { name: 'Дерево реформ · 420', exact: true }).click();
     await expect(page.getByLabel('Список политических реформ')).toBeVisible({ timeout: 30000 });
@@ -2672,7 +2673,7 @@ test('Sovereign state: real 3D branching tree and keyboard selection', async ({
   test.setTimeout(120000);
   const p = politicalFixture(),
     r = makeRows();
-  for (let i = 0; i < 200; i++) r[i].owner = 'fixture';
+  for (let i = 0; i < 400; i++) r[i].owner = 'fixture';
   const identity = {
     name: 'Конвент колоний',
     motto: 'Общий путь',
@@ -2691,7 +2692,7 @@ test('Sovereign state: real 3D branching tree and keyboard selection', async ({
   ).profile;
   await fixture(page, baseURL!, {
     profile: founded,
-    owned: Array.from({ length: 200 }, (_, i) => i),
+    owned: Array.from({ length: 400 }, (_, i) => i),
     realClock: true,
   });
   await expect(page.getByRole('img', { name: 'Герб: Конвент колоний', exact: true }).first()).toBeVisible();
@@ -2747,12 +2748,12 @@ for (const width of [390,1440]) test(`Sovereign megaconstructions: build, 50-ski
  test.setTimeout(120000);await page.setViewportSize({width,height:1000});
  const {POLITICAL_NODES}=await import('../../src/lib/colonialPoliticsCatalog');
  const p=politicalFixture(),r=makeRows(),id=GALAXY.find(s=>!s.special)!.id;
- for(let i=0;i<200;i++)r[i]={...r[i],owner:'fixture',garrison:5,development:3};
+ for(let i=0;i<400;i++)r[i]={...r[i],owner:'fixture',garrison:5,development:3};
  const founded=applyEmpire(p,{op:'realmFound',capital:id,constitution:'republic',identity:{name:'Звёздная республика',motto:'',color:'#8db8cc',crest:{shape:'shield',division:'cross',symbol:'star',accent:'#dec591'}}},{user:'fixture',sectors:r,now:Date.now()}).profile;
  founded.politics!.learned=POLITICAL_NODES.map(n=>n.id);founded.outposts={[id]:{extraction:3,logistics:3,science:3,bastion:3}};
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
- const f=await fixture(page,baseURL!,{profile:founded,owned:Array.from({length:200},(_,i)=>i),noWebgl:width===390});
- for(let i=0;i<200;i++){f.worlds.get(1)!.rows[i].development=3;f.worlds.get(1)!.rows[i].garrison=5;}
+ const f=await fixture(page,baseURL!,{profile:founded,owned:Array.from({length:400},(_,i)=>i),noWebgl:width===390});
+ for(let i=0;i<400;i++){f.worlds.get(1)!.rows[i].development=3;f.worlds.get(1)!.rows[i].garrison=5;}
  await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
  await page.getByRole('button',{name:'Колонии',exact:true}).click();
  const panel=page.getByRole('region',{name:'Государственные мегаконструкции'});await expect(panel).toBeVisible();
@@ -2789,7 +2790,7 @@ for (const width of [390,1440]) test(`Sovereign megaconstructions: build, 50-ski
 });
 
 test('Sovereign megaconstructions remain completely absent before founding a state',async({page,baseURL})=>{
- await fixture(page,baseURL!,{profile:politicalFixture(),owned:Array.from({length:200},(_,i)=>i),noWebgl:true});
+ await fixture(page,baseURL!,{profile:politicalFixture(),owned:Array.from({length:400},(_,i)=>i),noWebgl:true});
  await page.getByRole('button',{name:'Колонии',exact:true}).click();
  await expect(page.getByRole('region',{name:'Государственные мегаконструкции'})).toHaveCount(0);
  await expect(page.getByText('Мегаконструкции',{exact:true})).toHaveCount(0);
@@ -2849,11 +2850,11 @@ for (const width of [390, 1440]) {
     test.setTimeout(120000);
     await page.setViewportSize({width,height:1000});
     const p=politicalFixture(),r=makeRows();
-    for(let i=0;i<200;i++)r[i].owner='fixture';
+    for(let i=0;i<400;i++)r[i].owner='fixture';
     const identity={name:'Держава столицы',motto:'',color:'#8db8cc',crest:{shape:'shield' as const,division:'cross' as const,symbol:'star' as const,accent:'#dec591'}};
     const founded=applyEmpire(p,{op:'realmFound',identity,capital:0,constitution:'republic'},{user:'fixture',sectors:r,now:Date.now()}).profile;
     const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
-    const f=await fixture(page,baseURL!,{profile:founded,owned:Array.from({length:200},(_,i)=>i),noWebgl:width===390});
+    const f=await fixture(page,baseURL!,{profile:founded,owned:Array.from({length:400},(_,i)=>i),noWebgl:width===390});
     const marker=page.locator('[data-map-capital="0"]');
     await expect(marker).toBeVisible({timeout:45000});
     await expect(page.locator('[data-map-capital]')).toHaveCount(1);
@@ -2878,13 +2879,13 @@ for (const width of [390, 1440]) {
     test.setTimeout(120000);
     await page.setViewportSize({width, height:1000});
     const p = politicalFixture(), r = makeRows();
-    for (let i = 0; i < 200; i++) r[i].owner = 'fixture';
+    for (let i = 0; i < 400; i++) r[i].owner = 'fixture';
     const founded = applyEmpire(p, {op:'realmFound', capital:0, constitution:'republic',
       identity:{name:'Конвент реформ', motto:'', color:'#8db8cc', crest:{shape:'shield', division:'cross', symbol:'star', accent:'#dec591'}}
     }, {user:'fixture', sectors:r, now:Date.now()}).profile;
     founded.politics!.learned = POLITICAL_NODES.filter(n =>
       (n.branch === 'logistics' || n.branch === 'constitution') && n.program === 0).map(n => n.id);
-    const f = await fixture(page, baseURL!, {profile:founded, owned:Array.from({length:200},(_,i)=>i), noWebgl:true});
+    const f = await fixture(page, baseURL!, {profile:founded, owned:Array.from({length:400},(_,i)=>i), noWebgl:true});
     const errors:string[] = []; page.on('pageerror', e => errors.push(e.message));
     await page.getByRole('button',{name:'Держава',exact:true}).click();
     await page.getByRole('button',{name:'Дерево реформ · 420',exact:true}).click();
@@ -2931,15 +2932,15 @@ for (const width of [390,1440]) test(`Research complex and territorial reform ca
   for(let i=0;i<400;i++){f.worlds.get(1)!.rows[i].development=3;f.worlds.get(1)!.rows[i].garrison=5;}
   await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
   await page.getByRole('button',{name:'Держава',exact:true}).click();
-  await expect(page.locator('[data-political-capacity]')).toHaveText('400/555');
+  await expect(page.locator('[data-political-capacity]')).toHaveText('400/615');
   await page.locator('[data-capacity-guide] summary').click();
-  await expect(page.locator('[data-capacity-guide]')).toContainText('70% × 200');
+  await expect(page.locator('[data-capacity-guide]')).toContainText('70% × 0');
   for(let i=400;i<450;i++) f.worlds.get(1)!.rows[i].owner=f.worlds.get(1)!.rows[0].owner;
   await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
-  await expect(page.locator('[data-political-capacity]')).toHaveText('450/590');
+  await expect(page.locator('[data-political-capacity]')).toHaveText('450/650');
   for(let i=400;i<450;i++) f.worlds.get(1)!.rows[i].owner=null;
   await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
-  await expect(page.locator('[data-political-capacity]')).toHaveText('400/555');
+  await expect(page.locator('[data-political-capacity]')).toHaveText('400/615');
   await page.getByRole('button',{name:'Реформы: Государственное устройство',exact:true}).click();
   await expect(page.locator('[data-capacity-reform]')).toContainText('+2%');
   await page.getByRole('combobox',{name:'Направление',exact:true}).selectOption('science');
@@ -2996,7 +2997,7 @@ for (const width of [390, 1440])
     for (const k of Object.keys(p.colony.stock) as Resource[]) p.colony.stock[k] = 3000000;
     const r = makeRows(),
       id = GALAXY.find((s) => !s.special)!.id;
-    for (let i = 0; i < 200; i++) r[i] = { ...r[i], owner: 'fixture', garrison: 5, development: 3 };
+    for (let i = 0; i < 400; i++) r[i] = { ...r[i], owner: 'fixture', garrison: 5, development: 3 };
     let founded = applyEmpire(
       p,
       {
@@ -3042,7 +3043,7 @@ for (const width of [390, 1440])
     page.on('pageerror', (e) => errors.push(e.message));
     const f = await fixture(page, baseURL!, {
       profile: founded,
-      owned: Array.from({ length: 200 }, (_, i) => i),
+      owned: Array.from({ length: 400 }, (_, i) => i),
       noWebgl: true,
     });
     await page.getByRole('button', { name: 'Сфера Дайсона', exact: true }).click();
@@ -3084,3 +3085,119 @@ for (const width of [390, 1440])
     expect(f.writes).toBe(0);
     expect(errors).toEqual([]);
   });
+
+for (const width of [390, 1440])
+  test(`Realm command centre and SBS: real statistics, navigation and read-only data at ${width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    test.setTimeout(120000);
+    await page.setViewportSize({ width, height: 1000 });
+    const p = politicalFixture(),
+      r = makeRows();
+    for (let i = 0; i < 400; i++) r[i] = { ...r[i], owner: 'fixture', garrison: 3, development: 2 };
+    const founded = applyEmpire(
+      p,
+      {
+        op: 'realmFound',
+        capital: 0,
+        constitution: 'republic',
+        identity: {
+          name: 'Союз рассвета',
+          motto: 'Сила в согласии',
+          color: '#8dc7b2',
+          crest: { shape: 'shield', division: 'chevron', symbol: 'star', accent: '#dec591' },
+        },
+      },
+      { user: 'fixture', sectors: r, now: Date.now() },
+    ).profile;
+    founded.outposts = { 0: { science: 3 }, 1: { bastion: 2 } };
+    founded.politics!.unrest = 45;
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const f = await fixture(page, baseURL!, {
+      profile: founded,
+      owned: Array.from({ length: 400 }, (_, i) => i),
+      noWebgl: true,
+    });
+    for (let i = 0; i < 400; i++) {
+      f.worlds.get(1)!.rows[i].garrison = 3;
+      f.worlds.get(1)!.rows[i].development = (i % 3) + 1;
+    }
+    f.worlds.get(1)!.rows[0].garrison = 1;
+    await page.getByRole('button', { name: 'Обновить галактику', exact: true }).click();
+    await page.getByRole('button', { name: 'Держава', exact: true }).click();
+    const overview = page.getByRole('region', { name: 'Обзор державы', exact: true });
+    await expect(overview).toBeVisible();
+    await expect(overview).toContainText('400');
+    await expect(overview).toContainText('440');
+    await expect(overview).toContainText('Высокое недовольство');
+    await overview.evaluate((el) => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
+    await page.screenshot({ path: `.cache/realm-overview-${width}.png`, fullPage: true });
+    await overview.getByRole('button', { name: 'Управлять бюджетом' }).click();
+    await expect(page.getByRole('heading', { name: 'Палата ста делегатов' })).toBeVisible();
+    await page.getByRole('button', { name: 'СБС', exact: true }).click();
+    const sbs = page.getByRole('region', { name: 'Служба безопасности и статистики', exact: true });
+    await expect(sbs).toContainText('Инфраструктура 3/3');
+    await expect(sbs).toContainText('Слабые пограничные гарнизоны');
+    await expect(sbs).toContainText('Это рекомендация по укреплению, не обнаруженная атака');
+    const world = f.worlds.get(1)!,
+      forecast = empireProduction(
+        world.account!.profile,
+        world.rows.filter((s) => s.owner === f.user),
+        { rows: world.rows, user: f.user },
+      );
+    await expect(sbs.locator('[data-resource="data"]')).toContainText(
+      forecast.net.data.toLocaleString('ru-RU', { maximumFractionDigits: 1 }),
+    );
+    await expect(sbs.getByRole('meter', { name: 'Доверие: Гражданский союз' })).toHaveAttribute(
+      'aria-valuenow',
+      String(founded.politics!.approval.citizens),
+    );
+    await expect(sbs).toContainText('399');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+      true,
+    );
+    await sbs
+      .getByRole('heading', { name: 'Колонии и инфраструктура' })
+      .evaluate((el) => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
+    await page.screenshot({ path: `.cache/realm-sbs-${width}.png`, fullPage: true });
+    await sbs.getByRole('button', { name: `На карте: ${GALAXY[0].name}`, exact: true }).click();
+    await expect(page.getByRole('group', { name: 'Стратегическая карта галактики' })).toBeVisible();
+    await page.getByRole('button', { name: 'Держава', exact: true }).click();
+    await page.getByRole('button', { name: 'СБС', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await expect(sbs).toBeVisible();
+    await page.reload();
+    await page.getByRole('button', { name: 'Держава', exact: true }).click();
+    await expect(overview).toBeVisible();
+    expect(f.commands).toHaveLength(0);
+    expect(f.writes).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+test('Realm founding shows 399/400 and enables only on 400 current owned systems', async ({
+  page,
+  baseURL,
+}) => {
+  const f = await fixture(page, baseURL!, {
+    profile: politicalFixture(),
+    owned: Array.from({ length: 399 }, (_, i) => i),
+    noWebgl: true,
+  });
+  await page.getByRole('button', { name: 'Держава', exact: true }).click();
+  const gate = page.getByRole('region', { name: 'Учреждение державы', exact: true });
+  await expect(gate).toContainText('399 / 400');
+  await expect(gate.getByRole('button', { name: 'Учредить державу', exact: true })).toBeDisabled();
+  await expect(gate.getByRole('meter', { name: 'Системы для учреждения' })).toHaveAttribute(
+    'aria-valuemax',
+    '400',
+  );
+  f.worlds.get(1)!.rows[399].owner = f.user;
+  await page.getByRole('button', { name: 'Обновить галактику', exact: true }).click();
+  await expect(gate).toContainText('400 / 400');
+  await expect(gate.getByRole('button', { name: 'Учредить державу', exact: true })).toBeEnabled();
+  await gate.getByRole('button', { name: 'Учредить державу', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Обзор державы', exact: true })).toBeVisible();
+  expect(f.commands.filter((c) => c.op === 'realmFound')).toHaveLength(1);
+});

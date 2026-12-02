@@ -46,7 +46,7 @@ const identity = {
     accent: '#e3b765',
   },
 };
-const rows = (count = 200) =>
+const rows = (count = 400) =>
   GALAXY.map((s, i) => ({
     id: s.id,
     owner: i < count ? user : null,
@@ -96,13 +96,13 @@ test('420 distinct permanent reforms form twelve reachable acyclic 3D branches w
   assert.ok(total > 30_000_000);
   assert.ok(new Set(POLITICAL_NODES.map((n) => politicalNodePosition(n)[1])).size > 7);
 });
-test('founding requires CURRENT 200 owned systems plus all base research ranks and coordinator ranks, not navy doctrines', () => {
+test('founding requires CURRENT 400 owned systems plus all base research ranks and coordinator ranks, not navy doctrines', () => {
   const p = qualified(),
-    gate = realmRequirements(p, 200, TECH, EMPIRE_SKILLS);
+    gate = realmRequirements(p, 400, TECH, EMPIRE_SKILLS);
   assert.equal(gate.researchTotal, 54);
   assert.ok(gate.ready);
   assert.ok(restoreEmpire(p));
-  assert.throws(() => found(p, rows(199)), /200/);
+  assert.throws(() => found(p, rows(399)), /400/);
   const missing = structuredClone(p);
   missing.tech.warehouse--;
   assert.throws(() => found(missing), /технологии/);
@@ -111,7 +111,7 @@ test('founding requires CURRENT 200 owned systems plus all base research ranks a
   assert.throws(() => found(noSkill), /навыки/);
   const stranger = rows();
   stranger[0].owner = 'bob';
-  stranger[201].owner = user;
+  stranger[401].owner = user;
   assert.throws(
     () =>
       applyEmpire(
@@ -321,17 +321,17 @@ test('edicts charge additive launch plus six ticks upkeep, expire, respect slots
   let p = found();
   p.politics.mandate = 100;
   const before = p.colony.stock.credits,
-    cost = edictCost('science', 200);
-  assert.equal(cost.credits, 70000);
+    cost = edictCost('science', 400);
+  assert.equal(cost.credits, 80000);
   p = cmd(p, { op: 'politicalEdict', edict: 'science', enabled: true });
   assert.equal(p.colony.stock.credits, before - cost.credits);
   assert.equal(p.politics.edicts.length, 1);
-  const baseCost = politicalUpkeep(found(), 200).credits;
+  const baseCost = politicalUpkeep(found(), 400).credits;
   for (let i = 0; i < 6; i++) {
     const money = p.colony.stock.credits;
     p.colony.cycle++;
-    advancePolitics(p, 200);
-    assert.equal(money - p.colony.stock.credits, baseCost + 4000);
+    advancePolitics(p, 400);
+    assert.equal(money - p.colony.stock.credits, baseCost + 8000);
   }
   assert.equal(p.politics.edicts.length, 0);
   assert.throws(
@@ -369,7 +369,7 @@ test('elections preserve exactly 100 seats; petitions have spending/mandate/refu
   assert.equal(q.politics.petition, undefined);
   assert.ok(q.politics.approval[a] > p.politics.approval[a]);
   assert.ok(q.politics.unrest <= unrest);
-  assert.equal(q.colony.stock.credits, stock - 40000);
+  assert.equal(q.colony.stock.credits, stock - 80000);
   assert.throws(() => cmd(q, { op: 'politicalPetition', choice: 'invest' }), /Нет/);
   for (let i = 0; i < 150; i++) {
     q.colony.cycle++;
@@ -524,21 +524,21 @@ test('sixth edict tick retains non-production effects and malformed state dictio
 });
 
 
-test('administrative capacity preserves fixed effects and scales only purchased government/frontier reforms over 200 current systems', () => {
+test('administrative capacity preserves fixed effects and scales only purchased government/frontier reforms over 400 current systems', () => {
   const p = found();
-  assert.equal(politicalCapacity(p, 1000), 240);
+  assert.equal(politicalCapacity(p, 1000), 440);
   p.politics.learned = ['constitution-1-1'];
-  assert.equal(politicalCapacity(p, 199), 243);
-  assert.equal(politicalCapacity(p, 200), 243);
-  assert.equal(politicalCapacity(p, 250), 244);
-  assert.equal(politicalCapacity(p, 500), 249);
+  assert.equal(politicalCapacity(p, 399), 443);
+  assert.equal(politicalCapacity(p, 400), 443);
+  assert.equal(politicalCapacity(p, 450), 444);
+  assert.equal(politicalCapacity(p, 700), 449);
   p.politics.learned.push('frontier-1-1');
-  assert.equal(politicalCapacity(p, 1000), 263);
+  assert.equal(politicalCapacity(p, 1000), 458);
   p.politics.learned.push('science-1-1');
-  assert.equal(politicalCapacity(p, 1000), 263);
+  assert.equal(politicalCapacity(p, 1000), 458);
   const before = structuredClone(p);
-  const b = politicalCapacityBreakdown(p, 500);
-  assert.deepEqual(b, {base:240, institutions:3, rights:0, basisPoints:250, expansionSystems:300, expansion:7, total:250});
+  const b = politicalCapacityBreakdown(p, 700);
+  assert.deepEqual(b, {base:440, institutions:3, rights:0, basisPoints:250, expansionSystems:300, expansion:7, total:450});
   assert.deepEqual(p, before);
   assert.equal(politicalCapacity(freshEmpire(), 1000), 0);
 });
@@ -548,15 +548,15 @@ test('maximum capacity coverage is 87.5%, territorial contraction recomputes it,
   const stock = structuredClone(p.colony.stock);
   const a = politicalCapacityBreakdown(p, 2000), b = politicalCapacityBreakdown(p, 400);
   assert.equal(a.basisPoints, 8750);
-  assert.equal(a.expansion, 1575);
-  assert.equal(a.total, 1990);
-  assert.equal(b.expansion, 175);
-  assert.equal(b.total, 590);
+  assert.equal(a.expansion, 1400);
+  assert.equal(a.total, 2015);
+  assert.equal(b.expansion, 0);
+  assert.equal(b.total, 615);
   assert.deepEqual(p.colony.stock, stock);
   assert.equal(p.politics.learned.length, 420);
   assert.ok(restoreEmpire(p));
   p.politics.constitution = 'federation'; p.politics.laws.rights = 'autonomy';
-  assert.equal(politicalCapacity(p, 2000), 2150);
+  assert.equal(politicalCapacity(p, 2000), 2175);
   assert.equal(politicalCapacity(p, Number.NaN), politicalCapacity(p, 200));
 });
 test('reform-based territorial capacity actually reduces authoritative production pressure and unrest', () => {

@@ -1201,7 +1201,7 @@ test('sovereign founding is server-gated, CAS-atomic, persisted and publicly pro
   for (const k in p.colony.stock) p.colony.stock[k] = 3000000;
   await seed(alice, p);
   await db.query(
-    'UPDATE colonial_world_sectors SET owner=$1,garrison=2 WHERE world_id=1 AND id<200',
+    'UPDATE colonial_world_sectors SET owner=$1,garrison=2 WHERE world_id=1 AND id<400',
     [alice],
   );
   const identity = {
@@ -1232,7 +1232,7 @@ test('sovereign founding is server-gated, CAS-atomic, persisted and publicly pro
   assert.equal(learned.status, 200, JSON.stringify(learned.body));
   const after = (await read()).body;
   assert.deepEqual(after.account.profile.politics.learned, ['constitution-1-1']);
-  assert.equal(after.world.sectors.filter((s) => s.relation === 'own').length, 200);
+  assert.equal(after.world.sectors.filter((s) => s.relation === 'own').length, 400);
   assert.equal(after.world.sectors[0].version, worldBefore.sectors[0].version);
   globalThis.cgUser = null;
   let guest = (await read()).body;
@@ -1275,13 +1275,13 @@ test('sovereign megaconstructions: authoritative max-colony gate, single-charge 
   p.skills=Object.fromEntries(Object.entries(EMPIRE_SKILLS).map(([k,t])=>[k,t.max]));
   for (const k in p.colony.stock) p.colony.stock[k]=3000000;
   const id=GALAXY.find(s=>!s.special).id;
-  const rows=GALAXY.map((s,i)=>({id:s.id,owner:i<200?alice:null,garrison:5,development:3,shieldUntil:0,version:1}));
+  const rows=GALAXY.map((s,i)=>({id:s.id,owner:i<400?alice:null,garrison:5,development:3,shieldUntil:0,version:1}));
   const founded=applyEmpire(p,{op:'realmFound',capital:id,constitution:'republic',identity:{name:'Держава мегапроектов',motto:'',color:'#8db8cc',crest:{shape:'shield',division:'cross',symbol:'star',accent:'#dec591'}}},{user:alice,sectors:rows,now:Date.now()}).profile;
   founded.politics.learned=POLITICAL_NODES.map(n=>n.id);
   founded.outposts={[id]:{extraction:3,logistics:3,science:3,bastion:3}};
   founded.visible=true;
   await seed(alice,founded);
-  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=4,development=3 WHERE world_id=1 AND id<200',[alice]);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=4,development=3 WHERE world_id=1 AND id<400',[alice]);
   let start=(await read()).body;
   const intent={op:'megaBuild',sector:id,kind:'bank'};
   assert.equal((await post(start.account,start.world,intent)).status,400);
