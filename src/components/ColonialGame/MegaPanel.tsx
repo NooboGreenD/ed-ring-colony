@@ -1,4 +1,5 @@
 'use client';
+import { dysonOutput, dysonBonus } from '@/lib/colonialMegastructures';
 import { useState } from 'react';
 import {
   empireProduction,
@@ -517,8 +518,9 @@ export default function MegaPanel({
                     <progress aria-label="Прогресс научной серии" max={research.cycles}
                       value={Math.min(site.researchProgress ?? 0, research.cycles)} />
                     <p>Следующий оплаченный этап: {fmt(research.input)} сверх содержания.</p>
-                    <p>Публикация завершённой серии: {research.publication.toLocaleString('ru-RU')} исследований.
-                      Базовый выпуск: {research.baseline} исследований за цикл при оплаченном содержании.</p>
+                    <p>Публикация завершённой серии: {dysonOutput(profile.colony, 'data', research.publication).toLocaleString('ru-RU')} исследований.
+                      Базовый выпуск: {dysonOutput(profile.colony, 'data', research.baseline)} исследований за цикл при оплаченном содержании.</p>
+                    <small data-research-dyson>Бонус Дайсона +{dysonBonus(profile.colony)}% уже включён в выпуск и публикацию; входы и содержание не умножаются.</small>
                     <small>Эксперименты идут автоматически, только при оплате каждого этапа.
                       Нехватка ресурсов, консервация или лимит территории сохраняют, но не продвигают серию.
                       Потеря колонии уничтожает неопубликованные результаты. Улучшения применяются к следующему оплаченному этапу;

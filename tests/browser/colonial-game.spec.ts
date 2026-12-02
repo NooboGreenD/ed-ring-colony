@@ -2983,3 +2983,104 @@ for (const width of [390,1440]) test(`Research complex and territorial reform ca
   expect(f.commands.map(c=>c.op)).toEqual(['megaBuild','megaLearn']);
   expect(errors).toEqual([]);
 });
+
+for (const width of [390, 1440])
+  test(`Dyson realm: research breakdown, paid publication and real accrual at ${width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    test.setTimeout(120000);
+    await page.setViewportSize({ width, height: 1000 });
+    const p = politicalFixture();
+    p.colony = advancedColony().colony;
+    for (const k of Object.keys(p.colony.stock) as Resource[]) p.colony.stock[k] = 3000000;
+    const r = makeRows(),
+      id = GALAXY.find((s) => !s.special)!.id;
+    for (let i = 0; i < 200; i++) r[i] = { ...r[i], owner: 'fixture', garrison: 5, development: 3 };
+    let founded = applyEmpire(
+      p,
+      {
+        op: 'realmFound',
+        capital: id,
+        constitution: 'republic',
+        identity: {
+          name: 'Научная сфера',
+          motto: '',
+          color: '#8db8cc',
+          crest: {
+            shape: 'shield',
+            division: 'cross',
+            symbol: 'star',
+            accent: '#dec591',
+          },
+        },
+      },
+      { user: 'fixture', sectors: r, now: Date.now() },
+    ).profile;
+    founded.politics!.learned = POLITICAL_NODES.map((n) => n.id);
+    founded.outposts = {
+      [id]: { extraction: 3, logistics: 3, science: 3, bastion: 3 },
+      [id + 1]: { science: 3 },
+    };
+    founded = applyEmpire(
+      founded,
+      { op: 'megaBuild', sector: id, kind: 'research' },
+      { user: 'fixture', sectors: r, now: Date.now() },
+    ).profile;
+    Object.assign(founded.megaprojects!.sites[id], {
+      ready: true,
+      progress: 12,
+      researchProgress: 3,
+      lastStatus: 'operational',
+    });
+    founded.tech.administration = 0;
+    founded.colony.dyson = { stage: 5, invested: {} };
+    for (const k of Object.keys(founded.colony.stock) as Resource[])
+      founded.colony.stock[k] = 10000;
+    while (nextEvent(founded.colony).title !== 'Спокойный сектор') founded.colony.seed++;
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const f = await fixture(page, baseURL!, {
+      profile: founded,
+      owned: Array.from({ length: 200 }, (_, i) => i),
+      noWebgl: true,
+    });
+    await page.getByRole('button', { name: 'Сфера Дайсона', exact: true }).click();
+    const breakdown = page.getByRole('region', {
+      name: 'Ресурсный бонус Дайсона',
+      exact: true,
+    });
+    await expect(breakdown).toContainText('домашние здания +150');
+    await expect(breakdown).toContainText('мегаконструкции +32 500');
+    await expect(breakdown.getByText(/прямая прибавка Дайсона/)).toBeVisible();
+    await breakdown.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await page.screenshot({ path: `.cache/dyson-realm-${width}.png` });
+    const world = f.worlds.get(1)!;
+    const forecast = empireProduction(
+      world.account!.profile,
+      world.rows.filter((s) => s.owner === f.user),
+      { rows: world.rows, user: f.user },
+    );
+    const before = world.account!.profile.colony.stock.data;
+    world.account!.nextShiftAt = await page.evaluate(() => Date.now());
+    await page.getByRole('button', { name: 'Обновить галактику', exact: true }).click();
+    await expect
+      .poll(() => world.account!.profile.colony.stock.data - before)
+      .toBe(forecast.net.data);
+    expect(world.account!.profile.megaprojects!.sites[id].researchProgress).toBe(0);
+    await expect(breakdown).toContainText('мегаконструкции +2 500');
+    const credited = world.account!.profile.colony.stock.data;
+    await page.getByRole('button', { name: 'Обновить галактику', exact: true }).click();
+    expect(world.account!.profile.colony.stock.data).toBe(credited);
+    await page.getByRole('button', { name: 'Колонии', exact: true }).click();
+    await expect(page.locator('[data-research-experiment]')).toContainText('33 000 исследований');
+    await expect(page.locator('[data-research-dyson]')).toContainText('+1000% уже включён');
+    await page.reload();
+    await page.getByRole('button', { name: 'Сфера Дайсона', exact: true }).click();
+    await expect(breakdown).toContainText('+1000%');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+      true,
+    );
+    expect(f.writes).toBe(0);
+    expect(errors).toEqual([]);
+  });

@@ -1,3 +1,4 @@
+import { dysonOutput } from './colonialMegastructures.ts';
 import type { Empire, SectorState } from './colonialGalaxy.ts';
 import type { Stock, Resource } from './colonialGame.ts';
 import { GALAXY, GALAXY_NEIGHBORS, GALAXY_SIZE } from './colonialGalaxyMap.ts';
@@ -585,6 +586,7 @@ export function applyMegaCommand(p: Empire, c: MegaCommand, owned: SectorState[]
 }
 export type MegaTickReport = {
   reserved: Stock;
+  dyson: Stock;
   income: Stock;
   cost: Stock;
   sites: {
@@ -592,6 +594,7 @@ export type MegaTickReport = {
     status: MegaProject['lastStatus'];
     income: Stock;
     cost: Stock;
+    dyson: Stock;
   }[];
 };
 /** The same per-cycle settlement drives both authoritative catch-up and the economic preview. */
@@ -601,6 +604,7 @@ export function advanceStateMegas(
 ): MegaTickReport {
   const report: MegaTickReport = {
     reserved: emptyMegaStock(),
+    dyson: emptyMegaStock(),
     income: emptyMegaStock(),
     cost: emptyMegaStock(),
     sites: [],
@@ -617,7 +621,7 @@ export function advanceStateMegas(
     const id = Number(key),
       income = emptyMegaStock(),
       cost = emptyMegaStock(),
-      row = { id, status: s.lastStatus, income, cost };
+      row = { id, status: s.lastStatus, income, cost, dyson: emptyMegaStock() };
     report.sites.push(row);
     const status = (v: MegaProject['lastStatus']) => {
       s.lastStatus = v;
@@ -633,9 +637,12 @@ export function advanceStateMegas(
       }
       return true;
     };
-    const give = (c: Partial<Stock>) => {
+    const give = (c: Partial<Stock>, recurring = true) => {
       for (const k of MEGA_RESOURCES) {
-        const amount = c[k] ?? 0;
+        const base = c[k] ?? 0;
+        const amount = recurring ? dysonOutput(p.colony, k, base) : base;
+        row.dyson[k] += amount - base;
+        report.dyson[k] += amount - base;
         p.colony.stock[k] += amount;
         income[k] += amount;
         report.income[k] += amount;
@@ -727,7 +734,7 @@ export function advanceStateMegas(
           ) &&
           take(quote.cost)
         ) {
-          give(quote.gain);
+          give(quote.gain, false);
           s.cooldown = cycle + Math.max(1, 3 - Math.floor(megaRank(s, 'service') / 5));
         }
       }
@@ -735,7 +742,7 @@ export function advanceStateMegas(
     if (s.type === 'tradeHub') {
       give({ credits: Math.floor(1000 * factor), supplies: 150 });
       if (s.shipment && cycle >= s.shipment.due) {
-        give(s.shipment.income);
+        give(s.shipment.income, false);
         delete s.shipment;
         log(p, `Торговый контракт объекта ${id + 1} доставлен и оплачен.`);
       }
@@ -775,7 +782,7 @@ export function advanceStateMegas(
           s.researchProgress = 0;
           log(
             p,
-            `Исследовательский комплекс ${id + 1}: опубликована серия экспериментов, +${experiment.publication} исследований.`,
+            `Исследовательский комплекс ${id + 1}: опубликована серия экспериментов, +${dysonOutput(p.colony, 'data', experiment.publication)} исследований.`,
           );
         }
       } else status('shortfall');

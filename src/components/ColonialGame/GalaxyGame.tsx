@@ -1052,6 +1052,7 @@ export default function GalaxyGame() {
               {view === 'dyson' && profile && (
                 <DysonPanel
                   profile={profile}
+                  report={economy}
                   busy={busy || clockPending}
                   send={(c) => void send(c)}
                 />

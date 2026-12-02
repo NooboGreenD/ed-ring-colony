@@ -106,7 +106,7 @@ import {
   empireSkillRequirements,
   type EmpireSkill,
 } from './colonialEmpireSkills.ts';
-import { dysonReady, investDyson } from './colonialMegastructures.ts';
+import { dysonReady, investDyson, dysonBonus, dysonProduction } from './colonialMegastructures.ts';
 import {
   freshFleet,
   validFleet,
@@ -742,8 +742,10 @@ export function empireShiftIncome(
   }
   // Economy is a flat research stipend, not a colony bonus: no multiplier.
   bonus.credits += 5 * p.tech.economy;
+  const dyson = dysonProduction(p.colony, bonus);
   return {
-    bonus,
+    bonus: dyson.output,
+    dyson: dyson.gain,
     outposts,
     colonialRevenue,
     relay: { ...network, gain, remainder },
@@ -792,7 +794,8 @@ export function empireDevelopmentYield(p: Empire, idle = productionReport(indust
   });
   const frontier = frontierYield(p);
   for (const key of Object.keys(gain) as Resource[]) gain[key] += frontier[key];
-  return { gain, repair };
+  const dyson = dysonProduction(p.colony, gain);
+  return { gain: dyson.output, repair, dyson: dyson.gain };
 }
 export const expeditionDuration = (p: Empire) =>
   EXPEDITION_MS - 10000 * (p.tech.navigation ?? 0) - 3000 * skillRank(p, 'navigator');
@@ -803,7 +806,7 @@ export function empireProduction(
 ) {
   const colony = industryColony(p);
   const home = productionReport(colony),
-    { bonus, relay, outposts, colonialRevenue } = empireShiftIncome(p, owned, influence),
+    { bonus, relay, outposts, colonialRevenue, dyson: colonialDyson } = empireShiftIncome(p, owned, influence),
     development = empireDevelopmentYield(p, home.idle);
   const income = { ...home.income },
     net = { ...home.net };
@@ -828,6 +831,7 @@ export function empireProduction(
   }
   let megaprojects: ReturnType<typeof advanceStateMegas> = {
     reserved: emptyMegaStock(),
+    dyson: emptyMegaStock(),
     income: emptyMegaStock(),
     cost: emptyMegaStock(),
     sites: [],
@@ -855,6 +859,16 @@ export function empireProduction(
   }
   return {
     ...home,
+    dyson: {
+      percent: dysonBonus(p.colony),
+      home: home.dyson,
+      colonies: colonialDyson,
+      development: development.dyson,
+      megas: megaprojects.dyson,
+      gain: Object.fromEntries((Object.keys(home.dyson) as Resource[]).map(k => [k,
+        home.dyson[k] + colonialDyson[k] + development.dyson[k] + megaprojects.dyson[k],
+      ])) as Stock,
+    },
     megaprojects,
     policy,
     administration,

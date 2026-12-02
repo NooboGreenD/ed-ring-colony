@@ -79,7 +79,13 @@ test('financier never compounds with Dyson, satellite levels or economy research
   p.colony.dyson = { stage: 5, invested: {} };
   p.colony.sites[9] = 'relay';
   p.colony.levels[9] = 5;
-  assert.deepEqual(empireDevelopmentYield(p), expected);
+  const actual = empireDevelopmentYield(p);
+  assert.equal(actual.gain.credits, expected.gain.credits);
+  assert.equal(actual.dyson.credits, 0);
+  assert.equal(actual.repair, expected.repair);
+  // The financier remains flat; the fixture's recurring supplies now follow realm-wide Dyson rules.
+  assert.equal(actual.gain.supplies, expected.gain.supplies * 11);
+  assert.equal(actual.dyson.supplies, expected.gain.supplies * 10);
   assert.equal(expected.gain.credits, 150);
   const owned = [{ id: 0, development: 3 }];
   const base = structuredClone(p);
