@@ -2,6 +2,7 @@ import type { Empire, SectorState, Technology } from './colonialGalaxy.ts';
 import type { Stock } from './colonialGame.ts';
 import {
   POLITICAL_NODE_BY_ID,
+  POLITICAL_EXPANSION_BP,
   POLITICAL_RESOURCES,
   politicalSkillCost,
   type PoliticalEffect,
@@ -374,14 +375,33 @@ export function politicalModifiers(p: Pick<Empire, 'politics'>) {
   }
   return out;
 }
-export function politicalCapacity(p: Empire) {
+/** Current controlled systems only; empty influence territory and former conquests do not count. */
+export function politicalCapacityBreakdown(p: Empire, systems = 200) {
   const s = p.politics;
-  if (!s) return 0;
-  return (
-    (s.constitution === 'federation' ? 320 : s.constitution === 'directorate' ? 280 : 240) +
-    politicalModifiers(p).capacity +
-    (s.laws.rights === 'autonomy' ? 80 : s.laws.rights === 'centralized' ? -40 : 0)
-  );
+  const base = !s
+      ? 0
+      : s.constitution === 'federation' ? 320 : s.constitution === 'directorate' ? 280 : 240,
+    institutions = s ? politicalModifiers(p).capacity : 0,
+    rights = !s
+      ? 0
+      : s.laws.rights === 'autonomy' ? 80 : s.laws.rights === 'centralized' ? -40 : 0,
+    basisPoints = !s ? 0 : Math.min(
+      8750,
+      [...new Set(s.learned)].reduce((sum, id) => {
+        const node = POLITICAL_NODE_BY_ID.get(id);
+        return sum + (node ? POLITICAL_EXPANSION_BP[node.branch] ?? 0 : 0);
+      }, 0),
+    ),
+    expansionSystems = Number.isFinite(systems)
+      ? Math.max(0, Math.floor(systems) - 200) : 0,
+    expansion = Math.floor(expansionSystems * basisPoints / 10000);
+  return {
+    base, institutions, rights, basisPoints, expansionSystems, expansion,
+    total: base + institutions + rights + expansion,
+  };
+}
+export function politicalCapacity(p: Empire, systems = 200) {
+  return politicalCapacityBreakdown(p, systems).total;
 }
 export function politicalUpkeep(p: Empire, systems: number): Stock {
   const s = p.politics;
@@ -414,7 +434,7 @@ export function politicalYield(p: Empire, systems: number, gross: Stock): Stock 
     };
   if (!s) return out;
   const m = politicalModifiers(p),
-    pressure = Math.min(25, Math.max(0, systems - politicalCapacity(p)) / 12),
+    pressure = Math.min(25, Math.max(0, systems - politicalCapacity(p, systems)) / 12),
     instability = Math.min(30, s.unrest * 0.25 + (s.arrears ? 8 : 0));
   for (const k of POLITICAL_RESOURCES)
     out[k] = Math.floor(
@@ -670,7 +690,7 @@ export function advancePolitics(p: Empire, systems: number) {
   const targetUnrest = clamp(
     (s.laws.tax === 'high' ? 25 : 8) +
       (s.budget === 'austere' ? 15 : 0) +
-      Math.max(0, systems - politicalCapacity(p)) * 0.08 -
+      Math.max(0, systems - politicalCapacity(p, systems)) * 0.08 -
       m.cohesion +
       (s.arrears ? 30 : 0),
   );

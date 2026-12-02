@@ -26,6 +26,7 @@ import {
   validStateMegas,
   megaLimits,
   megaUnlock,
+  megaResearchQuote,
   megaRank,
   activeMegaSites,
   reconcileStateMegas,
@@ -98,9 +99,9 @@ function tick(p, r = rows()) {
     r.filter((s) => s.owner === user),
   );
 }
-test('six independently themed 50-node trees have reachable dependencies and rising six-resource prices', () => {
-  assert.equal(MEGA_SKILLS.length, 300);
-  assert.equal(new Set(MEGA_SKILLS.map((n) => n.id)).size, 300);
+test('seven independently themed 50-node trees have reachable dependencies and rising six-resource prices', () => {
+  assert.equal(MEGA_SKILLS.length, 350);
+  assert.equal(new Set(MEGA_SKILLS.map((n) => n.id)).size, 350);
   for (const type of Object.keys(MEGA_TYPES)) {
     const seen = new Set();
     for (const n of MEGA_SKILLS.filter((n) => n.type === type)) {
@@ -635,4 +636,125 @@ test('abandonment destroys the physical mega immediately and malformed extra sto
   n.megaprojects = structuredClone(p.megaprojects);
   n.megaprojects.untrusted = true;
   assert.equal(restoreEmpire(n), null);
+});
+
+
+test('research complex opens at both scientific thresholds and builds through the unchanged strict protocol', () => {
+  const p = fixture();
+  const science = POLITICAL_NODES.filter(n => n.branch === 'science').map(n => n.id);
+  const others = POLITICAL_NODES.filter(n => n.branch !== 'science').map(n => n.id);
+  p.politics.learned = [...science.slice(0, 20), ...others.slice(0, 100)];
+  assert.equal(megaUnlock(p, 'research').ready, true);
+  const intent = {version:1, worldVersion:1, op:'megaBuild', sector:siteId, kind:'research'};
+  assert.deepEqual(parseGalaxyCommand(intent).command, {op:'megaBuild', sector:siteId, kind:'research'});
+  for (const injected of [{researchProgress:3}, {income:1000000}, {learned:['research-output-10']}])
+    assert.throws(() => parseGalaxyCommand({...intent, ...injected}));
+  const n = command(p, {op:'megaBuild', sector:siteId, kind:'research'});
+  assert.equal(n.megaprojects.sites[siteId].researchProgress, 0);
+  assert.ok(restoreEmpire(n));
+  p.politics.learned.pop();
+  assert.equal(megaUnlock(p, 'research').ready, false);
+  assert.throws(() => command(p, {op:'megaBuild', sector:siteId, kind:'research'}));
+  p.politics.learned.push(others[101]);
+  p.politics.learned.shift();
+  p.politics.learned.push(others[102]);
+  assert.equal(megaUnlock(p, 'research').ready, false);
+});
+test('research series consumes four paid steps then publishes once, never by merely forecasting', () => {
+  const p = built('research'), site = p.megaprojects.sites[siteId];
+  for (let i = 1; i <= 4; i++) {
+    const before = structuredClone(p);
+    const report = tick(p);
+    assert.equal(report.income.data, i === 4 ? 3250 : 250);
+    assert.equal(report.cost.credits, 700);
+    assert.equal(report.cost.parts, 50);
+    assert.equal(report.cost.supplies, 80);
+    assert.equal(site.researchProgress, i % 4);
+    assert.equal(p.colony.stock.data - before.colony.stock.data, report.income.data);
+    assert.ok(restoreEmpire(p));
+  }
+  assert.equal(tick(p).income.data, 250);
+  const before = structuredClone(p);
+  const forecast = empireProduction(p, rows().filter(s => s.owner === user), {rows:rows(), user});
+  assert.deepEqual(p, before);
+  assert.equal(forecast.megaprojects.income.data, 250);
+});
+test('unfunded research, disabled sites and territory quotas preserve unfinished experiments without unpaid progress', () => {
+  const p = built('research'), site = p.megaprojects.sites[siteId];
+  site.researchProgress = 3;
+  p.colony.stock.supplies = 0;
+  assert.equal(tick(p).income.data, 0); // Without upkeep there is no baseline either.
+  assert.equal(site.researchProgress, 3);
+  p.colony.stock.supplies = 20;
+  assert.equal(tick(p).income.data, 250); // Only the funded base upkeep produces the baseline.
+  assert.equal(site.researchProgress, 3);
+  assert.equal(site.lastStatus, 'shortfall');
+  p.colony.stock.supplies = 10000;
+  site.enabled = false;
+  assert.equal(tick(p).income.data, 0);
+  assert.equal(site.researchProgress, 3);
+  site.enabled = true;
+  assert.equal(tick(p, rows(149)).income.data, 0);
+  assert.equal(site.lastStatus, 'quota');
+  assert.equal(site.researchProgress, 3);
+  assert.equal(tick(p).income.data, 3250);
+  assert.equal(site.researchProgress, 0);
+  reconcileStateMegas(p, rows().filter(s => s.owner === user && s.id !== siteId));
+  assert.equal(p.megaprojects.sites[siteId], undefined);
+});
+test('all five research upgrade branches have real bounded effects and no free publication on upgrade', () => {
+  const p = built('research'), site = p.megaprojects.sites[siteId];
+  const base = megaResearchQuote(site, 6);
+  assert.deepEqual(base, {batches:1, cycles:4, input:{credits:500, parts:40, supplies:60}, baseline:250, publication:3000});
+  site.researchProgress = 3;
+  site.learned = MEGA_SKILLS.filter(n => n.type === 'research').map(n => n.id);
+  const max = megaResearchQuote(site, 6);
+  assert.equal(max.batches, 4);
+  assert.equal(max.cycles, 2);
+  assert.deepEqual(max.input, {credits:1600, parts:128, supplies:192});
+  assert.equal(max.publication, 89600);
+  assert.equal(max.baseline, 700);
+  assert.equal(site.researchProgress, 3);
+  const report = tick(p);
+  const actual = megaResearchQuote(site, GALAXY_NEIGHBORS[siteId].filter(id => rows()[id].owner === user).length);
+  assert.equal(report.income.data, actual.publication + actual.baseline);
+  assert.equal(site.researchProgress, 0);
+  assert.ok(restoreEmpire(p));
+});
+test('research progress is strict, type-scoped, optional on restore and zero during construction', () => {
+  const p = built('research');
+  delete p.megaprojects.sites[siteId].researchProgress;
+  assert.ok(restoreEmpire(p));
+  for (const value of [-1, 1.5, 4, '2', null]) {
+    const bad = structuredClone(p);
+    bad.megaprojects.sites[siteId].researchProgress = value;
+    assert.equal(restoreEmpire(bad), null);
+  }
+  const bank = built('bank');
+  bank.megaprojects.sites[siteId].researchProgress = 0;
+  assert.equal(restoreEmpire(bank), null);
+  const building = command(fixture(), {op:'megaBuild', sector:siteId, kind:'research'});
+  building.megaprojects.sites[siteId].researchProgress = 1;
+  assert.equal(restoreEmpire(building), null);
+});
+test('research preview, manual turns and authoritative offline catch-up produce identical paid series and stocks', () => {
+  const p = built('research');
+  for (const k of MEGA_RESOURCES) p.colony.stock[k] = 500000;
+  p.expansionPaused = true; p.tech.administration = 0; p.lastAdvanceAt = now - SHIFT_MS;
+  p.megaprojects.sites[siteId].researchProgress = 3;
+  while (nextEvent(p.colony).title !== 'Спокойный сектор') p.colony.seed++;
+  const before = structuredClone(p);
+  const forecast = empireProduction(p, rows().filter(s => s.owner === user), {rows:rows(), user});
+  assert.deepEqual(p, before);
+  const next = command(p, {op:'action', action:{type:'advance'}});
+  assert.equal(next.megaprojects.sites[siteId].researchProgress, 0);
+  for (const k of MEGA_RESOURCES) assert.equal(next.colony.stock[k], p.colony.stock[k] + forecast.net[k], k);
+  let manual = p;
+  for (let i = 0; i < 9; i++) manual = applyEmpire(manual, {op:'action', action:{type:'advance'}},
+    {user, sectors:rows(), now:now + i * SHIFT_MS, training:true}).profile;
+  const offline = advanceDueEmpire(p, now, now + 8 * SHIFT_MS, {user, sectors:rows()});
+  assert.equal(offline.shifts, 9);
+  assert.deepEqual(offline.profile.megaprojects, manual.megaprojects);
+  assert.deepEqual(offline.profile.colony.stock, manual.colony.stock);
+  assert.ok(restoreEmpire(offline.profile));
 });

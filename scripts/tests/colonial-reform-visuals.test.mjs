@@ -36,15 +36,15 @@ test('mega accents cover every contributing branch node, never invent fixed unlo
   assert.deepEqual(reformMegaTypes('treasury'), ['bank', 'exchange']);
   assert.deepEqual(reformMegaTypes('culture'), ['tourism']);
   assert.deepEqual(reformMegaTypes('industry'), ['foundry']);
-  assert.deepEqual(reformMegaTypes('science'), []);
+  assert.deepEqual(reformMegaTypes('science'), ['research']);
   assert.deepEqual(reformMegaTypes('unknown'), []);
   for (const node of POLITICAL_NODES) {
     for (const type of reformMegaTypes(node.branch))
       assert.equal(MEGA_TYPES[type].branch, node.branch);
   }
-  assert.equal(POLITICAL_NODES.filter((n) => reformMegaTypes(n.branch).length).length, 140);
+  assert.equal(POLITICAL_NODES.filter((n) => reformMegaTypes(n.branch).length).length, 175);
 });
-test('displayed mega requirements are the real two-count unlock thresholds for all six types', () => {
+test('displayed mega requirements are the real two-count unlock thresholds for all seven types', () => {
   for (const [type, meta] of Object.entries(MEGA_TYPES)) {
     const branch = POLITICAL_NODES.filter((n) => n.branch === meta.branch).map((n) => n.id);
     const other = POLITICAL_NODES.filter((n) => n.branch !== meta.branch).map((n) => n.id);

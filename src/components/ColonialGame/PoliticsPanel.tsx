@@ -15,6 +15,7 @@ import {
   POLITICAL_NODES,
   POLITICAL_NODE_BY_ID,
   politicalSkillCost,
+  POLITICAL_EXPANSION_BP,
 } from '@/lib/colonialPoliticsCatalog';
 import {
   edictCost,
@@ -30,6 +31,7 @@ import {
   politicalUpkeep,
   politicalModifiers,
   politicalCapacity,
+  politicalCapacityBreakdown,
   lawVotes,
   validIdentity,
   type RealmIdentity,
@@ -315,6 +317,7 @@ export default function PoliticsPanel({
   const mods = politicalModifiers(profile),
     upkeep = politicalUpkeep(profile, owned.length),
     node = POLITICAL_NODE_BY_ID.get(selected)!,
+    capacity = politicalCapacityBreakdown(profile, owned.length),
     price = politicalSkillCost(node, s.learned.length, owned.length),
     parents = node.parents.every((id) => s.learned.includes(id)),
     done = s.learned.includes(node.id),
@@ -378,13 +381,29 @@ export default function PoliticsPanel({
         <span>
           Ёмкость{' '}
           <b>
-            {owned.length}/{politicalCapacity(profile)}
+            <span data-political-capacity>{owned.length}/{capacity.total}</span>
           </b>
         </span>
         <span>
           Реформы <b>{s.learned.length}/420</b>
         </span>
       </div>
+      <details className={styles.megaGuide} data-capacity-guide>
+        <summary>Административная ёмкость · {capacity.total} систем · как расширить</summary>
+        <p>Основа {capacity.base} + институты и указы {capacity.institutions} + права колоний {capacity.rights}
+          {' '}+ территориальное управление {capacity.expansion}.</p>
+        <p>Каждая реформа государственного устройства покрывает ещё 2% расширения, представительства колоний — 0,5%.
+          Покрытие: {(capacity.basisPoints / 100).toLocaleString('ru-RU')}% × {capacity.expansionSystems} систем сверх первых 200,
+          с округлением вниз. Максимум — 87,5%. Учитываются только текущие собственные системы, не пустые области влияния.</p>
+        <p>При расширении на 100 систем ёмкость составит {politicalCapacity(profile, owned.length + 100)}.
+          Потеря систем уменьшает территориальный бонус, но не удаляет принятые реформы. Склад ресурсов не меняется.</p>
+        <div className={styles.row}>
+          {['constitution', 'frontier'].map(id => <button key={id} onClick={() => {
+            setTab('tree'); setBranch(id); setMegaOnly(false); setSearch('');
+            setSelected(POLITICAL_NODES.find(n => n.branch === id && !s.learned.includes(n.id))?.id ?? `${id}-1-1`);
+          }}>Реформы: {POLITICAL_BRANCHES.find(b => b.id === id)!.name}</button>)}
+        </div>
+      </details>
       <div className={styles.row}>
         <button aria-pressed={tab === 'council'} onClick={() => setTab('council')}>
           Совет и бюджет
@@ -437,7 +456,7 @@ export default function PoliticsPanel({
             </span>
           </div>
           <details className={styles.megaGuide}>
-            <summary>◆ Мегастроительство · условия открытия 6 типов</summary>
+            <summary>◆ Мегастроительство · условия открытия {Object.keys(MEGA_TYPES).length} типов</summary>
             <p>
               Золотой ромб отмечает профильные ветки. Учитывается любая реформа этой ветки, а
               не один особый узел. Дополнительно нужен общий порог реформ державы.
@@ -586,6 +605,15 @@ export default function PoliticsPanel({
                     Любая реформа этой ветки приближает её порог. Реформы других веток тоже
                     учитываются в общем пороге.
                   </small>
+                </div>
+              )}
+              {!!POLITICAL_EXPANSION_BP[node.branch] && (
+                <div className={styles.reformMegaDetail} data-capacity-reform>
+                  <strong>↗ Расширение административной ёмкости</strong>
+                  <p>Эта реформа: +{(POLITICAL_EXPANSION_BP[node.branch] / 100).toLocaleString('ru-RU')}% покрытия систем сверх первых 200.
+                    Фиксированный эффект реформы сохраняется.</p>
+                  <small>Текущее покрытие {(capacity.basisPoints / 100).toLocaleString('ru-RU')}%, территориальный бонус +{capacity.expansion}.
+                    При текущих владениях вклад этой реформы в покрытие — около {Math.floor(capacity.expansionSystems * POLITICAL_EXPANSION_BP[node.branch] / 10000)} систем.</small>
                 </div>
               )}
               <p>{node.description}</p>

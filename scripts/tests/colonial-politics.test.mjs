@@ -26,6 +26,7 @@ import {
   politicalModifiers,
   politicalUpkeep,
   politicalCapacity,
+  politicalCapacityBreakdown,
   advancePolitics,
   lawVotes,
   edictCost,
@@ -520,4 +521,52 @@ test('sixth edict tick retains non-production effects and malformed state dictio
     bad.politics[field] = [];
     assert.equal(restoreEmpire(bad), null);
   }
+});
+
+
+test('administrative capacity preserves fixed effects and scales only purchased government/frontier reforms over 200 current systems', () => {
+  const p = found();
+  assert.equal(politicalCapacity(p, 1000), 240);
+  p.politics.learned = ['constitution-1-1'];
+  assert.equal(politicalCapacity(p, 199), 243);
+  assert.equal(politicalCapacity(p, 200), 243);
+  assert.equal(politicalCapacity(p, 250), 244);
+  assert.equal(politicalCapacity(p, 500), 249);
+  p.politics.learned.push('frontier-1-1');
+  assert.equal(politicalCapacity(p, 1000), 263);
+  p.politics.learned.push('science-1-1');
+  assert.equal(politicalCapacity(p, 1000), 263);
+  const before = structuredClone(p);
+  const b = politicalCapacityBreakdown(p, 500);
+  assert.deepEqual(b, {base:240, institutions:3, rights:0, basisPoints:250, expansionSystems:300, expansion:7, total:250});
+  assert.deepEqual(p, before);
+  assert.equal(politicalCapacity(freshEmpire(), 1000), 0);
+});
+test('maximum capacity coverage is 87.5%, territorial contraction recomputes it, old saves and storage stay intact', () => {
+  const p = found();
+  p.politics.learned = POLITICAL_NODES.map(n => n.id);
+  const stock = structuredClone(p.colony.stock);
+  const a = politicalCapacityBreakdown(p, 2000), b = politicalCapacityBreakdown(p, 400);
+  assert.equal(a.basisPoints, 8750);
+  assert.equal(a.expansion, 1575);
+  assert.equal(a.total, 1990);
+  assert.equal(b.expansion, 175);
+  assert.equal(b.total, 590);
+  assert.deepEqual(p.colony.stock, stock);
+  assert.equal(p.politics.learned.length, 420);
+  assert.ok(restoreEmpire(p));
+  p.politics.constitution = 'federation'; p.politics.laws.rights = 'autonomy';
+  assert.equal(politicalCapacity(p, 2000), 2150);
+  assert.equal(politicalCapacity(p, Number.NaN), politicalCapacity(p, 200));
+});
+test('reform-based territorial capacity actually reduces authoritative production pressure and unrest', () => {
+  const p = found();
+  const baseline = structuredClone(p);
+  p.politics.learned = POLITICAL_NODES.filter(n => n.branch === 'constitution' || n.branch === 'frontier').map(n => n.id);
+  const gross = {credits:10000, ore:10000, alloy:10000, parts:10000, supplies:10000, data:10000};
+  assert.ok(politicalYield(p, 500, gross).credits > politicalYield(baseline, 500, gross).credits);
+  advancePolitics(p, 500); advancePolitics(baseline, 500);
+  assert.ok(p.politics.unrest < baseline.politics.unrest);
+  const grown = structuredClone(p); // Expansion remains costly beyond the proportional coverage.
+  assert.ok(politicalCapacity(grown, 26000) < 26000);
 });

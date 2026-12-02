@@ -22,6 +22,7 @@ import {
   megaLimits,
   maxedMegaColony,
   megaRank,
+  megaResearchQuote,
   megaReserveCapacity,
   megaPrincipalCap,
   megaOrderLimit,
@@ -31,6 +32,7 @@ import {
   MEGA_RECIPES,
   activeMegaSites,
 } from '@/lib/colonialStateMegas';
+import { GALAXY_NEIGHBORS } from '@/lib/colonialGalaxyMap';
 import { POLITICAL_BRANCHES } from '@/lib/colonialPoliticsCatalog';
 import MegaIcon from './MegaIcon';
 import styles from './MegaPanel.module.css';
@@ -101,7 +103,10 @@ export default function MegaPanel({
     cmd = (c: EmpireCommand) => send(c),
     maxed = maxedMegaColony(profile, target),
     route = megaRoute(target.id, Number(destination), own),
-    quote = site && route ? megaContractQuote(site, route, batches) : null;
+    quote = site && route ? megaContractQuote(site, route, batches) : null,
+    research = site?.type === 'research'
+      ? megaResearchQuote(site, GALAXY_NEIGHBORS[target.id].filter(id => own.some(s => s.id === id)).length)
+      : null;
   return (
     <section className={styles.panel} aria-label="Государственные мегаконструкции">
       <header>
@@ -503,6 +508,22 @@ export default function MegaPanel({
                       </button>
                     ))}
                   </>
+                )}
+                {site.type === 'research' && research && (
+                  <div data-research-experiment>
+                    <h4>Экспериментальная программа</h4>
+                    <p>Оплачено этапов: {site.researchProgress ?? 0}/{research.cycles}.
+                      Параллельных лабораторий: {research.batches}.</p>
+                    <progress aria-label="Прогресс научной серии" max={research.cycles}
+                      value={Math.min(site.researchProgress ?? 0, research.cycles)} />
+                    <p>Следующий оплаченный этап: {fmt(research.input)} сверх содержания.</p>
+                    <p>Публикация завершённой серии: {research.publication.toLocaleString('ru-RU')} исследований.
+                      Базовый выпуск: {research.baseline} исследований за цикл при оплаченном содержании.</p>
+                    <small>Эксперименты идут автоматически, только при оплате каждого этапа.
+                      Нехватка ресурсов, консервация или лимит территории сохраняют, но не продвигают серию.
+                      Потеря колонии уничтожает неопубликованные результаты. Улучшения применяются к следующему оплаченному этапу;
+                      если длительность сокращена, публикация всё равно требует оплаты ещё одного этапа.</small>
+                  </div>
                 )}
                 {site.type === 'foundry' && (
                   <>
