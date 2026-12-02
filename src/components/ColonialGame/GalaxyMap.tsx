@@ -33,6 +33,7 @@ import { GALAXY_ROUTES, CORE_ROUTES, ARM_CROSSINGS } from '@/lib/colonialGalaxyM
 import { ARM_PATHS, flatDetails, localRoutePath } from '@/lib/colonialGalaxyRender';
 import { useGrowingInfluence } from './useGrowingInfluence';
 import type { MapCommand } from './GalaxyScene';
+import { COLONY_LINK_OPACITY, STANDARD_ROUTE_OPACITY } from '@/lib/colonialRouteStyle';
 import RealmCrest from './RealmCrest';
 import { FACTION_COLORS, NEUTRAL_COLOR, PLAYER_COLORS } from './galaxyPalette';
 import styles from './Galaxy.module.css';
@@ -246,8 +247,11 @@ function GalaxyMap({
     [selected, owned, pan, zoom, visibility],
   );
   const routes = useMemo(
-    () => localRoutePath(selected, details, zoom, visibility),
-    [selected, details, zoom, visibility],
+    () =>
+      localRoutePath(selected, details, zoom, visibility,
+        (a, b) => sectors[a].relation !== 'neutral' && sectors[b].relation !== 'neutral',
+      ),
+    [selected, details, zoom, visibility, sectors],
   );
   const influence = useGrowingInfluence(sectors, worldId);
   const colored = useMemo(
@@ -512,9 +516,9 @@ function GalaxyMap({
               data-colony-links="always"
               d={colonyLinks}
               fill="none"
-              stroke="#afd7dc"
-              opacity=".9"
-              strokeWidth="2.2"
+              stroke="#e5bd83"
+              opacity={COLONY_LINK_OPACITY.svg}
+              strokeWidth="1"
               vectorEffect="non-scaling-stroke"
               pointerEvents="none"
             />
@@ -534,7 +538,7 @@ function GalaxyMap({
                 d={routes}
                 fill="none"
                 stroke="#e5bd83"
-                opacity=".5"
+                opacity={STANDARD_ROUTE_OPACITY.svg}
                 strokeWidth="1"
                 vectorEffect="non-scaling-stroke"
                 pointerEvents="none"

@@ -1,4 +1,5 @@
 'use client';
+import { COLONY_LINK_OPACITY, STANDARD_ROUTE_OPACITY } from '@/lib/colonialRouteStyle';
 import RealmCrest from './RealmCrest';
 import GalaxyPirates from './GalaxyPirates';
 import GalaxyScouts from './GalaxyScouts';
@@ -275,6 +276,7 @@ function Routes({
     const center = POSITIONS[selected];
     return new Float32Array(
       GALAXY_ROUTES.filter(([a, b]) =>
+        !(sectors[a].relation !== 'neutral' && sectors[b].relation !== 'neutral') &&
         [a, b].every(
           (id) =>
             visibility.has(id) &&
@@ -284,7 +286,7 @@ function Routes({
         .slice(0, 2400)
         .flatMap(([a, b]) => [...POSITIONS[a], ...POSITIONS[b]]),
     );
-  }, [selected, visibility]);
+  }, [selected, visibility, sectors]);
   const core = useMemo(
     () =>
       new Float32Array(
@@ -308,10 +310,10 @@ function Routes({
       <Line
         points={colonies}
         segments
-        lineWidth={2.2}
-        color="#b5e3eb"
+        lineWidth={1}
+        color="#7d8b94"
         transparent
-        opacity={0.9}
+        opacity={COLONY_LINK_OPACITY.scene}
         depthWrite={false}
         raycast={() => null}
         name="permanent-colony-links"
@@ -329,7 +331,7 @@ function Routes({
           <bufferGeometry>
             <bufferAttribute attach="attributes-position" args={[regional, 3]} />
           </bufferGeometry>
-          <lineBasicMaterial color="#7d8b94" transparent opacity={0.08} depthWrite={false} />
+          <lineBasicMaterial color="#7d8b94" transparent opacity={STANDARD_ROUTE_OPACITY.scene} depthWrite={false} />
         </lineSegments>
       )}
       {lanes && (
