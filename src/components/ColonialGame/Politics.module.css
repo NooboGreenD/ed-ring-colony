@@ -250,44 +250,6 @@
 .nodeList span {
   color: #c9b384;
 }
-.seats {
-  display: flex;
-  height: 18px;
-  border-radius: 5px;
-  overflow: hidden;
-  margin-bottom: 16px;
-}
-.faction {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 6px;
-  border-bottom: 1px solid #35434d;
-  padding: 8px 0;
-  font-size: 11px;
-}
-.faction b {
-  font-weight: 400;
-  text-align: right;
-}
-.edicts {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-.edicts > div {
-  border: 1px solid #3c4a55;
-  border-radius: 8px;
-  padding: 14px;
-}
-.edicts button {
-  width: 100%;
-}
-.crisis {
-  padding: 20px;
-  background: #3a2e2380;
-  border: 1px solid #997b50;
-  border-radius: 9px;
-}
 .panel details {
   border: 1px solid #364650;
   border-radius: 8px;
@@ -297,26 +259,12 @@
   cursor: pointer;
   color: #d2be97;
 }
-.log {
-  padding-left: 20px;
-  font-size: 12px;
-}
-.log li {
-  margin: 10px 0;
-}
-.log b {
-  color: #baa17e;
-  margin-right: 8px;
-}
 @media (max-width: 1100px) {
   .treeLayout {
     grid-template-columns: minmax(0, 1fr);
   }
   .scene {
     height: 440px;
-  }
-  .edicts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 650px) {
@@ -331,20 +279,11 @@
   .card {
     padding: 16px;
   }
-  .edicts {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .scene {
     height: 360px;
   }
   .realmHeader {
     gap: 10px;
-  }
-  .faction {
-    grid-template-columns: 1fr;
-  }
-  .faction b {
-    text-align: left;
   }
   .panel {
     font-size: 12px;

@@ -3201,3 +3201,226 @@ test('Realm founding shows 399/400 and enables only on 400 current owned systems
   await expect(page.getByRole('region', { name: 'Обзор державы', exact: true })).toBeVisible();
   expect(f.commands.filter((c) => c.op === 'realmFound')).toHaveLength(1);
 });
+
+function councilFixture() {
+  const p = politicalFixture(),
+    rows = makeRows();
+  for (let i = 0; i < 400; i++)
+    rows[i] = { ...rows[i], owner: 'fixture', garrison: 3, development: 2 };
+  const result = applyEmpire(
+    p,
+    {
+      op: 'realmFound',
+      capital: 0,
+      constitution: 'republic',
+      identity: {
+        name: 'Звёздный совет',
+        motto: 'Согласие и ответственность',
+        color: '#8dc7b2',
+        crest: { shape: 'shield', division: 'chevron', symbol: 'star', accent: '#dec591' },
+      },
+    },
+    { user: 'fixture', sectors: rows, now: Date.now() },
+  ).profile;
+  result.politics!.mandate = 100;
+  return result;
+}
+for (const width of [390, 1440])
+  test(`Council graphics: budget preview, coalition, law and edict commands at ${width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    test.setTimeout(150000);
+    await page.setViewportSize({ width, height: 1000 });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const f = await fixture(page, baseURL!, {
+      profile: councilFixture(),
+      owned: Array.from({ length: 400 }, (_, i) => i),
+      noWebgl: true,
+    });
+    await page.getByRole('button', { name: 'Держава', exact: true }).click();
+    await page.getByRole('button', { name: 'Совет и бюджет', exact: true }).click();
+    const council = page.getByRole('region', { name: 'Совет и бюджет державы', exact: true });
+    await expect(council.locator('[data-council-seat]')).toHaveCount(100);
+    expect(f.commands).toHaveLength(0);
+    await council
+      .locator('#council-chamber')
+      .evaluate((el) => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
+    await page.screenshot({ path: `.cache/council-chamber-${width}.png` });
+    const world = f.worlds.get(1)!,
+      before = structuredClone(world.account!.profile);
+    await council.locator('[data-budget-mode="generous"]').click();
+    await expect(council.locator('[data-budget-resource="credits"]')).toContainText('6 400');
+    expect(f.commands).toHaveLength(0);
+    expect(world.account!.profile.politics!.budget).toBe('standard');
+    await council
+      .getByRole('button', { name: 'Применить бюджет · 5 мандата', exact: true })
+      .click();
+    await expect.poll(() => world.account!.profile.politics!.budget).toBe('generous');
+    expect(world.account!.profile.politics!.mandate).toBe(95);
+    expect(world.account!.profile.colony.stock).toEqual(before.colony.stock);
+    await expect(
+      council.getByRole('button', { name: 'Применить бюджет · 5 мандата', exact: true }),
+    ).toBeDisabled();
+    await council
+      .getByRole('combobox', { name: 'Партнёр 2', exact: true })
+      .selectOption('citizens');
+    const form = council.getByRole('button', {
+      name: 'Сформировать коалицию · 15 мандата · 15 000 кредитов',
+      exact: true,
+    });
+    await expect(form).toBeDisabled();
+    await expect(council).toContainText('Выберите две разные группы');
+    await council.getByRole('combobox', { name: 'Партнёр 2', exact: true }).selectOption('navy');
+    await expect(council.getByLabel('Предпросмотр коалиции')).toContainText('−12');
+    await form.click();
+    await expect
+      .poll(() => world.account!.profile.politics!.coalition)
+      .toEqual(['citizens', 'navy']);
+    await council.getByRole('combobox', { name: 'Область', exact: true }).selectOption('rights');
+    await council
+      .getByRole('combobox', { name: 'Проект', exact: true })
+      .selectOption('centralized');
+    await expect(council.getByLabel('Поддержка законопроекта')).toContainText('не хватает');
+    await council.getByRole('button', { name: 'Внести проект · 20 мандата', exact: true }).click();
+    await expect.poll(() => world.account!.profile.politics!.proposal?.value).toBe('centralized');
+    await expect(
+      council.getByRole('progressbar', { name: 'Чтение 1', exact: true }),
+    ).toHaveAttribute('value', '0');
+    const science = council.getByRole('article', { name: 'Академическая программа', exact: true });
+    await expect(science).toContainText('80 000');
+    const money = world.account!.profile.colony.stock.credits;
+    await science
+      .getByRole('button', { name: 'Ввести указ: Академическая программа', exact: true })
+      .click();
+    await expect.poll(() => world.account!.profile.politics!.edicts.length).toBe(1);
+    expect(world.account!.profile.colony.stock.credits).toBe(money - 80000);
+    await expect(science).toContainText('Осталось 6 из 6');
+    await science
+      .getByRole('button', { name: 'Отменить указ: Академическая программа', exact: true })
+      .click();
+    await expect.poll(() => world.account!.profile.politics!.edicts.length).toBe(0);
+    await expect(
+      science.getByRole('button', { name: 'Ввести указ: Академическая программа', exact: true }),
+    ).toBeDisabled();
+    expect(world.account!.profile.colony.stock.credits).toBe(money - 80000);
+    await council.getByRole('link', { name: /02Бюджет|02 Бюджет/ }).click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+      true,
+    );
+    expect(
+      await council
+        .locator('h2,h3')
+        .evaluateAll((els) => els.every((el) => el.scrollWidth <= el.clientWidth + 1)),
+    ).toBe(true);
+    await page.screenshot({ path: `.cache/council-budget-${width}.png` });
+    await page.reload();
+    await page.getByRole('button', { name: 'Держава', exact: true }).click();
+    await page.getByRole('button', { name: 'Совет и бюджет', exact: true }).click();
+    await expect(council).toContainText('Действует: Инвестиции');
+    expect(f.commands.map((c) => c.op)).toEqual([
+      'politicalBudget',
+      'politicalCoalition',
+      'politicalLaw',
+      'politicalEdict',
+      'politicalEdict',
+    ]);
+    expect(f.writes).toBe(5);
+    expect(errors).toEqual([]);
+  });
+
+test('Council graphics: disabled reasons and petition choices preserve exact server costs', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120000);
+  await page.setViewportSize({ width: 390, height: 1000 });
+  const p = councilFixture();
+  p.politics!.mandate = 0;
+  p.politics!.petition = { faction: 'citizens', due: p.colony.cycle + 6, resource: 'supplies' };
+  p.colony.stock.credits = 0;
+  p.colony.stock.supplies = 0;
+  const f = await fixture(page, baseURL!, {
+    profile: p,
+    owned: Array.from({ length: 400 }, (_, i) => i),
+    noWebgl: true,
+  });
+  await page.getByRole('button', { name: 'Держава', exact: true }).click();
+  await page.getByRole('button', { name: 'Совет и бюджет', exact: true }).click();
+  const council = page.getByRole('region', { name: 'Совет и бюджет державы', exact: true }),
+    petition = council.getByRole('article', { name: 'Обращение к совету' });
+  await expect(petition.getByRole('button', { name: 'Финансировать', exact: true })).toBeDisabled();
+  await expect(
+    petition.getByRole('button', { name: 'Переговоры · 30 мандата', exact: true }),
+  ).toBeDisabled();
+  await expect(petition).toContainText('Не хватает');
+  await council.locator('[data-budget-mode="generous"]').click();
+  await expect(
+    council.getByRole('button', { name: 'Применить бюджет · 5 мандата', exact: true }),
+  ).toBeDisabled();
+  await expect(council).toContainText('Нужно 5 мандата');
+  const world = f.worlds.get(1)!;
+  world.account!.profile.politics!.mandate = 40;
+  world.account!.profile.colony.stock.credits = 80000;
+  world.account!.profile.colony.stock.supplies = 40000;
+  await page.getByRole('button', { name: 'Обновить галактику', exact: true }).click();
+  await expect(petition.getByRole('button', { name: 'Финансировать', exact: true })).toBeEnabled();
+  await petition.getByRole('button', { name: 'Финансировать', exact: true }).click();
+  await expect(petition).toHaveCount(0);
+  expect(world.account!.profile.colony.stock.credits).toBe(0);
+  expect(world.account!.profile.colony.stock.supplies).toBe(0);
+  expect(world.account!.profile.politics!.mandate).toBe(40);
+  expect(f.commands.map((c) => c.op)).toEqual(['politicalPetition']);
+  expect(f.writes).toBe(1);
+});
+
+test('Council graphics: saved law readings advance with authoritative shifts and become a current law', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120000);
+  const p = councilFixture();
+  const approval = p.politics!.approval;
+  for (const faction of Object.keys(approval) as (keyof typeof approval)[]) approval[faction] = 100;
+  p.politics!.proposal = {
+    axis: 'rights',
+    value: 'autonomy',
+    progress: 1,
+    startedCycle: p.colony.cycle,
+  };
+  const f = await fixture(page, baseURL!, {
+    profile: p,
+    owned: Array.from({ length: 400 }, (_, i) => i),
+    noWebgl: true,
+  });
+  await page.getByRole('button', { name: 'Держава', exact: true }).click();
+  await page.getByRole('button', { name: 'Совет и бюджет', exact: true }).click();
+  const council = page.getByRole('region', { name: 'Совет и бюджет державы', exact: true });
+  await expect(council.getByRole('progressbar', { name: 'Чтение 1', exact: true })).toHaveAttribute(
+    'value',
+    '1',
+  );
+  await expect(council.getByRole('progressbar', { name: 'Чтение 2', exact: true })).toHaveAttribute(
+    'value',
+    '0',
+  );
+  const world = f.worlds.get(1)!;
+  world.account!.nextShiftAt = await page.evaluate(() => Date.now());
+  await page.getByRole('button', { name: 'Обновить галактику', exact: true }).click();
+  await expect(council.getByRole('progressbar', { name: 'Чтение 2', exact: true })).toHaveAttribute(
+    'value',
+    '1',
+  );
+  await expect(council.getByRole('progressbar', { name: 'Чтение 3', exact: true })).toHaveAttribute(
+    'value',
+    '0',
+  );
+  world.account!.nextShiftAt = await page.evaluate(() => Date.now());
+  await page.getByRole('button', { name: 'Обновить галактику', exact: true }).click();
+  await expect.poll(() => world.account!.profile.politics!.laws.rights).toBe('autonomy');
+  await expect(council).toContainText('Колониальная автономия');
+  await expect(council).toContainText('До следующей сессии: 6 циклов');
+  expect(f.commands).toHaveLength(0);
+  expect(f.writes).toBe(0);
+});
