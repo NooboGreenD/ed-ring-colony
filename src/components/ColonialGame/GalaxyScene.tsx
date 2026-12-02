@@ -4,6 +4,8 @@ import type { StateMegas } from '@/lib/colonialStateMegas';
 import { MEGA_TYPES } from '@/lib/colonialStateMegasCatalog';
 import MegaIcon from './MegaIcon';
 import RealmCrest from './RealmCrest';
+import CapitalIcon from './CapitalIcon';
+import { visibleCapitalMarkers, CAPITAL_MARKER } from '@/lib/colonialCapitalMarkers';
 import GalaxyPirates from './GalaxyPirates';
 import GalaxyScouts from './GalaxyScouts';
 import { flotillaMapFleet, type Operations } from '@/lib/colonialFlotillas';
@@ -770,6 +772,31 @@ export default function GalaxyScene({
           />
           <GalaxyPirates sectors={sectors} selected={selected} />
           <GalaxyScouts exploration={exploration} />
+          {visibleCapitalMarkers(sectors, visibility).map((capital) => {
+            const star = GALAXY[capital.id];
+            const title = `Столица: ${systemName(capital.id, names)} · ${capital.realm!.identity.name}`;
+            return (
+              <Html
+                key={`capital-${capital.id}`}
+                position={[star.x / 14, star.height + .6, star.y / 14]}
+                center
+                zIndexRange={[6, 5]}
+                style={{ pointerEvents: 'none' }}
+              >
+                <span
+                  data-map-capital={capital.id}
+                  title={title}
+                  style={{
+                    display: 'block',
+                    transform: `translate(${CAPITAL_MARKER.x}px, ${CAPITAL_MARKER.y}px)`,
+                    filter: 'drop-shadow(0 2px 4px #000)',
+                  }}
+                >
+                  <CapitalIcon title={title} />
+                </span>
+              </Html>
+            );
+          })}
           {Object.entries(megaprojects?.sites ?? {})
             .filter(
               ([id]) =>

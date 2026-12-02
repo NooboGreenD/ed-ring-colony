@@ -38,6 +38,8 @@ import type { StateMegas } from '@/lib/colonialStateMegas';
 import { MEGA_TYPES } from '@/lib/colonialStateMegasCatalog';
 import MegaIcon from './MegaIcon';
 import RealmCrest from './RealmCrest';
+import CapitalIcon from './CapitalIcon';
+import { visibleCapitalMarkers, CAPITAL_MARKER } from '@/lib/colonialCapitalMarkers';
 import { FACTION_COLORS, NEUTRAL_COLOR, PLAYER_COLORS } from './galaxyPalette';
 import styles from './Galaxy.module.css';
 import SpecialPlaceIcon from './SpecialPlaceIcon';
@@ -866,6 +868,29 @@ function GalaxyMap({
                 </text>
               </g>
             )}
+            {visibleCapitalMarkers(sectors, visibility).map((capital) => {
+              const star = GALAXY[capital.id];
+              const title = `Столица: ${systemName(capital.id, names)} · ${capital.realm!.identity.name}`;
+              return (
+                <g key={`capital-${capital.id}`} data-map-capital={capital.id} pointerEvents="none">
+                  <line
+                    x1={star.x} y1={star.y - 8 * markerScale}
+                    x2={star.x + CAPITAL_MARKER.x * markerScale}
+                    y2={star.y + (CAPITAL_MARKER.y + CAPITAL_MARKER.size / 2) * markerScale}
+                    stroke={CAPITAL_MARKER.color} strokeOpacity=".65" strokeDasharray="3 3"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                  <CapitalIcon
+                    title={title}
+                    x={star.x + (CAPITAL_MARKER.x - CAPITAL_MARKER.size / 2) * markerScale}
+                    y={star.y + (CAPITAL_MARKER.y - CAPITAL_MARKER.size / 2) * markerScale}
+                    width={CAPITAL_MARKER.size * markerScale}
+                    height={CAPITAL_MARKER.size * markerScale}
+                    style={{ filter: 'drop-shadow(0 2px 4px #000)' }}
+                  />
+                </g>
+              );
+            })}
             {Object.entries(megaprojects?.sites ?? {})
               .filter(
                 ([id]) =>

@@ -2629,6 +2629,8 @@ for (const width of [390, 1440])
       owned: Array.from({ length: 200 }, (_, i) => i),
       noWebgl: true,
     });
+    await expect(page.getByRole('group', { name: 'Стратегическая карта галактики' })).toBeVisible();
+    await expect(page.locator('[data-map-capital]')).toHaveCount(0);
     await page.getByRole('button', { name: 'Держава', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'От колоний — к державе' })).toBeVisible();
     await page.getByLabel('Название державы').fill('Союз Ориона');
@@ -2653,6 +2655,7 @@ for (const width of [390, 1440])
     ).toBeVisible();
     await page.getByRole('button', { name: 'Галактика', exact: true }).click();
     await expect(page.locator('svg[aria-label="Герб: Федерация Ориона"]').first()).toBeVisible();
+    await expect(page.locator('[data-map-capital="0"]')).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
     ).toBeTruthy();
@@ -2827,5 +2830,34 @@ for (const width of [390, 1440]) {
     expect(f.worlds.get(1)!.account!.profile).toEqual(before);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
     expect(errors).toEqual([]);
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`Capital marker floats above its system in ${width === 390 ? '2D' : 'real 3D'} and disappears on occupation`, async ({page,baseURL}) => {
+    test.setTimeout(120000);
+    await page.setViewportSize({width,height:1000});
+    const p=politicalFixture(),r=makeRows();
+    for(let i=0;i<200;i++)r[i].owner='fixture';
+    const identity={name:'Держава столицы',motto:'',color:'#8db8cc',crest:{shape:'shield' as const,division:'cross' as const,symbol:'star' as const,accent:'#dec591'}};
+    const founded=applyEmpire(p,{op:'realmFound',identity,capital:0,constitution:'republic'},{user:'fixture',sectors:r,now:Date.now()}).profile;
+    const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+    const f=await fixture(page,baseURL!,{profile:founded,owned:Array.from({length:200},(_,i)=>i),noWebgl:width===390});
+    const marker=page.locator('[data-map-capital="0"]');
+    await expect(marker).toBeVisible({timeout:45000});
+    await expect(page.locator('[data-map-capital]')).toHaveCount(1);
+    await expect(marker.getByRole('img',{name:'Столица: Сол · Держава столицы',exact:true})).toBeVisible();
+    if(width===1440)await expect(page.getByRole('group',{name:'Стратегическая карта галактики'}).locator('canvas')).toBeVisible();
+    await page.getByRole('button',{name:'Имена',exact:true}).click();
+    await expect(marker).toBeVisible();
+    await marker.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+    await expect(marker).toBeInViewport();
+    await page.screenshot({path:`.cache/capital-marker-${width}.png`});
+    await page.reload();await expect(marker).toBeVisible();
+    f.worlds.get(1)!.rows[0].owner='enemy';
+    await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+    await expect(page.locator('[data-map-capital]')).toHaveCount(0);
+    expect(f.writes).toBe(0);expect(errors).toEqual([]);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
   });
 }
