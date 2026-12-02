@@ -1,4 +1,5 @@
 'use client';
+import RealmCrest from './RealmCrest';
 import GalaxyPirates from './GalaxyPirates';
 import GalaxyScouts from './GalaxyScouts';
 import { flotillaMapFleet, type Operations } from '@/lib/colonialFlotillas';
@@ -108,7 +109,7 @@ function Systems({
       const state = sectors[s.id];
       color.set(
         state?.relation !== 'neutral'
-          ? FACTION_COLORS[state?.color ?? NEUTRAL_COLOR]
+          ? state?.realm?.identity.color ?? FACTION_COLORS[state?.color ?? NEUTRAL_COLOR]
           : s.gateway
             ? '#9dc9a8'
             : s.special
@@ -179,8 +180,8 @@ function TerritorySurface({ region }: { region: InfluenceRegion }) {
   }, [region.vertices]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   const uniforms = useMemo(
-    () => ({ color: { value: new Color(FACTION_COLORS[region.color]) } }),
-    [region.color],
+    () => ({ color: { value: new Color(region.realm?.identity.color ?? FACTION_COLORS[region.color]) } }),
+    [region.color,region.realm?.identity.color],
   );
   return (
     <mesh geometry={geometry} raycast={() => null} renderOrder={1}>
@@ -207,22 +208,28 @@ function Influence({ regions, labels }: { regions: InfluenceRegion[]; labels: bo
                 key={label.id}
                 position={[label.x / 14, GALAXY[label.id].height + 2, label.y / 14]}
                 center
-                zIndexRange={[2, 0]}
+                zIndexRange={region.realm ? [5, 4] : [2, 0]}
                 style={{ pointerEvents: 'none' }}
               >
                 <span
                   style={{
                     display: 'block',
-                    transform: 'translateY(-20px)',
+                    transform: region.realm ? 'translateY(-90px)' : 'translateY(-20px)',
                     fontSize: 11,
                     fontWeight: 700,
-                    color: FACTION_COLORS[label.color],
+                    color: region.realm?.identity.color ?? FACTION_COLORS[label.color],
                     background: '#141719e8',
-                    border: `1px solid ${FACTION_COLORS[label.color]}`,
+                    border: `1px solid ${region.realm?.identity.color ?? FACTION_COLORS[label.color]}`,
                     padding: '3px 6px',
                     whiteSpace: 'nowrap',
                   }}
                 >
+                  {region.realm && (
+                    <RealmCrest
+                      identity={region.realm.identity}
+                      style={{ display: 'block', margin: '-70px auto 6px', filter: 'drop-shadow(0 4px 8px #000)' }}
+                    />
+                  )}
                   {label.name} · {region.count} систем
                 </span>
               </Html>

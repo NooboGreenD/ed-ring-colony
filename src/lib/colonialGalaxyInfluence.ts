@@ -1,4 +1,5 @@
 import { GALAXY } from './colonialGalaxyMap.ts';
+import type { PublicRealm } from './colonialPolitics.ts';
 import type { PublicSector } from './colonialGalaxy.ts';
 import { influenceContour, influenceSurface } from './colonialInfluenceSurface.ts';
 
@@ -9,6 +10,7 @@ export type InfluenceCircle = { id: number; x: number; y: number; height: number
 export type InfluenceLabel = { id: number; x: number; y: number; name: string; color: number; count: number };
 export type InfluenceRegion = {
   key: number;
+  realm?: PublicRealm;
   color: number;
   name: string;
   own: boolean;
@@ -40,6 +42,7 @@ export function buildInfluence(
       color,
       rows[0].name,
       rows[0].relation,
+      rows[0].realm,
       rows.map((s) => [s.id, growth.get(s.id) ?? 1]),
     ]),
   );
@@ -51,6 +54,7 @@ export function buildInfluence(
       const key = JSON.stringify([
         owned[0].name,
         owned[0].relation,
+        owned[0].realm,
         owned.map((s) => [s.id, growth.get(s.id) ?? 1]),
       ]);
       if (cache.get(group)?.key === key) return cache.get(group)!.region;
@@ -93,7 +97,7 @@ export function buildInfluence(
         components.set(key, rows);
       });
       const own = owned[0].relation === 'own',
-        name = own ? 'Ваши владения' : owned[0].name;
+        name = owned[0].realm?.identity.name ?? (own ? 'Ваши владения' : owned[0].name);
       const labels = [...components.values()]
         .sort((a, b) => b.length - a.length || a[0] - b[0])
         .slice(0, 3)
@@ -109,6 +113,7 @@ export function buildInfluence(
       const path = influenceContour(circles);
       const region = {
         key: group,
+        realm: owned[0].realm,
         color,
         name,
         own,

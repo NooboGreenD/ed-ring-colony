@@ -1,3 +1,5 @@
+import { TECH } from '../../src/lib/colonialGalaxy';
+import { EMPIRE_SKILLS } from '../../src/lib/colonialEmpireSkills';
 import {startCombat,advanceCombat,type CombatState} from '../../src/lib/colonialFleetCombat';
 import { nextEvent, type Resource } from '../../src/lib/colonialGame';
 import { freshFleet } from '../../src/lib/colonialFleet';
@@ -155,6 +157,7 @@ async function fixture(
                 ? `Тестовый пилот ${s.owner.slice(6)}`
                 : 'Пилот другого мира',
           color: s.owner ? palette(id, s.owner) : NEUTRAL_COLOR,
+          ...(s.owner === user && w.account?.profile.politics ? {realm:{slot:palette(id,user),identity:w.account.profile.politics.identity,capital:w.account.profile.politics.capital}} : {}),
         })),
       leaderboard:
         id === 2
@@ -2601,4 +2604,125 @@ test('Destroyed flotilla result focuses the battle system, not another fleet; ac
  const f=await fixture(page,baseURL!,{profile:ended.profile,owned:[4],noWebgl:true});const result=page.getByRole('dialog',{name:'Итоги боя'});await expect(result.getByRole('heading',{name:'Поражение',exact:true})).toBeVisible();await result.getByRole('button',{name:/Подтвердить/}).click();await expect(page.getByRole('group',{name:'Стратегическая карта галактики'})).toHaveAttribute('data-map-focus','0');await expect(page.locator('[data-flotilla="1"]')).toHaveCount(0);await expect(page.locator('[data-flotilla="2"]')).toHaveCount(1);expect(f.writes).toBe(0);
  // A separately active, not precomputed operation is represented by an animated map badge.
  f.worlds.get(1)!.account!.profile=started.profile;f.worlds.get(1)!.account!.version++;await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();await expect(page.getByLabel('Бой в системе',{exact:true})).toHaveCount(1);await expect(page.getByLabel('Бой в системе',{exact:true}).locator('circle')).toHaveCSS('animation-name',/combatPulse/);
+});
+
+
+function politicalFixture() {
+  const p = freshEmpire();
+  p.xp = 100000;
+  p.expansionPaused = true;
+  for (const [k, t] of Object.entries(TECH)) p.tech[k as keyof typeof TECH] = t.max;
+  p.skills = Object.fromEntries(Object.entries(EMPIRE_SKILLS).map(([k, s]) => [k, s.max]));
+  for (const k of Object.keys(p.colony.stock) as Resource[]) p.colony.stock[k] = 3000000;
+  return p;
+}
+for (const width of [390, 1440])
+  test(`Sovereign state: founding, heraldry, reforms and parliament at ${width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    test.setTimeout(120000);
+    await page.setViewportSize({ width, height: 1000 });
+    const f = await fixture(page, baseURL!, {
+      profile: politicalFixture(),
+      owned: Array.from({ length: 200 }, (_, i) => i),
+      noWebgl: true,
+    });
+    await page.getByRole('button', { name: 'Держава', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'От колоний — к державе' })).toBeVisible();
+    await page.getByLabel('Название державы').fill('Союз Ориона');
+    await page.getByLabel('Девиз', { exact: true }).fill('Вместе среди звёзд');
+    await page.getByLabel('Цвет территории', { exact: true }).fill('#5699dd');
+    await page.getByRole('combobox', { name: 'Эмблема', exact: true }).selectOption('crown');
+    await page.getByRole('button', { name: 'Учредить державу', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Союз Ориона', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Палата ста делегатов' })).toBeVisible();
+    await page.getByRole('button', { name: 'Дерево реформ · 420', exact: true }).click();
+    await expect(page.getByLabel('Список политических реформ')).toBeVisible({ timeout: 30000 });
+    await page.getByRole('button', { name: 'Принять реформу', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Реформа принята', exact: true })).toBeDisabled();
+    await expect(page.getByText('1/420', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Совет и бюджет', exact: true }).click();
+    await page.getByRole('button', { name: 'Символы державы', exact: true }).click();
+    await page.getByLabel('Название державы').fill('Федерация Ориона');
+    await page.getByLabel('Цвет территории', { exact: true }).fill('#8ec78a');
+    await page.getByRole('button', { name: 'Сохранить символы', exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Федерация Ориона', exact: true }),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Галактика', exact: true }).click();
+    await expect(page.locator('svg[aria-label="Герб: Федерация Ориона"]').first()).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+    ).toBeTruthy();
+    expect(f.commands.filter((c) => c.op === 'realmFound')).toHaveLength(1);
+    expect(f.commands.filter((c) => c.op === 'politicalLearn')).toHaveLength(1);
+    await page.screenshot({ path: `.cache/politics-map-${width}.png` });
+  });
+test('Sovereign state: real 3D branching tree and keyboard selection', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120000);
+  const p = politicalFixture(),
+    r = makeRows();
+  for (let i = 0; i < 200; i++) r[i].owner = 'fixture';
+  const identity = {
+    name: 'Конвент колоний',
+    motto: 'Общий путь',
+    color: '#85bbcc',
+    crest: {
+      shape: 'shield' as const,
+      division: 'cross' as const,
+      symbol: 'star' as const,
+      accent: '#dec591',
+    },
+  };
+  const founded = applyEmpire(
+    p,
+    { op: 'realmFound', identity, capital: 0, constitution: 'federation' },
+    { user: 'fixture', sectors: r, now: Date.now() },
+  ).profile;
+  await fixture(page, baseURL!, {
+    profile: founded,
+    owned: Array.from({ length: 200 }, (_, i) => i),
+    realClock: true,
+  });
+  await expect(page.getByRole('img', { name: 'Герб: Конвент колоний', exact: true }).first()).toBeVisible();
+  await page.screenshot({ path: '.cache/politics-map-3d.png' });
+  await page.getByRole('button', { name: 'Держава', exact: true }).click();
+  await page.getByRole('button', { name: 'Дерево реформ · 420', exact: true }).click();
+  await expect(page.locator('[data-politics-scene] canvas')).toBeVisible({ timeout: 45000 });
+  await page
+    .getByLabel('Выбрать политическую реформу', { exact: true })
+    .selectOption('science-1-1');
+  await expect(
+    page.getByRole('heading', { name: 'Академический совет: учредительная хартия', exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Принять реформу', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Реформа принята', exact: true })).toBeDisabled();
+  await page.locator('[data-politics-scene]').scrollIntoViewIfNeeded();
+  await expect(page.locator('[data-politics-scene]').getByText('Государственное устройство', { exact: true })).toBeVisible({
+    timeout: 20000,
+  });
+  await page.screenshot({ path: '.cache/politics-tree-3d.png' });
+  await page
+    .locator('[data-politics-scene] canvas')
+    .evaluate((c) =>
+      (c as HTMLCanvasElement)
+        .getContext('webgl2')
+        ?.getExtension('WEBGL_lose_context')
+        ?.loseContext(),
+    );
+  await expect(page.getByLabel('Список политических реформ')).toBeVisible();
+});
+test('Sovereign state: locked founding shows exact unfulfilled prerequisites without a write', async ({
+  page,
+  baseURL,
+}) => {
+  const f = await fixture(page, baseURL!, { owned: [0] });
+  await page.getByRole('button', { name: 'Держава', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Учредить державу', exact: true })).toBeDisabled();
+  await expect(page.getByText('1 / 200', { exact: true })).toBeVisible();
+  expect(f.commands).toHaveLength(0);
 });

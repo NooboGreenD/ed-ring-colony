@@ -32,7 +32,12 @@ function ident(name) {
 function columnsList(columns) {
   const raw = String(columns ?? '*').trim();
   if (raw === '*' || raw === '') return '*';
-  return raw.split(',').map((part) => ident(part.trim())).join(', ');
+  return raw.split(',').map((part) => {
+    const path = part.trim().match(/^([a-z_][a-z0-9_]*):([a-z_][a-z0-9_]*)((?:->[a-z_][a-z0-9_]*)+)$/);
+    // Restricted PostgREST JSON projections, executed by PostgreSQL (not JS mocks).
+    if (path) return `${ident(path[2])}${path[3].split('->').slice(1).map(k => `->'${k}'`).join('')} AS ${ident(path[1])}`;
+    return ident(part.trim());
+  }).join(', ');
 }
 
 function encode(value) {

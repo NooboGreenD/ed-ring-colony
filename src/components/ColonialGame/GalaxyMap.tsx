@@ -33,6 +33,7 @@ import { GALAXY_ROUTES, CORE_ROUTES, ARM_CROSSINGS } from '@/lib/colonialGalaxyM
 import { ARM_PATHS, flatDetails, localRoutePath } from '@/lib/colonialGalaxyRender';
 import { useGrowingInfluence } from './useGrowingInfluence';
 import type { MapCommand } from './GalaxyScene';
+import RealmCrest from './RealmCrest';
 import { FACTION_COLORS, NEUTRAL_COLOR, PLAYER_COLORS } from './galaxyPalette';
 import styles from './Galaxy.module.css';
 import SpecialPlaceIcon from './SpecialPlaceIcon';
@@ -76,6 +77,13 @@ function GalaxyMap({
   selected: number;
   onSelect: (id: number) => void;
 }) {
+  const displayColors = useMemo(() => {
+    const colors = [...FACTION_COLORS];
+    for (const s of allSectors)
+      if (visibility.has(s.id) && s.relation !== 'neutral' && s.realm)
+        colors[s.color] = s.realm.identity.color;
+    return colors;
+  }, [allSectors, visibility]);
   const uid = useId().replace(/:/g, '');
   const fogMask = `fog-mask-${uid}`,
     fogSoft = `fog-soft-${uid}`,
@@ -89,6 +97,7 @@ function GalaxyMap({
               ...s,
               relation: 'neutral' as const,
               pirate: false,
+              realm: undefined,
               color: NEUTRAL_COLOR,
               name: 'Неизвестная система',
               garrison: 0,
@@ -404,8 +413,8 @@ function GalaxyMap({
             }}
           >
             <defs>
-              {FACTION_COLORS.map((color, i) => (
-                <radialGradient key={color} id={`galaxy-influence-${i}`}>
+              {displayColors.map((color, i) => (
+                <radialGradient key={i} id={`galaxy-influence-${i}`}>
                   <stop stopColor={color} stopOpacity=".2" />
                   <stop offset=".5" stopColor={color} stopOpacity=".06" />
                   <stop offset="1" stopColor={color} stopOpacity="0" />
@@ -434,9 +443,9 @@ function GalaxyMap({
                   points={regionVertices(region)
                     .map((p) => p.join(','))
                     .join(' ')}
-                  fill={region.owner !== null ? FACTION_COLORS[Number(region.owner)] : 'none'}
+                  fill={region.owner !== null ? displayColors[Number(region.owner)] : 'none'}
                   fillOpacity=".1"
-                  stroke={region.owner !== null ? FACTION_COLORS[Number(region.owner)] : '#698393'}
+                  stroke={region.owner !== null ? displayColors[Number(region.owner)] : '#698393'}
                   strokeOpacity={region.owner !== null ? 0.6 : 0.2}
                   strokeWidth="1"
                   vectorEffect="non-scaling-stroke"
@@ -462,14 +471,14 @@ function GalaxyMap({
               >
                 <path
                   d={region.path}
-                  fill={FACTION_COLORS[region.color]}
+                  fill={region.realm?.identity.color ?? displayColors[region.color]}
                   fillOpacity=".16"
                   fillRule="evenodd"
                 />
                 <path
                   d={region.borderPath}
                   fill="none"
-                  stroke={FACTION_COLORS[region.color]}
+                  stroke={region.realm?.identity.color ?? displayColors[region.color]}
                   strokeWidth="1.5"
                   vectorEffect="non-scaling-stroke"
                 />
@@ -493,7 +502,7 @@ function GalaxyMap({
                 key={`owned${i}`}
                 d={d}
                 fill="none"
-                stroke={FACTION_COLORS[i]}
+                stroke={displayColors[i]}
                 strokeWidth="2"
                 vectorEffect="non-scaling-stroke"
                 pointerEvents="none"
@@ -592,20 +601,21 @@ function GalaxyMap({
                   .filter((label) => visibility.has(label.id))
                   .slice(0, zoom > 3 ? 3 : 1)
                   .map((label) => (
-                    <text
-                      key={`owner${label.color}/${label.id}`}
-                      x={label.x}
-                      y={label.y - 260 / zoom}
-                      textAnchor="middle"
-                      fill={FACTION_COLORS[label.color]}
-                      stroke="#141719"
-                      strokeWidth={28 / zoom}
-                      paintOrder="stroke"
-                      fontSize={115 / zoom}
-                      pointerEvents="none"
-                    >
-                      {label.name} · {label.count}
-                    </text>
+                    <g key={`owner${label.color}/${label.id}`} pointerEvents="none">
+                      <text
+                        x={label.x}
+                        y={label.y - 260 / zoom}
+                        textAnchor="middle"
+                        fill={region.realm?.identity.color ?? displayColors[label.color]}
+                        stroke="#141719"
+                        strokeWidth={28 / zoom}
+                        paintOrder="stroke"
+                        fontSize={115 / zoom}
+                        pointerEvents="none"
+                      >
+                        {label.name} · {label.count}
+                      </text>
+                    </g>
                   )),
               )}
             {labels && visibility.has(CORE_ID) && (
@@ -652,7 +662,7 @@ function GalaxyMap({
                     fill={
                       selected === id
                         ? '#efa954'
-                        : FACTION_COLORS[sectors[id]?.color ?? NEUTRAL_COLOR]
+                        : (sectors[id]?.realm?.identity.color ?? displayColors[sectors[id]?.color ?? NEUTRAL_COLOR])
                     }
                   />
                   <circle cx={s.x} cy={s.y} r={100 / zoom} fill="transparent" />
@@ -846,6 +856,24 @@ function GalaxyMap({
                 </text>
               </g>
             )}
+            {labels && influence.flatMap((region) =>
+              region.realm ? region.labels.filter((label) => visibility.has(label.id)).slice(0, 1).map((label) => (
+                <g key={`realm-crest-${region.key}`} pointerEvents="none" data-realm-slot={region.color}>
+                  <line
+                    x1={label.x} y1={label.y - 60 * markerScale}
+                    x2={label.x} y2={label.y - 24 * markerScale}
+                    stroke={region.realm!.identity.color} strokeOpacity=".7"
+                    strokeDasharray="3 3" vectorEffect="non-scaling-stroke"
+                  />
+                  <RealmCrest
+                    identity={region.realm!.identity}
+                    x={label.x - 22 * markerScale} y={label.y - 108 * markerScale}
+                    width={44 * markerScale} height={48 * markerScale}
+                    style={{filter: 'drop-shadow(0 2px 4px #000)'}}
+                  />
+                </g>
+              )) : [],
+            )}
           </svg>
         )}
         <div className={styles.mapCaption}>
@@ -922,17 +950,17 @@ function GalaxyMap({
           <span>
             <i
               style={{
-                background: FACTION_COLORS[sectors[owned[0]]?.color ?? 0],
+                background: displayColors[sectors[owned[0]]?.color ?? 0],
               }}
             />
             Ваши владения
           </span>
           <span>
-            <i style={{ background: FACTION_COLORS[1] }} />
+            <i style={{ background: displayColors[1] }} />
             Другие командиры
           </span>
           <span>
-            <i style={{ background: FACTION_COLORS[NEUTRAL_COLOR] }} />
+            <i style={{ background: displayColors[NEUTRAL_COLOR] }} />
             Свободные системы
           </span>
           <span>
@@ -953,7 +981,7 @@ function GalaxyMap({
         <div className={styles.mapLegend} aria-label="Владельцы территорий">
           {influence.map((region) => (
             <span key={region.key} data-owner-color={region.color}>
-              <i style={{ background: FACTION_COLORS[region.color] }} />
+              <i style={{ background: region.realm?.identity.color ?? displayColors[region.color] }} />
               {region.name} · {region.count} систем
             </span>
           ))}
