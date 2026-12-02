@@ -1,3 +1,4 @@
+import { validIdentity, type PublicRealm } from '@/lib/colonialPolitics';
 import { randomUUID } from 'node:crypto';
 import { settleCombatClock } from '@/lib/colonialCombatClock';
 import { startCombat } from '@/lib/colonialFleetCombat';
@@ -35,17 +36,34 @@ async function overview(
   const owners = [...new Set(snap.sectors.flatMap((s) => (s.owner ? [s.owner] : [])))];
   const names = new Map<string, string>();
   const palette = new Map<string, number>();
+  const realms = new Map<string, PublicRealm>();
   // Keep PostgREST URLs below proxy request-line limits as the world grows.
   for (let start = 0; start < owners.length; start += 80) {
     const batch = owners.slice(start, start + 80);
     markStage('owner-flags');
     const flags = await svc
       .from('colonial_world_profiles')
-      .select('user_id,visible,palette_slot')
+      .select(
+        'user_id,visible,palette_slot,realm_identity:document->politics->identity,realm_capital:document->politics->capital',
+      )
       .eq('world_id', worldId)
       .in('user_id', batch);
     if (flags.error) throw flags.error;
     for (const p of flags.data ?? []) palette.set(p.user_id, p.palette_slot);
+    for (const p of flags.data ?? []) {
+      if (
+        (p.visible || p.user_id === user) &&
+        validIdentity(p.realm_identity) &&
+        Number.isInteger(p.realm_capital) &&
+        Number(p.realm_capital) >= 0 &&
+        Number(p.realm_capital) < GALAXY_SIZE
+      )
+        realms.set(p.user_id, {
+          slot: p.palette_slot,
+          identity: p.realm_identity,
+          capital: Number(p.realm_capital),
+        });
+    }
     const visible = (flags.data ?? []).filter((p) => p.visible).map((p) => p.user_id);
     if (visible.length) {
       markStage('public-names');
@@ -82,6 +100,7 @@ async function overview(
     sectors: snap.sectors
       .filter((s) => !compact || s.owner || s.version !== 1)
       .map((s) => ({
+        ...(s.owner && realms.has(s.owner) ? { realm: realms.get(s.owner) } : {}),
         id: s.id,
         relation: !s.owner ? 'neutral' : s.owner === user ? 'own' : 'rival',
         name: !s.owner

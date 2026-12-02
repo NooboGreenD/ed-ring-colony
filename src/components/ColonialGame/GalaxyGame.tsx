@@ -1,4 +1,5 @@
 'use client';
+import PoliticsPanel from './PoliticsPanel';
 import { warehouseCapacity } from '@/lib/colonialCapacity';
 import { CombatResultDialog } from './FleetOperations';
 import { manifestCount, flotillaSight } from '@/lib/colonialFlotillas';
@@ -71,6 +72,7 @@ const ColonyScene = dynamic(() => import('./ColonyScene'), {
   loading: () => <p>Загрузка 3D-орбиты…</p>,
 });
 type View =
+  | 'politics'
   | 'outposts'
   | 'galaxy'
   | 'colony'
@@ -89,6 +91,7 @@ const tabs: [View, string, string][] = [
   ['research', 'Технологии', '⌬'],
   ['dyson', 'Сфера Дайсона', '☼'],
   ['navy', 'Флот', '⋀'],
+  ['politics', 'Держава', '⚜'],
   ['achievements', 'Достижения', '◇'],
   ['ranking', 'Влияние', '♜'],
   ['guide', 'Справочник', '?'],
@@ -512,7 +515,11 @@ export default function GalaxyGame() {
           setView('navy');
         }
         setNotice(d.message);
-        reload = !!d.worldChanged || command.op === 'visibility';
+        reload =
+          !!d.worldChanged ||
+          command.op === 'visibility' ||
+          command.op === 'realmFound' ||
+          command.op === 'realmIdentity';
       }
     } catch (e) {
       if (epoch.current === gen)
@@ -792,7 +799,7 @@ export default function GalaxyGame() {
         </details>
       </div>
       <div
-        className={`${styles.workspace} ${view === 'research' || view === 'civil' ? styles.researchWorkspace : ''}`}
+        className={`${styles.workspace} ${view === 'research' || view === 'civil' || view === 'politics' ? styles.researchWorkspace : ''}`}
       >
         <div className={styles.center}>
           {error && (
@@ -1063,6 +1070,15 @@ export default function GalaxyGame() {
                   }}
                   busy={busy || clockPending}
                   send={(c) => void send(c)}
+                />
+              )}
+              {view === 'politics' && profile && (
+                <PoliticsPanel
+                  key={worldId}
+                  profile={profile}
+                  sectors={map.sectors}
+                  busy={busy}
+                  onCommand={send}
                 />
               )}
               {view === 'research' && profile && (
@@ -1394,14 +1410,14 @@ export default function GalaxyGame() {
                 className={styles.planet}
                 style={
                   {
-                    '--planet-color': FACTION_COLORS[target.color],
+                    '--planet-color': target.realm?.identity.color ?? FACTION_COLORS[target.color],
                   } as React.CSSProperties
                 }
               >
                 <span />
               </div>
               <div className={styles.systemName}>
-                <i style={{ background: FACTION_COLORS[target.color] }} />
+                <i style={{ background: target.realm?.identity.color ?? FACTION_COLORS[target.color] }} />
                 {target.name}
               </div>
               <dl>

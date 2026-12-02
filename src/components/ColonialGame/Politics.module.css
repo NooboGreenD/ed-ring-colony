@@ -1,0 +1,355 @@
+.panel {
+  min-width: 0;
+  display: grid;
+  gap: 20px;
+  color: #c3cfdb;
+  font-size: 13px;
+  line-height: 1.6;
+  padding: 6px 2px 30px;
+}
+.panel h1 {
+  font-size: clamp(23px, 3vw, 34px);
+  line-height: 1.2;
+  margin: 8px 0;
+}
+.panel h2 {
+  font-size: 18px;
+  line-height: 1.35;
+  color: #e3e8ed;
+  margin: 0 0 12px;
+}
+.panel p {
+  margin: 8px 0 14px;
+}
+.panel span,
+.panel small {
+  overflow-wrap: anywhere;
+}
+.panel small {
+  display: block;
+  color: #91a3b4;
+  font-size: 11px;
+}
+.panel label {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  font-size: 12px;
+}
+.panel input,
+.panel select {
+  background: #111b24;
+  border: 1px solid #384855;
+  border-radius: 6px;
+  padding: 9px;
+  color: #dde5ec;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+.panel input[type='color'] {
+  height: 38px;
+  padding: 3px;
+}
+.panel button {
+  border: 1px solid #425466;
+  background: #1d2b38;
+  color: #dce5ec;
+  border-radius: 6px;
+  padding: 9px 13px;
+  cursor: pointer;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-height: 38px;
+}
+.panel button:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+.panel button[aria-pressed='true'] {
+  border-color: #e2bd7c;
+  box-shadow: inset 0 0 0 1px #a58c61;
+}
+.panel button:focus-visible,
+.panel input:focus-visible,
+.panel select:focus-visible {
+  outline: 2px solid #f0d298;
+  outline-offset: 3px;
+}
+.panel .primary {
+  background: #b49a68;
+  color: #101b23;
+  font-weight: 700;
+  border-color: #c8b080;
+}
+.hero {
+  padding: 28px;
+  background:
+    radial-gradient(ellipse at 90% 10%, #33434a88, transparent 60%),
+    linear-gradient(135deg, #25323e, #141f2a);
+  border: 1px solid #3c4c57;
+  border-radius: 12px;
+}
+.hero > span,
+.realmHeader span {
+  font-size: 10px;
+  color: #bba57f;
+  letter-spacing: 0.16em;
+}
+.hero p {
+  max-width: 760px;
+}
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.stats > span {
+  flex: 1 1 110px;
+  display: grid;
+  gap: 4px;
+  border: 1px solid #344450;
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 11px;
+  color: #9eadba;
+  background: #17232c;
+}
+.stats b {
+  font-size: 18px;
+  color: #e2c797;
+}
+.stats [data-ready='true'] {
+  border-color: #598b79;
+}
+.stats [data-ready='true'] b {
+  color: #8fc6af;
+}
+.identity {
+  display: grid;
+  grid-template-columns: minmax(130px, 0.6fr) minmax(0, 1.4fr);
+  gap: 22px;
+  align-items: center;
+}
+.banner {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 12px;
+  background: radial-gradient(ellipse, #33404b66, transparent 70%);
+  padding: 28px 10px;
+}
+.banner strong {
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+.fields {
+  display: grid;
+  gap: 13px;
+}
+.row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: end;
+}
+.row > label {
+  flex: 1 1 130px;
+}
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.panel .swatches button {
+  width: 25px;
+  height: 25px;
+  min-height: 25px;
+  border-radius: 50%;
+  padding: 0;
+  border: 2px solid #63717b;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.card {
+  background: linear-gradient(145deg, #1c2933, #16212b);
+  border: 1px solid #344550;
+  border-radius: 10px;
+  padding: 20px;
+  min-width: 0;
+}
+.price {
+  color: #ddc89d;
+  font-size: 12px;
+}
+.realmHeader {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.realmHeader > div {
+  flex: 1;
+  min-width: 120px;
+}
+.realmHeader p {
+  margin: 4px 0;
+}
+.toolbar {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.toolbar label {
+  flex: 1 1 170px;
+}
+.treeLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(240px, 1fr);
+  gap: 16px;
+}
+.scene {
+  height: 540px;
+  border: 1px solid #394c5e;
+  background: #10171f;
+  border-radius: 9px;
+  overflow: hidden;
+  position: relative;
+  touch-action: none;
+}
+.scene > small {
+  position: absolute;
+  bottom: 8px;
+  left: 12px;
+  right: 12px;
+  pointer-events: none;
+  background: #10171fd9;
+  padding: 4px 8px;
+}
+.nodeList {
+  height: 540px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  border: 1px solid #384a59;
+  padding: 8px;
+  border-radius: 8px;
+}
+.panel .nodeList button {
+  text-align: left;
+  flex-shrink: 0;
+  display: flex;
+  gap: 9px;
+}
+.nodeList span {
+  color: #c9b384;
+}
+.seats {
+  display: flex;
+  height: 18px;
+  border-radius: 5px;
+  overflow: hidden;
+  margin-bottom: 16px;
+}
+.faction {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  border-bottom: 1px solid #35434d;
+  padding: 8px 0;
+  font-size: 11px;
+}
+.faction b {
+  font-weight: 400;
+  text-align: right;
+}
+.edicts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.edicts > div {
+  border: 1px solid #3c4a55;
+  border-radius: 8px;
+  padding: 14px;
+}
+.edicts button {
+  width: 100%;
+}
+.crisis {
+  padding: 20px;
+  background: #3a2e2380;
+  border: 1px solid #997b50;
+  border-radius: 9px;
+}
+.panel details {
+  border: 1px solid #364650;
+  border-radius: 8px;
+  padding: 14px;
+}
+.panel summary {
+  cursor: pointer;
+  color: #d2be97;
+}
+.log {
+  padding-left: 20px;
+  font-size: 12px;
+}
+.log li {
+  margin: 10px 0;
+}
+.log b {
+  color: #baa17e;
+  margin-right: 8px;
+}
+@media (max-width: 1100px) {
+  .treeLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .scene {
+    height: 440px;
+  }
+  .edicts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 650px) {
+  .grid,
+  .identity {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .banner {
+    padding: 16px;
+  }
+  .hero,
+  .card {
+    padding: 16px;
+  }
+  .edicts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .scene {
+    height: 360px;
+  }
+  .realmHeader {
+    gap: 10px;
+  }
+  .faction {
+    grid-template-columns: 1fr;
+  }
+  .faction b {
+    text-align: left;
+  }
+  .panel {
+    font-size: 12px;
+  }
+  .panel .row > button {
+    flex: 1 1 140px;
+  }
+}

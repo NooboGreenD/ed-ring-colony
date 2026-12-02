@@ -1,4 +1,14 @@
 import {
+  validPolitics,
+  applyPoliticalCommand,
+  advancePolitics,
+  politicalYield,
+  politicalUpkeep,
+  type Politics,
+  type PoliticalCommand,
+  type PublicRealm,
+} from './colonialPolitics.ts';
+import {
   freshOperations,
   validOperations,
   settleOperations,
@@ -222,6 +232,7 @@ export type Badge = keyof typeof BADGES;
 export type Empire = {
   schema: 3;
   rules: 3;
+  politics?: Politics;
   xp: number;
   wins: number;
   bestScore: number;
@@ -264,6 +275,7 @@ export type SectorState = {
   version: number;
 };
 export type PublicSector = {
+  realm?: PublicRealm;
   pirate?: boolean;
   pirateGroup?: number;
   id: number;
@@ -294,6 +306,7 @@ export type GalaxyWorld = {
   serverTime: number;
 };
 export type EmpireCommand =
+  | PoliticalCommand
   | {
       op: 'action';
       action: Exclude<
@@ -439,6 +452,7 @@ export function restoreEmpire(raw: unknown): Empire | null {
         new Set(p.colonizationRewards).size !== p.colonizationRewards.length)
     )
       return null;
+    if (!validPolitics(p.politics)) return null;
     if (p.tech) {
       const tech = { ...p.tech };
       for (const k of [
@@ -784,8 +798,18 @@ export function empireProduction(
     income[k] += bonus[k] + development.gain[k] + relicGain[k];
     net[k] += bonus[k] + development.gain[k] + relicGain[k];
   }
+  const gross = { ...home.income };
+  for (const k of Object.keys(gross) as Resource[]) gross[k] += bonus[k] + development.gain[k];
+  const policy = politicalYield(p, owned.length, gross),
+    administration = politicalUpkeep(p, owned.length);
+  for (const k of Object.keys(income) as Resource[]) {
+    income[k] += policy[k];
+    net[k] += policy[k] - administration[k];
+  }
   return {
     ...home,
+    policy,
+    administration,
     relic: { active: relicActive, gain: relicGain },
     income,
     net,
@@ -923,7 +947,22 @@ export function applyEmpire(
     }
   };
   settleOperations(n, now);
-  if (c.op === 'flotillaCreate') {
+  if (
+    c.op === 'realmFound' ||
+    c.op === 'realmIdentity' ||
+    c.op === 'politicalLearn' ||
+    c.op === 'politicalLaw' ||
+    c.op === 'politicalCoalition' ||
+    c.op === 'politicalBudget' ||
+    c.op === 'politicalEdict' ||
+    c.op === 'politicalPetition'
+  ) {
+    message = applyPoliticalCommand(n, c, sectors.filter((s) => s.owner === user), {
+      tech: TECH,
+      skills: EMPIRE_SKILLS,
+    });
+    log(message);
+  } else if (c.op === 'flotillaCreate') {
     n.operations ??= freshOperations();
     n.fleet ??= freshFleet();
     if (n.operations.flotillas.length >= MAX_FLOTILLAS)
@@ -1084,6 +1123,15 @@ export function applyEmpire(
         const home = productionReport(industryColony(p)).income;
         for (const k of Object.keys(home) as Resource[])
           n.colony.stock[k] += Math.floor((home[k] + earned.bonus[k] + development.gain[k]) * 0.5);
+      }
+      if (p.politics) {
+        const gross = productionReport(industryColony(p)).income;
+        for (const k of Object.keys(gross) as Resource[])
+          gross[k] += earned.bonus[k] + development.gain[k];
+        const delta = politicalYield(p, owned.length, gross);
+        for (const k of Object.keys(delta) as Resource[])
+          n.colony.stock[k] = Math.max(0, n.colony.stock[k] + delta[k]);
+        advancePolitics(n, owned.length);
       }
       advanceScouts(n, sectors, user, shipyardOperational(industryColony(p)));
       message = `Смена ${n.colony.cycle}. Доход форпостов: ${owned.length}.`;

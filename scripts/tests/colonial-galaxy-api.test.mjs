@@ -1189,3 +1189,75 @@ test('live-round SQL rejects early/skipped rounds and stale participant CAS; bro
  assert.equal((await db.query("SELECT has_function_privilege('authenticated',$1,'EXECUTE') allowed",[signature])).rows[0].allowed,false);
  assert.equal((await db.query("SELECT has_table_privilege('anon','colonial_world_combats','SELECT') allowed")).rows[0].allowed,false);
 });
+
+test('sovereign founding is server-gated, CAS-atomic, persisted and publicly projects only visible identity, never political state', async () => {
+  await reset();
+  const { TECH, restoreEmpire } = await import('../../src/lib/colonialGalaxy.ts');
+  const { EMPIRE_SKILLS } = await import('../../src/lib/colonialEmpireSkills.ts');
+  const p = freshEmpire();
+  p.xp = 100000;
+  for (const [k, t] of Object.entries(TECH)) p.tech[k] = t.max;
+  p.skills = Object.fromEntries(Object.entries(EMPIRE_SKILLS).map(([k, t]) => [k, t.max]));
+  for (const k in p.colony.stock) p.colony.stock[k] = 3000000;
+  await seed(alice, p);
+  await db.query(
+    'UPDATE colonial_world_sectors SET owner=$1,garrison=2 WHERE world_id=1 AND id<200',
+    [alice],
+  );
+  const identity = {
+    name: 'Республика Веги',
+    motto: 'Ad astra',
+    color: '#abc123',
+    crest: { shape: 'hex', division: 'split', symbol: 'sun', accent: '#345abc' },
+  };
+  const start = (await read()).body,
+    command = { op: 'realmFound', identity, capital: 0, constitution: 'federation' };
+  const results = await Promise.all([
+    post(start.account, start.world, command),
+    post(start.account, start.world, command),
+  ]);
+  assert.equal(results.filter((r) => r.status === 200).length, 1);
+  assert.ok(results.some((r) => r.status === 409));
+  const saved = (await read()).body;
+  assert.equal(saved.account.profile.politics.identity.name, identity.name);
+  assert.ok(restoreEmpire(saved.account.profile));
+  assert.equal(saved.account.profile.colony.stock.credits, 2500000);
+  assert.equal(saved.world.sectors[0].realm.identity.color, identity.color);
+  assert.equal(saved.world.sectors[0].color, 0);
+  const worldBefore = saved.world;
+  const learned = await post(saved.account, saved.world, {
+    op: 'politicalLearn',
+    node: 'constitution-1-1',
+  });
+  assert.equal(learned.status, 200, JSON.stringify(learned.body));
+  const after = (await read()).body;
+  assert.deepEqual(after.account.profile.politics.learned, ['constitution-1-1']);
+  assert.equal(after.world.sectors.filter((s) => s.relation === 'own').length, 200);
+  assert.equal(after.world.sectors[0].version, worldBefore.sectors[0].version);
+  globalThis.cgUser = null;
+  let guest = (await read()).body;
+  assert.equal(guest.account, null);
+  assert.equal(guest.world.sectors[0].realm, undefined);
+  assert.ok(!JSON.stringify(guest).includes(identity.name));
+  globalThis.cgUser = alice;
+  const privateAccount = (await read()).body;
+  assert.equal(
+    (await post(privateAccount.account, privateAccount.world, { op: 'visibility', visible: true }))
+      .status,
+    200,
+  );
+  globalThis.cgUser = null;
+  guest = (await read()).body;
+  assert.deepEqual(guest.world.sectors[0].realm, { slot: 0, identity, capital: 0 });
+  for (const key of [
+    'learned',
+    'mandate',
+    'approval',
+    'coalition',
+    'edictReady',
+    'stock',
+    'user_id',
+    alice,
+  ])
+    assert.ok(!JSON.stringify(guest.world.sectors[0]).includes(key));
+});

@@ -1,4 +1,6 @@
 'use client';
+import { COLONY_LINK_OPACITY, STANDARD_ROUTE_OPACITY } from '@/lib/colonialRouteStyle';
+import RealmCrest from './RealmCrest';
 import GalaxyPirates from './GalaxyPirates';
 import GalaxyScouts from './GalaxyScouts';
 import { flotillaMapFleet, type Operations } from '@/lib/colonialFlotillas';
@@ -108,7 +110,7 @@ function Systems({
       const state = sectors[s.id];
       color.set(
         state?.relation !== 'neutral'
-          ? FACTION_COLORS[state?.color ?? NEUTRAL_COLOR]
+          ? state?.realm?.identity.color ?? FACTION_COLORS[state?.color ?? NEUTRAL_COLOR]
           : s.gateway
             ? '#9dc9a8'
             : s.special
@@ -179,8 +181,8 @@ function TerritorySurface({ region }: { region: InfluenceRegion }) {
   }, [region.vertices]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   const uniforms = useMemo(
-    () => ({ color: { value: new Color(FACTION_COLORS[region.color]) } }),
-    [region.color],
+    () => ({ color: { value: new Color(region.realm?.identity.color ?? FACTION_COLORS[region.color]) } }),
+    [region.color,region.realm?.identity.color],
   );
   return (
     <mesh geometry={geometry} raycast={() => null} renderOrder={1}>
@@ -207,22 +209,28 @@ function Influence({ regions, labels }: { regions: InfluenceRegion[]; labels: bo
                 key={label.id}
                 position={[label.x / 14, GALAXY[label.id].height + 2, label.y / 14]}
                 center
-                zIndexRange={[2, 0]}
+                zIndexRange={region.realm ? [5, 4] : [2, 0]}
                 style={{ pointerEvents: 'none' }}
               >
                 <span
                   style={{
                     display: 'block',
-                    transform: 'translateY(-20px)',
+                    transform: region.realm ? 'translateY(-90px)' : 'translateY(-20px)',
                     fontSize: 11,
                     fontWeight: 700,
-                    color: FACTION_COLORS[label.color],
+                    color: region.realm?.identity.color ?? FACTION_COLORS[label.color],
                     background: '#141719e8',
-                    border: `1px solid ${FACTION_COLORS[label.color]}`,
+                    border: `1px solid ${region.realm?.identity.color ?? FACTION_COLORS[label.color]}`,
                     padding: '3px 6px',
                     whiteSpace: 'nowrap',
                   }}
                 >
+                  {region.realm && (
+                    <RealmCrest
+                      identity={region.realm.identity}
+                      style={{ display: 'block', margin: '-70px auto 6px', filter: 'drop-shadow(0 4px 8px #000)' }}
+                    />
+                  )}
                   {label.name} · {region.count} систем
                 </span>
               </Html>
@@ -268,6 +276,7 @@ function Routes({
     const center = POSITIONS[selected];
     return new Float32Array(
       GALAXY_ROUTES.filter(([a, b]) =>
+        !(sectors[a].relation !== 'neutral' && sectors[b].relation !== 'neutral') &&
         [a, b].every(
           (id) =>
             visibility.has(id) &&
@@ -277,7 +286,7 @@ function Routes({
         .slice(0, 2400)
         .flatMap(([a, b]) => [...POSITIONS[a], ...POSITIONS[b]]),
     );
-  }, [selected, visibility]);
+  }, [selected, visibility, sectors]);
   const core = useMemo(
     () =>
       new Float32Array(
@@ -301,10 +310,10 @@ function Routes({
       <Line
         points={colonies}
         segments
-        lineWidth={2.2}
-        color="#b5e3eb"
+        lineWidth={1}
+        color="#7d8b94"
         transparent
-        opacity={0.9}
+        opacity={COLONY_LINK_OPACITY.scene}
         depthWrite={false}
         raycast={() => null}
         name="permanent-colony-links"
@@ -322,7 +331,7 @@ function Routes({
           <bufferGeometry>
             <bufferAttribute attach="attributes-position" args={[regional, 3]} />
           </bufferGeometry>
-          <lineBasicMaterial color="#7d8b94" transparent opacity={0.08} depthWrite={false} />
+          <lineBasicMaterial color="#7d8b94" transparent opacity={STANDARD_ROUTE_OPACITY.scene} depthWrite={false} />
         </lineSegments>
       )}
       {lanes && (
