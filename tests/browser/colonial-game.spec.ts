@@ -644,7 +644,7 @@ for (const width of [390, 1440])
           .toBe(total);
     }
     await expect(page.getByRole('img', { name: 'Сфера Дайсона: завершено этапов 1 из 5' })).toBeVisible();
-    await expect(page.getByText('1 000 энергии · +10% производства', { exact: true })).toBeVisible();
+    await expect(page.getByText('1 000 энергии · +50% производства', { exact: true })).toBeVisible();
     expect(f.worlds.get(1)!.account!.profile.colony.dyson!.stage).toBe(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     if (width === 1440) await page.screenshot({ path: '.cache/dyson-project.png', fullPage: true });
@@ -652,6 +652,7 @@ for (const width of [390, 1440])
     await expect(page.getByText('ОБЩИЙ МИР · КОМАНДИР В СЕТИ', { exact: true })).toBeAttached({ timeout: 45000 });
     await page.getByRole('button', { name: 'Сфера Дайсона', exact: true }).click();
     await expect(page.getByRole('img', { name: 'Сфера Дайсона: завершено этапов 1 из 5' })).toBeVisible();
+    await expect(page.getByText('1 000 энергии · +50% производства', { exact: true })).toBeVisible();
   });
 for (const width of [390, 1440])
   test(`Fleet HQ: ship construction, commander recruitment and training at ${width}px`, async ({
