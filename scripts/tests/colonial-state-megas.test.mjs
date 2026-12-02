@@ -243,6 +243,8 @@ test('warehouse autocollect conserves resources above 90% of main storage withou
   let p = built();
   p = command(p, { op: 'megaAutoReserve', sector: siteId, enabled: true });
   p.colony.stock.ore = 2_800_000;
+  // Explicit surplus: founding supplies now cost 300000, so the fixture is no longer above 90%.
+  p.colony.stock.supplies = 2_800_000;
   tick(p);
   assert.equal(p.colony.stock.ore, 2_700_000);
   assert.equal(p.megaprojects.sites[siteId].reserve.ore, 100000);

@@ -1,3 +1,4 @@
+import { POLITICAL_NODES } from '../../src/lib/colonialPoliticsCatalog';
 import { TECH } from '../../src/lib/colonialGalaxy';
 import { EMPIRE_SKILLS } from '../../src/lib/colonialEmpireSkills';
 import {startCombat,advanceCombat,type CombatState} from '../../src/lib/colonialFleetCombat';
@@ -2710,6 +2711,15 @@ test('Sovereign state: real 3D branching tree and keyboard selection', async ({
     timeout: 20000,
   });
   await page.screenshot({ path: '.cache/politics-tree-3d.png' });
+  await page.getByRole('button', {name:'◆ Мегастроительство', exact:true}).click();
+  await page.getByLabel('Выбрать политическую реформу', {exact:true}).selectOption('logistics-1-1');
+  await expect(page.locator('[data-reform-mega-detail]')).toContainText('Государственный склад');
+  await page.locator('[data-politics-scene]').evaluate(el => el.scrollIntoView({block:'center',behavior:'instant'}));
+  await page.screenshot({path:'.cache/reform-graphics-3d.png'});
+  await page.getByRole('button', {name:'К выбранной реформе', exact:true}).click();
+  await page.screenshot({path:'.cache/reform-graphics-3d-focus.png'});
+  await page.getByRole('button', {name:'Обзор дерева', exact:true}).click();
+  await page.getByRole('button', {name:'◆ Мегастроительство', exact:true}).click();
   await page
     .locator('[data-politics-scene] canvas')
     .evaluate((c) =>
@@ -2859,5 +2869,49 @@ for (const width of [390, 1440]) {
     await expect(page.locator('[data-map-capital]')).toHaveCount(0);
     expect(f.writes).toBe(0);expect(errors).toEqual([]);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`Reform graphics: badges, mega contribution and exact unlock progress at ${width}px`, async ({ page, baseURL }) => {
+    test.setTimeout(120000);
+    await page.setViewportSize({width, height:1000});
+    const p = politicalFixture(), r = makeRows();
+    for (let i = 0; i < 200; i++) r[i].owner = 'fixture';
+    const founded = applyEmpire(p, {op:'realmFound', capital:0, constitution:'republic',
+      identity:{name:'Конвент реформ', motto:'', color:'#8db8cc', crest:{shape:'shield', division:'cross', symbol:'star', accent:'#dec591'}}
+    }, {user:'fixture', sectors:r, now:Date.now()}).profile;
+    founded.politics!.learned = POLITICAL_NODES.filter(n =>
+      (n.branch === 'logistics' || n.branch === 'constitution') && n.program === 0).map(n => n.id);
+    const f = await fixture(page, baseURL!, {profile:founded, owned:Array.from({length:200},(_,i)=>i), noWebgl:true});
+    const errors:string[] = []; page.on('pageerror', e => errors.push(e.message));
+    await page.getByRole('button',{name:'Держава',exact:true}).click();
+    await page.getByRole('button',{name:'Дерево реформ · 420',exact:true}).click();
+    const list = page.getByLabel('Список политических реформ');
+    await expect(list).toBeVisible();
+    await expect(list.locator('[data-reform-node]')).toHaveCount(420);
+    await expect(list.locator('[data-reform-node="constitution-1-1"]')).toHaveAttribute('data-state','learned');
+    await expect(list.locator('[data-reform-node="constitution-2-1"]')).toHaveAttribute('data-state','available');
+    await expect(list.locator('[data-reform-node="constitution-2-2"]')).toHaveAttribute('data-state','locked');
+    await expect(list.locator('[data-mega-reform="true"]')).toHaveCount(140);
+    await page.getByRole('button',{name:'◆ Мегастроительство',exact:true}).click();
+    await expect(list.locator('[data-reform-node]')).toHaveCount(140);
+    await list.locator('[data-reform-node="logistics-1-1"]').click();
+    await expect(page.locator('[data-reform-mega-detail]')).toContainText('Ветка: 5/5 · Всего: 10/10');
+    await expect(page.locator('[data-reform-mega-detail]')).toContainText('Ветка: 5/15 · Всего: 10/80');
+    await page.getByText('◆ Мегастроительство · условия открытия 6 типов', {exact:true}).click();
+    await expect(page.locator('[data-mega-unlock="warehouse"]')).toHaveAttribute('data-ready','true');
+    await expect(page.locator('[data-mega-unlock="bank"]')).toHaveAttribute('data-ready','false');
+    await page.getByLabel('Поиск реформ',{exact:true}).fill('нет такой реформы');
+    await expect(list.locator('[data-reform-node]')).toHaveCount(0);
+    await expect(page.getByRole('status').filter({hasText:'По этим фильтрам реформ нет'})).toBeVisible();
+    await page.getByLabel('Поиск реформ',{exact:true}).fill('');
+    await page.getByText('◆ Мегастроительство · условия открытия 6 типов', {exact:true}).click();
+    await list.evaluate(el => el.scrollIntoView({block:'center',behavior:'instant'}));
+    await page.screenshot({path:`.cache/reform-graphics-${width}.png`});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth + 1)).toBeTruthy();
+    expect(f.commands).toHaveLength(0);
+    expect(f.writes).toBe(0);
+    expect(errors).toEqual([]);
   });
 }
