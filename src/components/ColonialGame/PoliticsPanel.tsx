@@ -15,6 +15,7 @@ import {
   POLITICAL_NODES,
   POLITICAL_NODE_BY_ID,
   politicalSkillCost,
+  POLITICAL_EXPANSION_BP,
 } from '@/lib/colonialPoliticsCatalog';
 import {
   edictCost,
@@ -30,6 +31,7 @@ import {
   politicalUpkeep,
   politicalModifiers,
   politicalCapacity,
+  politicalCapacityBreakdown,
   lawVotes,
   validIdentity,
   type RealmIdentity,
@@ -40,6 +42,15 @@ import {
   type Politics,
 } from '@/lib/colonialPolitics';
 import RealmCrest from './RealmCrest';
+import ReformBadge from './ReformBadge';
+import MegaIcon from './MegaIcon';
+import { MEGA_TYPES, type MegaType } from '@/lib/colonialStateMegasCatalog';
+import { megaUnlock } from '@/lib/colonialStateMegas';
+import {
+  reformMegaTypes,
+  reformVisualState,
+  REFORM_STATE_LABELS,
+} from '@/lib/colonialReformVisuals';
 import styles from './Politics.module.css';
 const Scene = dynamic(() => import('./PoliticsScene'), {
   ssr: false,
@@ -204,7 +215,8 @@ export default function PoliticsPanel({
     [mode, setMode] = useState<'3d' | 'list'>('3d'),
     [selected, setSelected] = useState('constitution-1-1'),
     [branch, setBranch] = useState('all'),
-    [search, setSearch] = useState('');
+    [search, setSearch] = useState(''),
+    [megaOnly, setMegaOnly] = useState(false);
   const handleSceneFailure = useCallback(() => setMode('list'), []);
   const [coalition, setCoalition] = useState<[Faction, Faction]>(
     () => s?.coalition ?? ['citizens', 'academy'],
@@ -305,12 +317,14 @@ export default function PoliticsPanel({
   const mods = politicalModifiers(profile),
     upkeep = politicalUpkeep(profile, owned.length),
     node = POLITICAL_NODE_BY_ID.get(selected)!,
+    capacity = politicalCapacityBreakdown(profile, owned.length),
     price = politicalSkillCost(node, s.learned.length, owned.length),
     parents = node.parents.every((id) => s.learned.includes(id)),
     done = s.learned.includes(node.id),
     filtered = POLITICAL_NODES.filter(
       (n) =>
         (branch === 'all' || n.branch === branch) &&
+        (!megaOnly || reformMegaTypes(n.branch).length > 0) &&
         (!search || n.name.toLowerCase().includes(search.toLowerCase())),
     );
   const budgetNames: Record<Politics['budget'], string> = {
@@ -367,13 +381,29 @@ export default function PoliticsPanel({
         <span>
           Ёмкость{' '}
           <b>
-            {owned.length}/{politicalCapacity(profile)}
+            <span data-political-capacity>{owned.length}/{capacity.total}</span>
           </b>
         </span>
         <span>
           Реформы <b>{s.learned.length}/420</b>
         </span>
       </div>
+      <details className={styles.megaGuide} data-capacity-guide>
+        <summary>Административная ёмкость · {capacity.total} систем · как расширить</summary>
+        <p>Основа {capacity.base} + институты и указы {capacity.institutions} + права колоний {capacity.rights}
+          {' '}+ территориальное управление {capacity.expansion}.</p>
+        <p>Каждая реформа государственного устройства покрывает ещё 2% расширения, представительства колоний — 0,5%.
+          Покрытие: {(capacity.basisPoints / 100).toLocaleString('ru-RU')}% × {capacity.expansionSystems} систем сверх первых 200,
+          с округлением вниз. Максимум — 87,5%. Учитываются только текущие собственные системы, не пустые области влияния.</p>
+        <p>При расширении на 100 систем ёмкость составит {politicalCapacity(profile, owned.length + 100)}.
+          Потеря систем уменьшает территориальный бонус, но не удаляет принятые реформы. Склад ресурсов не меняется.</p>
+        <div className={styles.row}>
+          {['constitution', 'frontier'].map(id => <button key={id} onClick={() => {
+            setTab('tree'); setBranch(id); setMegaOnly(false); setSearch('');
+            setSelected(POLITICAL_NODES.find(n => n.branch === id && !s.learned.includes(n.id))?.id ?? `${id}-1-1`);
+          }}>Реформы: {POLITICAL_BRANCHES.find(b => b.id === id)!.name}</button>)}
+        </div>
+      </details>
       <div className={styles.row}>
         <button aria-pressed={tab === 'council'} onClick={() => setTab('council')}>
           Совет и бюджет
@@ -404,12 +434,74 @@ export default function PoliticsPanel({
                 placeholder="Название института"
               />
             </label>
+            <button aria-pressed={megaOnly} onClick={() => setMegaOnly(!megaOnly)}>
+              ◆ Мегастроительство
+            </button>
             <button onClick={() => setMode(mode === '3d' ? 'list' : '3d')}>
               {mode === '3d' ? 'Доступный список' : 'Трёхмерное дерево'}
             </button>
           </div>
+          <div className={styles.treeLegend} aria-label="Обозначения дерева реформ">
+            <span>
+              <i data-state="learned">✓</i> Принята
+            </span>
+            <span>
+              <i data-state="available">◎</i> Предшественники приняты
+            </span>
+            <span>
+              <i data-state="locked">⬡</i> Нужны предшественники
+            </span>
+            <span>
+              <i data-state="mega">◆</i> Вклад в мегастроительство
+            </span>
+          </div>
+          <details className={styles.megaGuide}>
+            <summary>◆ Мегастроительство · условия открытия {Object.keys(MEGA_TYPES).length} типов</summary>
+            <p>
+              Золотой ромб отмечает профильные ветки. Учитывается любая реформа этой ветки, а
+              не один особый узел. Дополнительно нужен общий порог реформ державы.
+            </p>
+            <div className={styles.megaProgressGrid}>
+              {(Object.keys(MEGA_TYPES) as MegaType[]).map((type) => {
+                const meta = MEGA_TYPES[type],
+                  progress = megaUnlock(profile, type);
+                return (
+                  <div key={type} data-mega-unlock={type} data-ready={progress.ready}>
+                    <MegaIcon type={type} />
+                    <div>
+                      <strong>{meta.name}</strong>
+                      <small>
+                        {POLITICAL_BRANCHES.find((b) => b.id === meta.branch)!.name}:{' '}
+                        {progress.branch}/{meta.reforms}
+                      </small>
+                      <progress
+                        aria-label={`${meta.name}: профильные реформы`}
+                        max={meta.reforms}
+                        value={Math.min(progress.branch, meta.reforms)}
+                      />
+                      <small>
+                        Всего реформ: {progress.total}/{meta.total} ·{' '}
+                        {progress.ready
+                          ? 'Исследовательский допуск открыт'
+                          : 'Допуск ещё закрыт'}
+                      </small>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <small>
+              Допуск не заменяет требования к системам, квотам, ресурсам и полностью развитой
+              собственной колонии.
+            </small>
+          </details>
           <div className={styles.treeLayout}>
             <div>
+              {!filtered.length && (
+                <p role="status">
+                  По этим фильтрам реформ нет. Измените направление или поиск.
+                </p>
+              )}
               {mode === '3d' ? (
                 <div className={styles.scene} data-politics-scene>
                   <Scene
@@ -417,6 +509,7 @@ export default function PoliticsPanel({
                     selected={selected}
                     onSelect={setSelected}
                     branch={branch}
+                    visibleIds={filtered.map((n) => n.id)}
                     onFailure={handleSceneFailure}
                   />
                   <small>
@@ -429,17 +522,27 @@ export default function PoliticsPanel({
                   {filtered.map((n) => (
                     <button
                       key={n.id}
+                      data-reform-node={n.id}
+                      data-state={reformVisualState(n, s.learned)}
+                      data-mega-reform={
+                        reformMegaTypes(n.branch).length > 0 ? 'true' : undefined
+                      }
                       aria-pressed={selected === n.id}
                       onClick={() => setSelected(n.id)}
                     >
-                      <span>
-                        {s.learned.includes(n.id)
-                          ? '✓'
-                          : n.parents.every((id) => s.learned.includes(id))
-                            ? '◇'
-                            : '·'}
+                      <ReformBadge node={n} learned={s.learned} />
+                      <span className={styles.reformListText}>
+                        <strong>{n.name}</strong>
+                        <small>
+                          {REFORM_STATE_LABELS[reformVisualState(n, s.learned)]} · Ступень{' '}
+                          {n.tier}/5
+                        </small>
+                        {reformMegaTypes(n.branch).length > 0 && (
+                          <small className={styles.megaCaption}>
+                            ◆ Вклад в мегастроительство
+                          </small>
+                        )}
                       </span>
-                      {n.name}
                     </button>
                   ))}
                 </div>
@@ -466,12 +569,59 @@ export default function PoliticsPanel({
               )}
             </div>
             <aside className={styles.card}>
-              <span>РЕФОРМА · СТУПЕНЬ {node.tier}/5</span>
+              <div className={styles.reformHeading}>
+                <ReformBadge node={node} learned={s.learned} />
+                <div>
+                  <span>РЕФОРМА · СТУПЕНЬ {node.tier}/5</span>
+                  <small>{REFORM_STATE_LABELS[reformVisualState(node, s.learned)]}</small>
+                </div>
+              </div>
               <h2>{node.name}</h2>
+              {reformMegaTypes(node.branch).length > 0 && (
+                <div className={styles.reformMegaDetail} data-reform-mega-detail>
+                  <strong>◆ Вклад в мегастроительство</strong>
+                  {reformMegaTypes(node.branch).map((type) => {
+                    const meta = MEGA_TYPES[type],
+                      progress = megaUnlock(profile, type);
+                    return (
+                      <div key={type}>
+                        <MegaIcon type={type} size={20} />
+                        <span>
+                          {meta.name}
+                          <small>
+                            Ветка: {progress.branch}/{meta.reforms} · Всего: {progress.total}/
+                            {meta.total}
+                          </small>
+                          <small>
+                            {progress.ready
+                              ? 'Исследовательский допуск открыт'
+                              : 'Нужны оба порога реформ'}
+                          </small>
+                        </span>
+                      </div>
+                    );
+                  })}
+                  <small>
+                    Любая реформа этой ветки приближает её порог. Реформы других веток тоже
+                    учитываются в общем пороге.
+                  </small>
+                </div>
+              )}
+              {!!POLITICAL_EXPANSION_BP[node.branch] && (
+                <div className={styles.reformMegaDetail} data-capacity-reform>
+                  <strong>↗ Расширение административной ёмкости</strong>
+                  <p>Эта реформа: +{(POLITICAL_EXPANSION_BP[node.branch] / 100).toLocaleString('ru-RU')}% покрытия систем сверх первых 200.
+                    Фиксированный эффект реформы сохраняется.</p>
+                  <small>Текущее покрытие {(capacity.basisPoints / 100).toLocaleString('ru-RU')}%, территориальный бонус +{capacity.expansion}.
+                    При текущих владениях вклад этой реформы в покрытие — около {Math.floor(capacity.expansionSystems * POLITICAL_EXPANSION_BP[node.branch] / 10000)} систем.</small>
+                </div>
+              )}
               <p>{node.description}</p>
               <p>
                 Прямой эффект: +{Number(node.amount.toFixed(3))}
-                {['credits', 'ore', 'alloy', 'parts', 'supplies', 'data'].includes(node.effect)
+                {['credits', 'ore', 'alloy', 'parts', 'supplies', 'data'].includes(
+                  node.effect,
+                )
                   ? '%'
                   : ''}
                 . Содержание растёт с каждой принятой реформой.

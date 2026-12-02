@@ -14,6 +14,7 @@ import {
   DYSON_REQUIRED,
   DYSON_STAGES,
   dysonPower,
+  dysonBonus,
   dysonReady,
 } from '../../src/lib/colonialMegastructures.ts';
 import { freshFleet, fleetBattle, fleetCount, fleetPower } from '../../src/lib/colonialFleet.ts';
@@ -104,7 +105,7 @@ test('sphere energy and material bonuses are actual settlement, not HUD-only or 
     without = productionReport(base.colony);
   assert.equal(powerBalance(p.colony) - powerBalance(base.colony), 1000000);
   for (const k of ['ore', 'alloy', 'parts', 'supplies', 'data'])
-    assert.equal(report.income[k], without.income[k] * 3);
+    assert.equal(report.income[k], without.income[k] * 11);
   const actual = step(
     p,
     { op: 'action', action: { type: 'advance' } },
@@ -197,5 +198,35 @@ test('fleet protocol only accepts intent, never forged ships, energy, stages, co
       { ships: { titan: 100 } },
     ])
       assert.throws(() => parseGalaxyCommand({ ...raw, ...patch }));
+  }
+});
+
+
+test('Dyson material bonus is five times each historical bonus, not five times total income or energy', () => {
+  const oldBonuses = [10, 25, 50, 100, 200];
+  const energies = [1000, 10000, 100000, 500000, 1000000];
+  const costs = [
+    {credits:5000, ore:1000, alloy:1500, parts:800, data:200},
+    {credits:25000, ore:5000, alloy:8000, parts:4000, data:1000},
+    {credits:100000, ore:20000, alloy:40000, parts:20000, data:5000},
+    {credits:400000, ore:100000, alloy:150000, parts:100000, data:20000},
+    {credits:1000000, ore:400000, alloy:600000, parts:400000, data:100000},
+  ];
+  const base = prepared(), without = productionReport(base.colony);
+  assert.equal(dysonBonus(base.colony), 0);
+  for (let i = 0; i < DYSON_STAGES.length; i++) {
+    const p = structuredClone(base);
+    p.colony.dyson = {stage:i + 1, invested:{}};
+    const before = structuredClone(p), report = productionReport(p.colony);
+    assert.equal(DYSON_STAGES[i].bonus, oldBonuses[i] * 5);
+    assert.equal(dysonBonus(p.colony), oldBonuses[i] * 5);
+    assert.equal(dysonPower(p.colony), energies[i]);
+    assert.deepEqual(DYSON_STAGES[i].cost, costs[i]);
+    for (const k of ['ore','alloy','parts','supplies','data'])
+      assert.equal(report.income[k], Math.floor(without.income[k] * (1 + oldBonuses[i] * 5 / 100)), `${k}, stage ${i + 1}`);
+    assert.equal(report.income.credits, without.income.credits);
+    assert.deepEqual(report.expense, without.expense);
+    assert.deepEqual(p, before); // A preview neither grants a reward nor rewrites saved construction progress.
+    assert.ok(restoreEmpire(p));
   }
 });

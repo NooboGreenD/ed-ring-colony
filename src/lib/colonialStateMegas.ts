@@ -46,6 +46,8 @@ export type MegaProject = {
   visitors: number;
   tourismMode: (typeof MEGA_TOURISM_MODES)[number];
   recipe: (typeof MEGA_RECIPES)[number];
+  /** Paid experiment steps, research sites only; absent in legacy saves means zero. */
+  researchProgress?: number;
 };
 export type StateMegas = {
   version: 1;
@@ -164,7 +166,7 @@ export function validStateMegas(v: unknown): v is StateMegas | undefined {
             'tourismMode',
             'recipe',
           ],
-          ['order', 'shipment'],
+          ['order', 'shipment', 'researchProgress'],
         )
       )
         return false;
@@ -204,6 +206,10 @@ export function validStateMegas(v: unknown): v is StateMegas | undefined {
         integer(x.interest, 2_000_000) &&
         integer(x.lockedUntil) &&
         integer(x.cooldown) &&
+        (x.researchProgress === undefined ||
+          (x.type === 'research' &&
+            integer(x.researchProgress, 3) &&
+            (x.ready || x.researchProgress === 0))) &&
         integer(x.appeal, 100) &&
         integer(x.visitors, 300) &&
         MEGA_TOURISM_MODES.includes(x.tourismMode) &&
@@ -259,6 +265,23 @@ export function megaUnlock(p: Empire, type: MegaType) {
       !!p.politics &&
       learned.length >= t.total &&
       learned.filter((id) => id.startsWith(t.branch + '-')).length >= t.reforms,
+  };
+}
+/** The UI and cycle engine share the same funded experiment quote. No client rewards. */
+export function megaResearchQuote(site: MegaProject, neighbours: number) {
+  const batches = 1 + Math.floor(megaRank(site, 'capacity') / 3),
+    efficiency = 1 - 0.02 * megaRank(site, 'efficiency'),
+    factor = 1 + 0.03 * megaRank(site, 'network') * Math.min(6, Math.max(0, neighbours));
+  return {
+    batches,
+    cycles: Math.max(2, 4 - Math.floor(megaRank(site, 'service') / 5)),
+    input: {
+      credits: Math.ceil(500 * batches * efficiency),
+      parts: Math.ceil(40 * batches * efficiency),
+      supplies: Math.ceil(60 * batches * efficiency),
+    },
+    baseline: Math.floor(250 * factor),
+    publication: Math.floor((3000 + 500 * megaRank(site, 'output')) * batches * factor),
   };
 }
 export const megaLimits = (systems: number) => ({
@@ -441,6 +464,7 @@ export function applyMegaCommand(p: Empire, c: MegaCommand, owned: SectorState[]
       visitors: 0,
       tourismMode: 'leisure',
       recipe: 'alloy',
+      ...(c.kind === 'research' ? { researchProgress: 0 } : {}),
     };
     log(p, `Начато строительство: ${MEGA_TYPES[c.kind].name}, система ${c.sector + 1}.`);
     return 'Начато строительство мегаконструкции.';
@@ -739,6 +763,21 @@ export function advanceStateMegas(
         if (s.tourismMode === 'congress' && visitors >= 10) congress++;
         if (cycle % (1 + Math.floor(megaRank(s, 'service') / 3)) === 0)
           s.appeal = Math.max(0, s.appeal - 1);
+      } else status('shortfall');
+    }
+    if (s.type === 'research') {
+      const experiment = megaResearchQuote(s, network);
+      give({ data: experiment.baseline });
+      if (take(experiment.input)) {
+        s.researchProgress = (s.researchProgress ?? 0) + 1;
+        if (s.researchProgress >= experiment.cycles) {
+          give({ data: experiment.publication });
+          s.researchProgress = 0;
+          log(
+            p,
+            `Исследовательский комплекс ${id + 1}: опубликована серия экспериментов, +${experiment.publication} исследований.`,
+          );
+        }
       } else status('shortfall');
     }
     if (s.type === 'foundry') {

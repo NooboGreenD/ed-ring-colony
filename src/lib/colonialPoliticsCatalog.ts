@@ -196,6 +196,11 @@ export const REFORM_STAGES = [
   'Независимый институт',
   'Галактический стандарт',
 ] as const;
+/** Territory-scaled administrative coverage per accepted reform, in basis points. */
+export const POLITICAL_EXPANSION_BP: Readonly<Record<string, number>> = {
+  constitution: 200,
+  frontier: 50,
+};
 export type PoliticalNode = {
   id: string;
   name: string;
@@ -253,7 +258,7 @@ export const POLITICAL_NODES: PoliticalNode[] = POLITICAL_BRANCHES.flatMap((b) =
         effect: b.effect,
         amount,
         parents,
-        description: `${stage} для института «${program}»: усиливает ${effectText[b.effect]}. ${['credits', 'ore', 'alloy', 'parts', 'supplies', 'data'].includes(b.effect) ? `+${amount.toFixed(1)}% регулярного выпуска соответствующего ресурса; общий бонус политики ограничен.` : 'Постоянный вклад в работу государства; эффект ограничен общими пределами.'} Принятие необратимо, ресурсы не возвращаются.`,
+        description: `${stage} для института «${program}»: усиливает ${effectText[b.effect]}. ${['credits', 'ore', 'alloy', 'parts', 'supplies', 'data'].includes(b.effect) ? `+${amount.toFixed(1)}% регулярного выпуска соответствующего ресурса; общий бонус политики ограничен.` : 'Постоянный вклад в работу государства; эффект ограничен общими пределами.'} ${POLITICAL_EXPANSION_BP[b.id] ? ` Дополнительно покрывает ${(POLITICAL_EXPANSION_BP[b.id] / 100).toLocaleString('ru-RU')}% текущих подконтрольных систем сверх первых 200 административной ёмкостью.` : ''} Принятие необратимо, ресурсы не возвращаются.`,
       };
     }),
   ),

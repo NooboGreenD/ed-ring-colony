@@ -4,31 +4,31 @@ export const DYSON_STAGES = [
   {
     name: 'Орбитальный каркас',
     energy: 1000,
-    bonus: 10,
+    bonus: 50,
     cost: { credits: 5000, ore: 1000, alloy: 1500, parts: 800, data: 200 },
   },
   {
     name: 'Рой коллекторов',
     energy: 10000,
-    bonus: 25,
+    bonus: 125,
     cost: { credits: 25000, ore: 5000, alloy: 8000, parts: 4000, data: 1000 },
   },
   {
     name: 'Звёздное кольцо',
     energy: 100000,
-    bonus: 50,
+    bonus: 250,
     cost: { credits: 100000, ore: 20000, alloy: 40000, parts: 20000, data: 5000 },
   },
   {
     name: 'Оболочка светила',
     energy: 500000,
-    bonus: 100,
+    bonus: 500,
     cost: { credits: 400000, ore: 100000, alloy: 150000, parts: 100000, data: 20000 },
   },
   {
     name: 'Сфера Дайсона',
     energy: 1000000,
-    bonus: 200,
+    bonus: 1000,
     cost: { credits: 1000000, ore: 400000, alloy: 600000, parts: 400000, data: 100000 },
   },
 ] as const;

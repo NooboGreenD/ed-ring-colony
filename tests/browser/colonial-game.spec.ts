@@ -1,3 +1,4 @@
+import { POLITICAL_NODES } from '../../src/lib/colonialPoliticsCatalog';
 import { TECH } from '../../src/lib/colonialGalaxy';
 import { EMPIRE_SKILLS } from '../../src/lib/colonialEmpireSkills';
 import {startCombat,advanceCombat,type CombatState} from '../../src/lib/colonialFleetCombat';
@@ -643,7 +644,7 @@ for (const width of [390, 1440])
           .toBe(total);
     }
     await expect(page.getByRole('img', { name: 'Сфера Дайсона: завершено этапов 1 из 5' })).toBeVisible();
-    await expect(page.getByText('1 000 энергии · +10% производства', { exact: true })).toBeVisible();
+    await expect(page.getByText('1 000 энергии · +50% производства', { exact: true })).toBeVisible();
     expect(f.worlds.get(1)!.account!.profile.colony.dyson!.stage).toBe(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     if (width === 1440) await page.screenshot({ path: '.cache/dyson-project.png', fullPage: true });
@@ -651,6 +652,7 @@ for (const width of [390, 1440])
     await expect(page.getByText('ОБЩИЙ МИР · КОМАНДИР В СЕТИ', { exact: true })).toBeAttached({ timeout: 45000 });
     await page.getByRole('button', { name: 'Сфера Дайсона', exact: true }).click();
     await expect(page.getByRole('img', { name: 'Сфера Дайсона: завершено этапов 1 из 5' })).toBeVisible();
+    await expect(page.getByText('1 000 энергии · +50% производства', { exact: true })).toBeVisible();
   });
 for (const width of [390, 1440])
   test(`Fleet HQ: ship construction, commander recruitment and training at ${width}px`, async ({
@@ -2710,6 +2712,15 @@ test('Sovereign state: real 3D branching tree and keyboard selection', async ({
     timeout: 20000,
   });
   await page.screenshot({ path: '.cache/politics-tree-3d.png' });
+  await page.getByRole('button', {name:'◆ Мегастроительство', exact:true}).click();
+  await page.getByLabel('Выбрать политическую реформу', {exact:true}).selectOption('logistics-1-1');
+  await expect(page.locator('[data-reform-mega-detail]')).toContainText('Государственный склад');
+  await page.locator('[data-politics-scene]').evaluate(el => el.scrollIntoView({block:'center',behavior:'instant'}));
+  await page.screenshot({path:'.cache/reform-graphics-3d.png'});
+  await page.getByRole('button', {name:'К выбранной реформе', exact:true}).click();
+  await page.screenshot({path:'.cache/reform-graphics-3d-focus.png'});
+  await page.getByRole('button', {name:'Обзор дерева', exact:true}).click();
+  await page.getByRole('button', {name:'◆ Мегастроительство', exact:true}).click();
   await page
     .locator('[data-politics-scene] canvas')
     .evaluate((c) =>
@@ -2861,3 +2872,114 @@ for (const width of [390, 1440]) {
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
   });
 }
+
+for (const width of [390, 1440]) {
+  test(`Reform graphics: badges, mega contribution and exact unlock progress at ${width}px`, async ({ page, baseURL }) => {
+    test.setTimeout(120000);
+    await page.setViewportSize({width, height:1000});
+    const p = politicalFixture(), r = makeRows();
+    for (let i = 0; i < 200; i++) r[i].owner = 'fixture';
+    const founded = applyEmpire(p, {op:'realmFound', capital:0, constitution:'republic',
+      identity:{name:'Конвент реформ', motto:'', color:'#8db8cc', crest:{shape:'shield', division:'cross', symbol:'star', accent:'#dec591'}}
+    }, {user:'fixture', sectors:r, now:Date.now()}).profile;
+    founded.politics!.learned = POLITICAL_NODES.filter(n =>
+      (n.branch === 'logistics' || n.branch === 'constitution') && n.program === 0).map(n => n.id);
+    const f = await fixture(page, baseURL!, {profile:founded, owned:Array.from({length:200},(_,i)=>i), noWebgl:true});
+    const errors:string[] = []; page.on('pageerror', e => errors.push(e.message));
+    await page.getByRole('button',{name:'Держава',exact:true}).click();
+    await page.getByRole('button',{name:'Дерево реформ · 420',exact:true}).click();
+    const list = page.getByLabel('Список политических реформ');
+    await expect(list).toBeVisible();
+    await expect(list.locator('[data-reform-node]')).toHaveCount(420);
+    await expect(list.locator('[data-reform-node="constitution-1-1"]')).toHaveAttribute('data-state','learned');
+    await expect(list.locator('[data-reform-node="constitution-2-1"]')).toHaveAttribute('data-state','available');
+    await expect(list.locator('[data-reform-node="constitution-2-2"]')).toHaveAttribute('data-state','locked');
+    await expect(list.locator('[data-mega-reform="true"]')).toHaveCount(175);
+    await page.getByRole('button',{name:'◆ Мегастроительство',exact:true}).click();
+    await expect(list.locator('[data-reform-node]')).toHaveCount(175);
+    await list.locator('[data-reform-node="logistics-1-1"]').click();
+    await expect(page.locator('[data-reform-mega-detail]')).toContainText('Ветка: 5/5 · Всего: 10/10');
+    await expect(page.locator('[data-reform-mega-detail]')).toContainText('Ветка: 5/15 · Всего: 10/80');
+    await page.getByText('◆ Мегастроительство · условия открытия 7 типов', {exact:true}).click();
+    await expect(page.locator('[data-mega-unlock="warehouse"]')).toHaveAttribute('data-ready','true');
+    await expect(page.locator('[data-mega-unlock="bank"]')).toHaveAttribute('data-ready','false');
+    await page.getByLabel('Поиск реформ',{exact:true}).fill('нет такой реформы');
+    await expect(list.locator('[data-reform-node]')).toHaveCount(0);
+    await expect(page.getByRole('status').filter({hasText:'По этим фильтрам реформ нет'})).toBeVisible();
+    await page.getByLabel('Поиск реформ',{exact:true}).fill('');
+    await page.getByText('◆ Мегастроительство · условия открытия 7 типов', {exact:true}).click();
+    await list.evaluate(el => el.scrollIntoView({block:'center',behavior:'instant'}));
+    await page.screenshot({path:`.cache/reform-graphics-${width}.png`});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth + 1)).toBeTruthy();
+    expect(f.commands).toHaveLength(0);
+    expect(f.writes).toBe(0);
+    expect(errors).toEqual([]);
+  });
+}
+
+
+for (const width of [390,1440]) test(`Research complex and territorial reform capacity at ${width}px`, async ({page,baseURL}) => {
+  test.setTimeout(180000); await page.setViewportSize({width,height:1000});
+  const p=politicalFixture(), r=makeRows(), id=GALAXY.find(s=>!s.special)!.id;
+  for(let i=0;i<400;i++)r[i]={...r[i],owner:'fixture',garrison:5,development:3};
+  const founded=applyEmpire(p,{op:'realmFound',capital:id,constitution:'republic',identity:{name:'Научная держава',motto:'',color:'#8db8cc',crest:{shape:'shield',division:'cross',symbol:'star',accent:'#dec591'}}},{user:'fixture',sectors:r,now:Date.now()}).profile;
+  const science=POLITICAL_NODES.filter(n=>n.branch==='science').slice(0,20), other=POLITICAL_NODES.filter(n=>n.branch!=='science').slice(0,100);
+  founded.politics!.learned=[...science,...other].map(n=>n.id);
+  founded.outposts={[id]:{extraction:3,logistics:3,science:3,bastion:3}};
+  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+  const f=await fixture(page,baseURL!,{profile:founded,owned:Array.from({length:400},(_,i)=>i),noWebgl:width===390});
+  for(let i=0;i<400;i++){f.worlds.get(1)!.rows[i].development=3;f.worlds.get(1)!.rows[i].garrison=5;}
+  await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+  await page.getByRole('button',{name:'Держава',exact:true}).click();
+  await expect(page.locator('[data-political-capacity]')).toHaveText('400/555');
+  await page.locator('[data-capacity-guide] summary').click();
+  await expect(page.locator('[data-capacity-guide]')).toContainText('70% × 200');
+  for(let i=400;i<450;i++) f.worlds.get(1)!.rows[i].owner=f.worlds.get(1)!.rows[0].owner;
+  await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+  await expect(page.locator('[data-political-capacity]')).toHaveText('450/590');
+  for(let i=400;i<450;i++) f.worlds.get(1)!.rows[i].owner=null;
+  await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+  await expect(page.locator('[data-political-capacity]')).toHaveText('400/555');
+  await page.getByRole('button',{name:'Реформы: Государственное устройство',exact:true}).click();
+  await expect(page.locator('[data-capacity-reform]')).toContainText('+2%');
+  await page.getByRole('combobox',{name:'Направление',exact:true}).selectOption('science');
+  if(width===390) await page.locator('[data-reform-node="science-1-1"]').click();
+  else await page.getByLabel('Выбрать политическую реформу',{exact:true}).selectOption('science-1-1');
+  await expect(page.locator('[data-reform-mega-detail]')).toContainText('Исследовательский комплекс');
+  await expect(page.locator('[data-reform-mega-detail]')).toContainText('Ветка: 20/20 · Всего: 120/120');
+  await expect(page.locator('[data-reform-mega-detail]')).toContainText('Исследовательский допуск открыт');
+  await page.screenshot({path:`.cache/research-reform-${width}.png`});
+  expect(f.commands).toHaveLength(0);expect(f.writes).toBe(0);
+  await page.getByRole('button',{name:'Колонии',exact:true}).click();
+  const panel=page.getByRole('region',{name:'Государственные мегаконструкции'});
+  const card=panel.locator('article').filter({has:page.getByRole('heading',{name:'Исследовательский комплекс',exact:true})});
+  await expect(card.getByRole('button',{name:'Преобразовать колонию',exact:true})).toBeEnabled();
+  await card.getByRole('button',{name:'Преобразовать колонию',exact:true}).click();
+  await expect(panel).toContainText('Стройка 0 / 12');
+  await page.getByRole('button',{name:'Галактика',exact:true}).click();
+  await expect(page.locator(`[data-map-mega="${id}"]`)).toBeVisible({timeout:45000});
+  if(width===1440) await expect(page.getByRole('group',{name:'Стратегическая карта галактики'}).locator('canvas')).toBeVisible();
+  f.worlds.get(1)!.account!.nextShiftAt=await page.evaluate(()=>Date.now())-11*SHIFT_MS;
+  await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+  await expect.poll(()=>f.worlds.get(1)!.account!.profile.megaprojects!.sites[id].ready).toBe(true);
+  await page.getByRole('button',{name:'Колонии',exact:true}).click();
+  await expect(panel.locator('[data-mega-skill]')).toHaveCount(50);
+  await expect(panel.locator('[data-research-experiment]')).toContainText('Оплачено этапов: 0/4');
+  expect(await panel.locator('h4').evaluateAll(headers=>headers.every(h=>h.scrollWidth<=h.clientWidth+1))).toBe(true);
+  f.worlds.get(1)!.account!.nextShiftAt=await page.evaluate(()=>Date.now());
+  await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+  await expect(panel.locator('[data-research-experiment]')).toContainText('Оплачено этапов: 1/4');
+  await panel.locator('[data-mega-skill="research-output-1"]').click();
+  await expect.poll(()=>f.worlds.get(1)!.account!.profile.megaprojects!.sites[id].learned).toEqual(['research-output-1']);
+  f.worlds.get(1)!.account!.nextShiftAt=await page.evaluate(()=>Date.now())-2*SHIFT_MS;
+  await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+  await expect(panel.locator('[data-research-experiment]')).toContainText('Оплачено этапов: 0/4');
+  await expect.poll(()=>f.worlds.get(1)!.account!.profile.megaprojects!.log.some(e=>e.text.includes('опубликована серия'))).toBe(true);
+  await panel.locator('[data-research-experiment]').evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+  await page.screenshot({path:`.cache/research-complex-${width}.png`});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  await page.reload();await page.getByRole('button',{name:'Колонии',exact:true}).click();
+  await expect(panel.locator('[data-research-experiment]')).toContainText('Оплачено этапов: 0/4');
+  expect(f.commands.map(c=>c.op)).toEqual(['megaBuild','megaLearn']);
+  expect(errors).toEqual([]);
+});

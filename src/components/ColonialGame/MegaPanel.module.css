@@ -92,6 +92,7 @@
   padding-bottom: 16px;
 }
 .tree section {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -99,6 +100,10 @@
 .tree h4 {
   margin: 8px 0;
   font-size: 13px;
+  line-height: 1.4;
+  letter-spacing: 0.06em;
+  overflow-wrap: anywhere;
+  min-height: 5.6em;
 }
 .tree section > small {
   min-height: 65px;
@@ -140,3 +145,5 @@
   left: 50%;
   background: #79a9b0;
 }
+
+.controls progress { width: 100%; height: 8px; accent-color: #9db6e9; }
