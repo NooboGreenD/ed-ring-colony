@@ -1,4 +1,5 @@
 'use client';
+import { MEGA_TYPES } from '@/lib/colonialStateMegasCatalog';
 import PoliticsPanel from './PoliticsPanel';
 import { warehouseCapacity } from '@/lib/colonialCapacity';
 import { CombatResultDialog } from './FleetOperations';
@@ -567,6 +568,7 @@ export default function GalaxyGame() {
     return shares;
   }, [occupied]);
   const target = map.sectors.find((s) => s.id === selected)!;
+  const selectedMega = target.relation === 'own' && profile?.politics ? profile.megaprojects?.sites[selected] : undefined;
   const meta = {
     ...GALAXY[selected],
     name: systemName(selected, catalogNames),
@@ -858,6 +860,7 @@ export default function GalaxyGame() {
                   operations={profile?.operations}
                   focusRequest={mapFocus}
                   battleSystems={world.battles}
+                  megaprojects={profile?.politics ? profile.megaprojects : undefined}
                   exploration={profile?.exploration}
                   now={serverNow}
                   onFleetMove={
@@ -1423,14 +1426,14 @@ export default function GalaxyGame() {
               <dl>
                 <div>
                   <dt>Специализация</dt>
-                  <dd>{RESOURCE_NAMES[meta.resource]}</dd>
+                  <dd>{selectedMega?.ready ? MEGA_TYPES[selectedMega.type].short : RESOURCE_NAMES[meta.resource]}</dd>
                 </div>
                 <div>
-                  <dt>Доход за смену</dt>
+                  <dt>{selectedMega?.ready ? 'Экономика' : 'Доход за смену'}</dt>
                   <dd>
-                    +
+                    {selectedMega?.ready ? 'Преобразована' : <>+
                     {meta.richness *
-                      (target.relation === 'neutral' ? 1 : (target.development ?? 1))}
+                      (target.relation === 'neutral' ? 1 : (target.development ?? 1))}</>}
                   </dd>
                 </div>
                 <div>
@@ -1463,7 +1466,8 @@ export default function GalaxyGame() {
                   Стартовый маяк: первая колония для нового пилота. Автоматический захват запрещён.
                 </p>
               )}
-              {meta.special && (
+              {selectedMega && <p className={styles.notice}>{MEGA_TYPES[selectedMega.type].name}: {selectedMega.ready ? 'обычный выпуск планеты и районов заменён. Доход, содержание и управление — в разделе колоний.' : 'идёт строительство, обычная экономика пока сохраняется.'}</p>}
+              {meta.special && !selectedMega?.ready && (
                 <p className={styles.notice}>
                   ◆ {SPECIAL_POINTS[meta.special].name}: {SPECIAL_POINTS[meta.special].description},
                   пока система ваша.
@@ -1509,7 +1513,7 @@ export default function GalaxyGame() {
                     onClick={() => {
                       if (
                         window.confirm(
-                          'Отказаться от этого форпоста без возврата ресурсов? Его инфраструктура и гарнизон будут потеряны, автоэкспансия приостановится. Домашняя колония останется.',
+                          'Отказаться от этого форпоста без возврата ресурсов? Его инфраструктура и гарнизон будут потеряны, автоэкспансия приостановится. Домашняя колония останется.' + (selectedMega ? ' Мегаконструкция, все её навыки, вклады, резерв и контракты будут безвозвратно уничтожены.' : ''),
                         )
                       )
                         void send({

@@ -1261,3 +1261,51 @@ test('sovereign founding is server-gated, CAS-atomic, persisted and publicly pro
   ])
     assert.ok(!JSON.stringify(guest.world.sectors[0]).includes(key));
 });
+
+
+test('sovereign megaconstructions: authoritative max-colony gate, single-charge CAS, persistence, forged-state rejection and owner-only privacy', async () => {
+  await reset();
+  const { TECH, applyEmpire, restoreEmpire } = await import('../../src/lib/colonialGalaxy.ts');
+  const { EMPIRE_SKILLS } = await import('../../src/lib/colonialEmpireSkills.ts');
+  const { POLITICAL_NODES } = await import('../../src/lib/colonialPoliticsCatalog.ts');
+  const { MEGA_PRICES } = await import('../../src/lib/colonialStateMegasCatalog.ts');
+  const p = freshEmpire();
+  p.xp = 100000;
+  for (const [k,t] of Object.entries(TECH)) p.tech[k]=t.max;
+  p.skills=Object.fromEntries(Object.entries(EMPIRE_SKILLS).map(([k,t])=>[k,t.max]));
+  for (const k in p.colony.stock) p.colony.stock[k]=3000000;
+  const id=GALAXY.find(s=>!s.special).id;
+  const rows=GALAXY.map((s,i)=>({id:s.id,owner:i<200?alice:null,garrison:5,development:3,shieldUntil:0,version:1}));
+  const founded=applyEmpire(p,{op:'realmFound',capital:id,constitution:'republic',identity:{name:'Держава мегапроектов',motto:'',color:'#8db8cc',crest:{shape:'shield',division:'cross',symbol:'star',accent:'#dec591'}}},{user:alice,sectors:rows,now:Date.now()}).profile;
+  founded.politics.learned=POLITICAL_NODES.map(n=>n.id);
+  founded.outposts={[id]:{extraction:3,logistics:3,science:3,bastion:3}};
+  founded.visible=true;
+  await seed(alice,founded);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=4,development=3 WHERE world_id=1 AND id<200',[alice]);
+  let start=(await read()).body;
+  const intent={op:'megaBuild',sector:id,kind:'bank'};
+  assert.equal((await post(start.account,start.world,intent)).status,400);
+  assert.equal((await read()).body.account.profile.megaprojects,undefined);
+  await db.query('UPDATE colonial_world_sectors SET garrison=5 WHERE world_id=1 AND id=$1',[id]);
+  start=(await read()).body;
+  assert.equal((await post(start.account,start.world,{...intent,principal:999999})).status,400);
+  const result=await Promise.all([post(start.account,start.world,intent),post(start.account,start.world,intent)]);
+  assert.equal(result.filter(r=>r.status===200).length,1,JSON.stringify(result));
+  assert.equal(result.filter(r=>r.status===409).length,1);
+  const saved=(await read()).body;
+  assert.ok(restoreEmpire(saved.account.profile));
+  assert.equal(saved.account.profile.megaprojects.sites[id].type,'bank');
+  assert.equal(saved.account.profile.megaprojects.sites[id].progress,0);
+  for (const k in MEGA_PRICES.bank) assert.equal(saved.account.profile.colony.stock[k],start.account.profile.colony.stock[k]-MEGA_PRICES.bank[k]);
+  assert.ok(!JSON.stringify(saved.world).includes('megaprojects'));
+  assert.ok(!JSON.stringify(saved.world).includes('principal'));
+  globalThis.cgUser=bob;
+  const rival=(await read()).body;
+  assert.ok(!JSON.stringify(rival).includes('megaprojects'));
+  assert.ok(!JSON.stringify(rival).includes('principal'));
+  globalThis.cgUser=null;
+  const guest=(await read()).body;
+  assert.equal(guest.account,null);
+  assert.ok(!JSON.stringify(guest).includes('megaprojects'));
+  assert.ok(!JSON.stringify(guest).includes('principal'));
+});

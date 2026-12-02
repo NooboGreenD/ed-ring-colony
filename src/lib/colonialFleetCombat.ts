@@ -1,3 +1,4 @@
+import { reconcileStateMegas } from './colonialStateMegas.ts';
 import { SHIPS, freshFleet, type Ship } from './colonialFleet.ts';
 import { fleetDefenseShips } from './colonialFleetOrders.ts';
 import {
@@ -229,6 +230,7 @@ export function advanceCombat(
           p.xp += NEW_COLONY_XP;
         }
         if (d?.outposts) delete d.outposts[state.target];
+        if (d) reconcileStateMegas(d, rows.filter((r) => r.owner === target.owner && r.id !== state.target));
         if (RELIC_IDS.includes(state.target)) {
           sector.shieldUntil = state.nextAt - LIVE_ROUND_MS + 10 * 600000;
           p.exploration ??= freshExploration();

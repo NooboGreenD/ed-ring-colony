@@ -21,6 +21,7 @@ import {
   GALAXY_SIZE,
   systemPosition,
   GALAXY_SAVE_KEY,
+  SHIFT_MS,
   type EmpireAccount,
   type EmpireCommand,
   type GalaxyWorld,
@@ -2725,4 +2726,58 @@ test('Sovereign state: locked founding shows exact unfulfilled prerequisites wit
   await expect(page.getByRole('button', { name: 'Учредить державу', exact: true })).toBeDisabled();
   await expect(page.getByText('1 / 200', { exact: true })).toBeVisible();
   expect(f.commands).toHaveLength(0);
+});
+
+
+for (const width of [390,1440]) test(`Sovereign megaconstructions: build, 50-skill tree, bank and private map icon at ${width}px`,async({page,baseURL})=>{
+ test.setTimeout(120000);await page.setViewportSize({width,height:1000});
+ const {POLITICAL_NODES}=await import('../../src/lib/colonialPoliticsCatalog');
+ const p=politicalFixture(),r=makeRows(),id=GALAXY.find(s=>!s.special)!.id;
+ for(let i=0;i<200;i++)r[i]={...r[i],owner:'fixture',garrison:5,development:3};
+ const founded=applyEmpire(p,{op:'realmFound',capital:id,constitution:'republic',identity:{name:'Звёздная республика',motto:'',color:'#8db8cc',crest:{shape:'shield',division:'cross',symbol:'star',accent:'#dec591'}}},{user:'fixture',sectors:r,now:Date.now()}).profile;
+ founded.politics!.learned=POLITICAL_NODES.map(n=>n.id);founded.outposts={[id]:{extraction:3,logistics:3,science:3,bastion:3}};
+ const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ const f=await fixture(page,baseURL!,{profile:founded,owned:Array.from({length:200},(_,i)=>i),noWebgl:width===390});
+ for(let i=0;i<200;i++){f.worlds.get(1)!.rows[i].development=3;f.worlds.get(1)!.rows[i].garrison=5;}
+ await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+ await page.getByRole('button',{name:'Колонии',exact:true}).click();
+ const panel=page.getByRole('region',{name:'Государственные мегаконструкции'});await expect(panel).toBeVisible();
+ const bank=panel.locator('article').filter({has:page.getByRole('heading',{name:'Государственный банк',exact:true})});
+ await expect(bank.getByRole('button',{name:'Преобразовать колонию'})).toBeEnabled();await bank.getByRole('button',{name:'Преобразовать колонию'}).click();
+ await expect.poll(()=>f.worlds.get(1)!.account!.profile.megaprojects?.sites[id]?.type).toBe('bank');
+ await expect(panel).toContainText('Стройка 0 / 8');
+ await page.getByRole('button',{name:'Галактика',exact:true}).click();
+ await expect(page.locator(`[data-map-mega="${id}"]`)).toBeVisible({timeout:45000});
+ if(width===1440){await expect(page.locator('[data-map-mega] svg').first()).toBeVisible();await expect(page.getByRole('group',{name:'Стратегическая карта галактики'}).locator('canvas')).toBeVisible();}
+ await page.screenshot({path:`.cache/state-mega-map-${width}.png`});
+ f.worlds.get(1)!.account!.nextShiftAt=await page.evaluate(()=>Date.now())-7*SHIFT_MS;
+ await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+ await expect.poll(()=>f.worlds.get(1)!.account!.profile.megaprojects!.sites[id].ready).toBe(true);
+ await page.getByRole('button',{name:'Колонии',exact:true}).click();
+ await expect(panel.locator('[data-mega-skill]')).toHaveCount(50);
+ await expect(panel.locator('[data-mega-skill="bank-output-2"]')).toBeDisabled();
+ await panel.locator('[data-mega-skill="bank-output-1"]').click();
+ await expect.poll(()=>f.worlds.get(1)!.account!.profile.megaprojects!.sites[id].learned).toEqual(['bank-output-1']);
+ await expect(panel.locator('[data-mega-skill="bank-capacity-1"]')).toBeEnabled();
+ await panel.getByLabel('Сумма',{exact:true}).fill('10000');
+ await panel.getByRole('button',{name:'Внести кредитный вклад',exact:true}).click();
+ await expect.poll(()=>f.worlds.get(1)!.account!.profile.megaprojects!.sites[id].principal).toBe(10000);
+ await expect(panel.getByRole('button',{name:'Вернуть капитал',exact:true})).toBeDisabled();
+ await panel.screenshot({path:`.cache/state-mega-bank-${width}.png`});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+ expect(f.commands.filter(c=>c.op==='megaBuild')).toHaveLength(1);expect(f.commands.filter(c=>c.op==='megaLearn')).toHaveLength(1);
+ await page.reload();await page.getByRole('button',{name:'Колонии',exact:true}).click();await expect(panel).toContainText('Капитал: 10');
+ await page.getByRole('button',{name:'Галактика',exact:true}).click();
+ await expect(page.getByText('Преобразована',{exact:true})).toBeVisible();
+ f.worlds.get(1)!.rows[id].owner='enemy';await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
+ await expect(page.locator(`[data-map-mega="${id}"]`)).toHaveCount(0);
+ expect(errors).toEqual([]);
+});
+
+test('Sovereign megaconstructions remain completely absent before founding a state',async({page,baseURL})=>{
+ await fixture(page,baseURL!,{profile:politicalFixture(),owned:Array.from({length:200},(_,i)=>i),noWebgl:true});
+ await page.getByRole('button',{name:'Колонии',exact:true}).click();
+ await expect(page.getByRole('region',{name:'Государственные мегаконструкции'})).toHaveCount(0);
+ await expect(page.getByText('Мегаконструкции',{exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'Галактика',exact:true}).click();await expect(page.locator('[data-map-mega]')).toHaveCount(0);
 });

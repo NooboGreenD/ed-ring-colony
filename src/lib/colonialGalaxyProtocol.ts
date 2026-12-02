@@ -1,3 +1,4 @@
+import { parseMegaCommand } from './colonialStateMegasProtocol.ts';
 import { parsePoliticalCommand } from './colonialPoliticsProtocol.ts';
 import { NAVY_RESEARCH } from './colonialNavyResearch.ts';
 import {
@@ -31,6 +32,8 @@ export function parseGalaxyCommand(raw: unknown): {
     (raw.worldVersion as number) < 1
   )
     throw Error('Некорректная версия.');
+  const mega = parseMegaCommand(raw, GALAXY_SIZE);
+  if (mega) return { version: Number(raw.version), worldVersion: Number(raw.worldVersion), command: mega };
   const political = parsePoliticalCommand(raw, GALAXY_SIZE);
   if (political)
     return { version: Number(raw.version), worldVersion: Number(raw.worldVersion), command: political };

@@ -34,6 +34,9 @@ import { ARM_PATHS, flatDetails, localRoutePath } from '@/lib/colonialGalaxyRend
 import { useGrowingInfluence } from './useGrowingInfluence';
 import type { MapCommand } from './GalaxyScene';
 import { COLONY_LINK_OPACITY, STANDARD_ROUTE_OPACITY } from '@/lib/colonialRouteStyle';
+import type { StateMegas } from '@/lib/colonialStateMegas';
+import { MEGA_TYPES } from '@/lib/colonialStateMegasCatalog';
+import MegaIcon from './MegaIcon';
 import RealmCrest from './RealmCrest';
 import { FACTION_COLORS, NEUTRAL_COLOR, PLAYER_COLORS } from './galaxyPalette';
 import styles from './Galaxy.module.css';
@@ -58,6 +61,7 @@ function GalaxyMap({
   worldId,
   fleet,
   exploration,
+  megaprojects,
   operations,
   battleSystems = [],
   focusRequest = 0,
@@ -69,6 +73,7 @@ function GalaxyMap({
   focusRequest?: number;
   fleet?: Fleet;
   exploration?: Exploration;
+  megaprojects?: StateMegas;
   now?: number;
   onFleetMove?: (id: number) => void;
   worldId: number;
@@ -367,6 +372,7 @@ function GalaxyMap({
           <div className={styles.sceneStatus}>Подготовка карты…</div>
         ) : !fallback ? (
           <Scene
+            megaprojects={megaprojects}
             exploration={exploration}
             fleet={fleet}
             operations={operations}
@@ -860,6 +866,58 @@ function GalaxyMap({
                 </text>
               </g>
             )}
+            {Object.entries(megaprojects?.sites ?? {})
+              .filter(
+                ([id]) =>
+                  visibility.has(Number(id)) &&
+                  allSectors.some((s) => s.id === Number(id) && s.relation === 'own'),
+              )
+              .map(([id, site]) => {
+                const star = GALAXY[Number(id)];
+                return (
+                  <g
+                    key={`mega-${id}`}
+                    data-map-mega={id}
+                    pointerEvents="none"
+                    opacity={site.enabled ? 1 : 0.45}
+                  >
+                    <title>
+                      {MEGA_TYPES[site.type].name}
+                      {site.ready ? '' : ' · строительство'}
+                    </title>
+                    <line
+                      x1={star.x}
+                      y1={star.y - 18 * markerScale}
+                      x2={star.x}
+                      y2={star.y - 42 * markerScale}
+                      stroke={MEGA_TYPES[site.type].color}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                    <foreignObject
+                      x={star.x - 14 * markerScale}
+                      y={star.y - 72 * markerScale}
+                      width={28 * markerScale}
+                      height={28 * markerScale}
+                    >
+                      <div
+                        style={{
+                          color: MEGA_TYPES[site.type].color,
+                          background: '#0a1728',
+                          borderRadius: 5,
+                          display: 'grid',
+                          placeItems: 'center',
+                          width: '100%',
+                          height: '100%',
+                        }}
+                      >
+                        <svg viewBox="0 0 24 24" width="100%" height="100%">
+                          <MegaIcon type={site.type} />
+                        </svg>
+                      </div>
+                    </foreignObject>
+                  </g>
+                );
+              })}
             {labels && influence.flatMap((region) =>
               region.realm ? region.labels.filter((label) => visibility.has(label.id)).slice(0, 1).map((label) => (
                 <g key={`realm-crest-${region.key}`} pointerEvents="none" data-realm-slot={region.color}>
