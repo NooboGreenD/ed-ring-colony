@@ -327,8 +327,8 @@ export const FOUNDING_COST: Stock = {
   ore: 100000,
   alloy: 100000,
   parts: 100000,
-  supplies: 50000,
-  data: 100000,
+  supplies: 300000,
+  data: 10000,
 };
 export function politicalModifiers(p: Pick<Empire, 'politics'>) {
   const s = p.politics;

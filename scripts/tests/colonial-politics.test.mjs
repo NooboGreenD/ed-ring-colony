@@ -135,6 +135,29 @@ test('founding requires CURRENT 200 owned systems plus all base research ranks a
   assert.throws(() => found(poor), /ресурсов/);
   assert.equal(poor.politics, undefined);
 });
+test('founding costs 300000 supplies and 10000 research with exact affordability boundaries', () => {
+  const cost = {
+    credits: 500000,
+    ore: 100000,
+    alloy: 100000,
+    parts: 100000,
+    supplies: 300000,
+    data: 10000,
+  };
+  assert.deepEqual(FOUNDING_COST, cost);
+  const p = qualified();
+  Object.assign(p.colony.stock, cost);
+  const n = found(p);
+  assert.ok(n.politics);
+  for (const k in cost) assert.equal(n.colony.stock[k], 0);
+  for (const resource of ['supplies', 'data']) {
+    const poor = structuredClone(p);
+    poor.colony.stock[resource]--;
+    const before = structuredClone(poor);
+    assert.throws(() => found(poor), /ресурсов/);
+    assert.deepEqual(poor, before);
+  }
+});
 test('strict political intents reject injected skill/mandate/identity state, hostile SVG and malformed law/coaltition', () => {
   const base = { version: 1, worldVersion: 1 };
   const intents = [
