@@ -12,15 +12,8 @@ import type { PublicSector } from '@/lib/colonialGalaxy';
 import { industryColony } from '@/lib/colonialIndustry';
 import { skillRank } from '@/lib/colonialEmpireSkills';
 import { useState, useEffect } from 'react';
-import { BUILDINGS, RESOURCE_NAMES, type Resource } from '@/lib/colonialGame';
+import { RESOURCE_NAMES, type Resource } from '@/lib/colonialGame';
 import { TECH, expeditionDuration, type Empire, type EmpireCommand } from '@/lib/colonialGalaxy';
-import {
-  DYSON_REQUIRED,
-  DYSON_STAGES,
-  dysonReady,
-  dysonPower,
-  dysonBonus,
-} from '@/lib/colonialMegastructures';
 import {
   SHIPS,
   SPECIALTIES,
@@ -30,176 +23,12 @@ import {
   shipyardOperational,
   type Specialty,
 } from '@/lib/colonialFleet';
-import DysonIncome from './DysonIncome';
-import type { empireProduction } from '@/lib/colonialGalaxy';
-import BuildingIcon from './BuildingIcon';
 import styles from './Galaxy.module.css';
 const price = (cost: object) =>
   Object.entries(cost)
     .map(([k, v]) => `${v.toLocaleString('ru-RU')} ${RESOURCE_NAMES[k as Resource]}`)
     .join(' · ');
-export function DysonPanel({
-  profile,
-  report,
-  busy,
-  send,
-}: {
-  profile: Empire;
-  report?: ReturnType<typeof empireProduction> | null;
-  busy: boolean;
-  send: (c: EmpireCommand) => void;
-}) {
-  const [resource, setResource] = useState<Resource>('credits'),
-    [amount, setAmount] = useState(100);
-  const d = profile.colony.dyson ?? { stage: 0, invested: {} },
-    next = DYSON_STAGES[d.stage];
-  const required = next ? ((next.cost as Partial<Record<Resource, number>>)[resource] ?? 0) : 0;
-  const left = required - (d.invested[resource] ?? 0),
-    max = Math.min(left, profile.colony.stock[resource], 100000);
-  return (
-    <section className={styles.page}>
-      <small>ЗВЁЗДНАЯ МЕГАИНЖЕНЕРИЯ</small>
-      <h1>Сфера Дайсона</h1>
-      <div
-        className={styles.dysonVisual}
-        role="img"
-        aria-label={`Сфера Дайсона: завершено этапов ${d.stage} из 5`}
-      >
-        <svg viewBox="0 0 400 230">
-          <defs>
-            <radialGradient id="dyson-star">
-              <stop stopColor="#fff7cc" />
-              <stop offset=".3" stopColor="#ffc050" />
-              <stop offset="1" stopColor="#f7821600" />
-            </radialGradient>
-          </defs>
-          <circle cx="200" cy="115" r="76" fill="url(#dyson-star)" />
-          {DYSON_STAGES.map((s, i) => (
-            <ellipse
-              key={s.name}
-              cx="200"
-              cy="115"
-              rx={86 + i * 15}
-              ry={35 + i * 11}
-              transform={`rotate(${i * 36} 200 115)`}
-              fill="none"
-              stroke={i < d.stage ? '#edb65e' : '#454b51'}
-              strokeWidth={i < d.stage ? 3 : 1}
-              strokeDasharray={i < d.stage ? '0' : '4 8'}
-            />
-          ))}
-        </svg>
-        <strong>
-          {dysonPower(profile.colony).toLocaleString('ru-RU')} энергии · +
-          {dysonBonus(profile.colony)}% производства
-        </strong>
-      </div>
-      <p>
-        Пять завершённых этапов: от 1 000 до 1 000 000 энергии. Бонус усиливает фактический выпуск
-        руды, сплавов, компонентов, снабжения и исследований всей державы: домашние здания,
-        технологии и навыки, колонии, научные районы и производство мегаконструкций.
-        Кредиты, складские запасы, торговые операции, вклады, возвраты и разовые награды не умножаются.
-        Простой не даёт бесплатного выпуска, входные ресурсы и содержание оплачиваются как прежде.
-      </p>
-      {report && <DysonIncome report={report} />}
-      <div className={styles.projectGrid}>
-        {DYSON_REQUIRED.map((b) => {
-          const level = Math.max(
-            0,
-            ...profile.colony.sites.map((s, i) => (s === b ? profile.colony.levels[i] : 0)),
-          );
-          return (
-            <article key={b}>
-              <BuildingIcon kind={b} />
-              <b>{BUILDINGS[b].name}</b>
-              <p>
-                {level} / 5 · {level >= 5 ? 'Готово' : 'Нужно улучшение'}
-              </p>
-            </article>
-          );
-        })}
-      </div>
-      <button
-        type="button"
-        disabled={
-          busy ||
-          !!profile.tech.dyson ||
-          !dysonReady(profile.colony) ||
-          profile.colony.stock.data < 20 ||
-          profile.colony.stock.credits < 80
-        }
-        onClick={() => send({ op: 'research', tech: 'dyson' })}
-      >
-        {profile.tech.dyson
-          ? 'Звёздная инженерия изучена'
-          : 'Исследовать звёздную инженерию · 80 кредитов / 20 исследований'}
-      </button>
-      <ol className={styles.stageList}>
-        {DYSON_STAGES.map((s, i) => (
-          <li key={s.name} data-complete={i < d.stage}>
-            <b>
-              {i + 1}. {s.name}
-            </b>
-            <span>
-              {s.energy.toLocaleString('ru-RU')} энергии · +{s.bonus}%
-            </span>
-            {i === d.stage && <small>{price(s.cost)}</small>}
-          </li>
-        ))}
-      </ol>
-      {next ? (
-        <fieldset disabled={busy || !profile.tech.dyson || !dysonReady(profile.colony)}>
-          <legend>Финансирование: {next.name}</legend>
-          {Object.entries(next.cost).map(([k, v]) => (
-            <label key={k} className={styles.projectProgress}>
-              {RESOURCE_NAMES[k as Resource]}: {d.invested[k as Resource] ?? 0} / {v}
-              <progress
-                aria-label={`Смета: ${RESOURCE_NAMES[k as Resource]}`}
-                max={v}
-                value={d.invested[k as Resource] ?? 0}
-              />
-            </label>
-          ))}
-          <div className={styles.funding}>
-            <select
-              aria-label="Ресурс для Сферы"
-              value={resource}
-              onChange={(e) => setResource(e.target.value as Resource)}
-            >
-              {Object.keys(next.cost).map((k) => (
-                <option key={k} value={k}>
-                  {RESOURCE_NAMES[k as Resource]}
-                </option>
-              ))}
-            </select>
-            <input
-              aria-label="Размер вклада"
-              type="number"
-              min="1"
-              max={max}
-              value={amount}
-              onChange={(e) => setAmount(Number(e.target.value))}
-            />
-            <button
-              type="button"
-              disabled={!Number.isInteger(amount) || amount < 1 || amount > max}
-              onClick={() => send({ op: 'dyson', resource, amount })}
-            >
-              Внести ресурсы
-            </button>
-          </div>
-          <p>
-            Можно внести до {max.toLocaleString('ru-RU')} сейчас. Вложения сохраняются между
-            посещениями; следующий этап открывается после полной оплаты. Энергия не требует
-            включения всех зданий одновременно.
-          </p>
-        </fieldset>
-      ) : (
-        <h2>Мегаструктура завершена</h2>
-      )}
-    </section>
-  );
-}
+export { default as DysonPanel } from './DysonPanel';
 export function FleetPanel({
   battleRequest = 0,
   profile,

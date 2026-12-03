@@ -1669,42 +1669,6 @@
   width: 100%;
   accent-color: #e4af64;
 }
-.dysonVisual {
-  background: radial-gradient(ellipse, #41311d, #151b23 70%);
-  border: 1px solid #7e613a;
-  text-align: center;
-  border-radius: 8px;
-  margin: 20px 0;
-  padding: 16px;
-}
-.dysonVisual svg {
-  max-height: 300px;
-  width: 100%;
-}
-.dysonVisual strong {
-  display: block;
-  color: #e7b268;
-  font-size: 18px;
-}
-.stageList {
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: 8px;
-}
-.stageList li {
-  padding: 12px;
-  border-left: 3px solid #58636d;
-  background: #252c32;
-}
-.stageList li[data-complete='true'] {
-  border-color: #dbb06b;
-}
-.stageList span,
-.stageList small {
-  display: block;
-  color: #b6bec8;
-}
 .projectProgress {
   display: block;
   margin: 12px 0;

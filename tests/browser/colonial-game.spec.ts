@@ -3424,3 +3424,80 @@ test('Council graphics: saved law readings advance with authoritative shifts and
   expect(f.commands).toHaveLength(0);
   expect(f.writes).toBe(0);
 });
+
+for (const width of [390, 1440])
+  test(`Dyson interface: read-only stage previews, safe shortcuts and funding receipt at ${width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    test.setTimeout(120000);
+    await page.setViewportSize({ width, height: 1000 });
+    const p = advancedColony();
+    p.tech.dyson = 1;
+    p.colony.dyson = { stage: 0, invested: { ore: 500 } };
+    const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
+    await page.getByRole('button', { name: 'Сфера Дайсона', exact: true }).click();
+    const panel = page.getByRole('region', { name: 'Проект Сферы Дайсона', exact: true });
+    await expect(
+      panel.getByRole('meter', { name: 'Средняя готовность текущей сметы' }),
+    ).toHaveAttribute('aria-valuenow', '10');
+    const before = structuredClone(f.worlds.get(1)!.account!.profile);
+    const writes = f.writes;
+    await panel.locator('[data-stage="5"]').click();
+    await expect(panel.locator('[data-stage="5"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(panel.locator('[aria-label="Просмотр выбранного этапа"]')).toContainText('×11');
+    expect(f.writes).toBe(writes);
+    expect(f.worlds.get(1)!.account!.profile).toEqual(before);
+    await panel.getByRole('button', { name: 'К текущему этапу 1', exact: true }).click();
+    await panel.getByRole('combobox', { name: 'Ресурс для Сферы' }).selectOption('ore');
+    await panel.getByRole('button', { name: 'Максимум', exact: true }).click();
+    await expect(panel.getByRole('spinbutton', { name: 'Размер вклада' })).toHaveValue('500');
+    const receipt = panel.locator('[aria-label="Предпросмотр вклада"]');
+    await expect(receipt).toContainText('9 500');
+    await expect(receipt).toContainText('1 000 / 1 000');
+    expect(f.writes).toBe(writes);
+    await panel.getByRole('spinbutton', { name: 'Размер вклада' }).fill('501');
+    await expect(panel.getByRole('button', { name: 'Внести ресурсы', exact: true })).toBeDisabled();
+    await expect(receipt).toContainText('Переплата запрещена');
+    await panel.getByRole('spinbutton', { name: 'Размер вклада' }).fill('1.5');
+    await expect(panel.getByRole('button', { name: 'Внести ресурсы', exact: true })).toBeDisabled();
+    await panel.getByRole('button', { name: '50%', exact: true }).click();
+    await expect(panel.getByRole('spinbutton', { name: 'Размер вклада' })).toHaveValue('250');
+    await panel.getByRole('button', { name: 'Внести ресурсы', exact: true }).click();
+    await expect.poll(() => f.worlds.get(1)!.account!.profile.colony.dyson!.invested.ore).toBe(750);
+    await expect(
+      panel.getByRole('meter', { name: 'Средняя готовность текущей сметы' }),
+    ).toHaveAttribute('aria-valuenow', '15');
+    expect(f.writes).toBe(writes + 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+      true,
+    );
+    await page.screenshot({ path: `.cache/dyson-interface-${width}.png`, fullPage: true });
+  });
+
+test('Dyson interface: missing industry explains lock and completed project removes funding', async ({
+  page,
+  baseURL,
+}) => {
+  const p = advancedColony();
+  p.tech.dyson = 1;
+  p.colony.levels[0] = 4;
+  p.colony.dyson = { stage: 1, invested: {} };
+  const f = await fixture(page, baseURL!, { profile: p, noWebgl: true });
+  await page.getByRole('button', { name: 'Сфера Дайсона', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Внести ресурсы', exact: true })).toBeDisabled();
+  await expect(
+    page.getByText('Для новых вкладов нужны все пять производств V уровня.', { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText('1 000 энергии · +50% производства', { exact: true })).toBeVisible();
+  f.worlds.get(1)!.account!.profile.colony.dyson = { stage: 5, invested: {} };
+  await page.getByRole('button', { name: 'Обновить галактику', exact: true }).click();
+  await expect(
+    page.getByRole('img', { name: 'Сфера Дайсона: завершено этапов 5 из 5' }),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Внести ресурсы', exact: true })).toHaveCount(0);
+  await expect(
+    page.getByText('1 000 000 энергии · +1000% производства', { exact: true }),
+  ).toBeVisible();
+  expect(f.writes).toBe(0);
+});
