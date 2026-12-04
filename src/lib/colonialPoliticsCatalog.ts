@@ -1,3 +1,4 @@
+import { parliamentNodePosition } from './colonialParliamentLayout.ts';
 import { REALM_SYSTEMS_REQUIRED } from './colonialRealmRules.ts';
 import type { Resource, Stock } from './colonialGame.ts';
 export type PoliticalEffect =
@@ -306,14 +307,7 @@ export function politicalSkillCost(node: PoliticalNode, learned: number, systems
     ]),
   ) as Stock;
 }
-/** Three-dimensional helical branches with seven institution ribs; geometry is independent of unlocks. */
+/** Five terraced rows in twelve parliamentary sections; independent of unlocks. */
 export function politicalNodePosition(n: PoliticalNode): [number, number, number] {
-  const branch = POLITICAL_BRANCHES.findIndex((b) => b.id === n.branch),
-    angle = (branch * Math.PI) / 6 + (n.program - 3) * 0.055;
-  const radius = 12 + n.tier * 5 + n.program * 0.65;
-  return [
-    Math.cos(angle) * radius,
-    (n.program - 3) * 2.8 + Math.sin(angle * 2) * 3,
-    Math.sin(angle) * radius,
-  ];
+  return parliamentNodePosition(POLITICAL_BRANCHES.findIndex(b => b.id === n.branch), n.program, n.tier);
 }

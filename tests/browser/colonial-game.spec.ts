@@ -1,4 +1,4 @@
-import { POLITICAL_NODES } from '../../src/lib/colonialPoliticsCatalog';
+import { POLITICAL_NODES, politicalNodePosition } from '../../src/lib/colonialPoliticsCatalog';
 import { TECH } from '../../src/lib/colonialGalaxy';
 import { EMPIRE_SKILLS } from '../../src/lib/colonialEmpireSkills';
 import {startCombat,advanceCombat,type CombatState} from '../../src/lib/colonialFleetCombat';
@@ -2711,7 +2711,7 @@ test('Sovereign state: real 3D branching tree and keyboard selection', async ({
   await page.getByRole('button', { name: 'Принять реформу', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Реформа принята', exact: true })).toBeDisabled();
   await page.locator('[data-politics-scene]').scrollIntoViewIfNeeded();
-  await expect(page.locator('[data-politics-scene]').getByText('Государственное устройство', { exact: true })).toBeVisible({
+  await expect(page.locator('[data-politics-scene] [data-parliament-section="constitution"]')).toBeVisible({
     timeout: 20000,
   });
   await page.screenshot({ path: '.cache/politics-tree-3d.png' });
@@ -3586,4 +3586,60 @@ test('Mini-games exit remains usable for a guest during a galaxy outage', async 
   await expect(page.getByRole('heading', { name: 'Мини-игры проекта', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.body.style.overflow)).toBe('');
   expect(f.writes).toBe(0);
+});
+
+for (const width of [390, 1440]) test(`Parliament reform chamber: sections, filters, camera and fallback at ${width}px`, async ({ page, baseURL }) => {
+  test.setTimeout(180000);
+  await page.setViewportSize({width, height:1000});
+  const p = politicalFixture(), rows = makeRows();
+  for (let i=0; i<400; i++) rows[i].owner='fixture';
+  const profile = applyEmpire(p, {op:'realmFound', capital:0, constitution:'republic',
+    identity:{name:'Парламент реформ', motto:'', color:'#8db8cc', crest:{shape:'shield', division:'cross', symbol:'star', accent:'#dec591'}}},
+    {user:'fixture', sectors:rows, now:Date.now()}).profile;
+  const errors:string[]=[];
+  page.on('pageerror', e=>errors.push(e.message));
+  const f=await fixture(page, baseURL!, {profile, owned:Array.from({length:400},(_,i)=>i), realClock:true});
+  await page.getByRole('button',{name:'Держава',exact:true}).click();
+  await page.getByRole('button',{name:'Дерево реформ · 420',exact:true}).click();
+  const scene=page.locator('[data-politics-scene]');
+  await expect(scene.locator('canvas')).toBeVisible({timeout:60000});
+  await expect(scene.locator('[data-parliament-section]')).toHaveCount(12);
+  await expect(page.locator('[data-parliament-guide]')).toContainText('12 секций');
+  await scene.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+  await page.getByRole('button',{name:'Обзор дерева',exact:true}).click();
+  await scene.screenshot({path:`.cache/parliament-overview-${width}.png`});
+  await page.getByRole('combobox',{name:'Направление',exact:true}).selectOption('science');
+  await expect(scene.locator('[data-parliament-section]')).toHaveCount(1);
+  await expect(scene.locator('[data-parliament-section="science"]')).toContainText('Научная республика');
+  await page.getByLabel('Выбрать политическую реформу',{exact:true}).selectOption('science-1-1');
+  await expect(page.getByRole('heading',{name:'Академический совет: учредительная хартия',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'К выбранной реформе',exact:true}).click();
+  await scene.screenshot({path:`.cache/parliament-focus-${width}.png`});
+  // Project the adjacent badge through the actual focus-camera pose: scenery must not swallow its click.
+  const box=(await scene.locator('canvas').boundingBox())!;
+  const point=new Vector3(...politicalNodePosition(POLITICAL_NODES.find(n=>n.id==='science-1-1')!));
+  const camera=new PerspectiveCamera(55,box.width/box.height,0.1,500);
+  const radial=Math.hypot(point.x,point.z);
+  camera.position.copy(point).add(new Vector3(-point.z/radial*24,12,point.x/radial*24));
+  camera.lookAt(point); camera.updateMatrixWorld();
+  const adjacent=POLITICAL_NODES.find(n=>n.id==='science-2-1')!;
+  const projected=new Vector3(...politicalNodePosition(adjacent)).project(camera);
+  await page.mouse.click(box.x+(projected.x+1)/2*box.width,box.y+(1-projected.y)/2*box.height);
+  await expect(page.getByRole('heading',{name:adjacent.name,exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Обзор дерева',exact:true}).click();
+  await page.getByRole('combobox',{name:'Направление',exact:true}).selectOption('all');
+  await expect(scene.locator('[data-parliament-section]')).toHaveCount(12);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  const key=page.locator('[data-parliament-key]');
+  await expect(key.getByRole('button')).toHaveCount(12);
+  await key.getByRole('button',{name:/04.*Научная республика/}).click();
+  await expect(page.getByRole('combobox',{name:'Направление',exact:true})).toHaveValue('science');
+  await expect(scene.locator('[data-parliament-section]')).toHaveCount(1);
+  await page.getByRole('combobox',{name:'Направление',exact:true}).selectOption('all');
+  expect(f.commands).toHaveLength(0);
+  expect(f.writes).toBe(0);
+  await scene.locator('canvas').evaluate(c=>(c as HTMLCanvasElement).getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext());
+  await expect(page.getByLabel('Список политических реформ')).toBeVisible();
+  await expect(page.locator('[data-reform-node]')).toHaveCount(420);
+  expect(errors).toEqual([]);
 });

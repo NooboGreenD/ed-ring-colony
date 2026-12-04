@@ -516,6 +516,11 @@ export default function PoliticsPanel({
                 </p>
               )}
               {mode === '3d' ? (
+                <>
+                <p className={styles.chamberCaption} data-parliament-guide>
+                  <strong>ПАРЛАМЕНТСКИЙ ЗАЛ</strong> 12 секций направлений · 7 институтов в каждой · 5 рядов ступеней.
+                  Цвет секции соответствует ветке реформ; номера направлений — в легенде ниже.
+                </p>
                 <div className={styles.scene} data-politics-scene>
                   <Scene
                     learned={s.learned}
@@ -530,6 +535,21 @@ export default function PoliticsPanel({
                     ресурсы.
                   </small>
                 </div>
+                <details className={styles.chamberKey} data-parliament-key open>
+                  <summary>Секции парламентского зала · 12 направлений</summary>
+                  <div>
+                    {POLITICAL_BRANCHES.map((b, index) => (
+                      <button key={b.id} type="button" aria-pressed={branch === b.id}
+                        onClick={() => {
+                          setBranch(b.id);
+                          setSelected(POLITICAL_NODES.find(n => n.branch === b.id && !s.learned.includes(n.id))?.id ?? `${b.id}-1-1`);
+                        }}>
+                        <b style={{ color: b.color }}>{String(index + 1).padStart(2, '0')}</b>{b.name}
+                      </button>
+                    ))}
+                  </div>
+                </details>
+                </>
               ) : (
                 <div className={styles.nodeList} aria-label="Список политических реформ">
                   {filtered.map((n) => (
