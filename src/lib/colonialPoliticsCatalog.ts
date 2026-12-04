@@ -197,10 +197,22 @@ export const REFORM_STAGES = [
   'Независимый институт',
   'Галактический стандарт',
 ] as const;
+/** Applies to permanent reform benefits only, including already accepted reform IDs. */
+export const REFORM_BONUS_MULTIPLIER = 10;
+export const POLITICAL_MODIFIER_LIMITS = {
+  resource: 20 * REFORM_BONUS_MULTIPLIER,
+  // A percentage discount must never reach 100% or turn upkeep into free income.
+  efficiency: 95,
+  approval: 15 * REFORM_BONUS_MULTIPLIER,
+  cohesion: 15 * REFORM_BONUS_MULTIPLIER,
+  debate: REFORM_BONUS_MULTIPLIER,
+  mandate: 3 * REFORM_BONUS_MULTIPLIER,
+  expansionBasisPoints: 8750 * REFORM_BONUS_MULTIPLIER,
+} as const;
 /** Territory-scaled administrative coverage per accepted reform, in basis points. */
 export const POLITICAL_EXPANSION_BP: Readonly<Record<string, number>> = {
-  constitution: 200,
-  frontier: 50,
+  constitution: 200 * REFORM_BONUS_MULTIPLIER,
+  frontier: 50 * REFORM_BONUS_MULTIPLIER,
 };
 export type PoliticalNode = {
   id: string;
@@ -234,7 +246,7 @@ export const POLITICAL_NODES: PoliticalNode[] = POLITICAL_BRANCHES.flatMap((b) =
     REFORM_STAGES.map((stage, j) => {
       const id = `${b.id}-${i + 1}-${j + 1}`,
         tier = j + 1,
-        amount =
+        baseAmount =
           b.effect === 'capacity'
             ? 2 + tier
             : b.effect === 'mandate'
@@ -245,7 +257,8 @@ export const POLITICAL_NODES: PoliticalNode[] = POLITICAL_BRANCHES.flatMap((b) =
                   ? 0.1 * tier
                   : b.effect === 'efficiency'
                     ? 0.15 * tier
-                    : 0.2 * tier;
+                    : 0.2 * tier,
+        amount = baseAmount * REFORM_BONUS_MULTIPLIER;
       const parents = [
         ...(j ? [`${b.id}-${i + 1}-${j}`] : i ? [`${b.id}-1-1`] : []),
         ...(j === 4 && i > 0 ? [`${b.id}-1-3`] : []),

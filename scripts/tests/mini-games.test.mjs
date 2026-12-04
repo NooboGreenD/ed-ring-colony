@@ -1,0 +1,48 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { bundleFile } from './helpers/bundle.mjs';
+import { translations, SUPPORTED_LOCALES } from '../../src/lib/i18n/translations.ts';
+
+const catalogue = await import(
+  await bundleFile({
+    entry: 'src/app/mini-games/page.tsx',
+    external: ['react', 'react-dom/server'],
+    stubs: {
+      'next/link': `import React from 'react'; export default function Link({children,prefetch,...props}) {return React.createElement('a',props,children);}`,
+      '@/lib/i18n/server': `export async function getServerI18n(){return {t:globalThis.miniGameTranslate};}`,
+    },
+  })
+);
+test.after(() => {
+  delete globalThis.miniGameTranslate;
+});
+
+test('mini-games catalogue renders a real launch link and metadata in every supported language', async () => {
+  const keys = Object.keys(translations.ru).filter((key) => key.startsWith('miniGames.'));
+  assert.ok(keys.length >= 10);
+  for (const locale of SUPPORTED_LOCALES) {
+    for (const key of ['nav.miniGames', ...keys]) {
+      assert.equal(typeof translations[locale][key], 'string', `${locale}:${key}`);
+      assert.ok(translations[locale][key].trim());
+    }
+    globalThis.miniGameTranslate = (key) => translations[locale][key];
+    const html = renderToStaticMarkup(await catalogue.default());
+    assert.match(html, /href="\/ColonialGame"/);
+    assert.match(html, /<article[^>]*aria-labelledby="colonial-game-title"/);
+    assert.ok(html.includes(translations[locale]['miniGames.title']));
+    const metadata = await catalogue.generateMetadata();
+    assert.ok(metadata.title.includes(translations[locale]['miniGames.title']));
+    assert.equal(metadata.description, translations[locale]['miniGames.intro']);
+    assert.doesNotMatch(html, /<canvas|<iframe|target="_blank"/);
+  }
+});
+
+test('catalogue is discoverable from shared navigation and does not initialize game services', () => {
+  const sidebar = readFileSync('src/components/Sidebar.tsx', 'utf8');
+  assert.match(sidebar, /href: '\/mini-games', translation: 'nav\.miniGames'/);
+  const page = readFileSync('src/app/mini-games/page.tsx', 'utf8');
+  assert.doesNotMatch(page, /import .*GalaxyGame|supabase|fetch\(|setInterval\(/);
+  assert.match(page, /prefetch=\{false\}/);
+});

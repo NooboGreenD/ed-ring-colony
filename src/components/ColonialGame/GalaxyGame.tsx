@@ -199,20 +199,26 @@ export default function GalaxyGame() {
   const [now, setNow] = useState(Date.now());
   const [offset, setOffset] = useState(0);
   const [three, setThree] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const headquarters = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!expanded) return;
-    const old = document.body.style.overflow;
+    if (!localReady) return;
+    const oldOverflow = document.body.style.overflow;
+    const previousFocus = document.activeElement;
+    // The full-page game is portalled outside the site chrome. Keep that chrome
+    // out of keyboard navigation while preserving its prior state on exit.
+    const background = Array.from(document.body.children)
+      .filter((el): el is HTMLElement => el instanceof HTMLElement && el !== headquarters.current)
+      .map((el) => ({ el, inert: el.inert }));
     document.body.style.overflow = 'hidden';
-    const close = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) setExpanded(false);
-    };
-    window.addEventListener('keydown', close);
+    for (const { el } of background) el.inert = true;
+    headquarters.current?.focus({ preventScroll: true });
     return () => {
-      document.body.style.overflow = old;
-      window.removeEventListener('keydown', close);
+      document.body.style.overflow = oldOverflow;
+      for (const { el, inert } of background) el.inert = inert;
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected)
+        previousFocus.focus({ preventScroll: true });
     };
-  }, [expanded]);
+  }, [localReady]);
   const [pendingExpansion, setPendingExpansion] = useState<boolean | null>(null);
   const [pendingVisibility, setPendingVisibility] = useState<boolean | null>(null);
   const identity = useRef<string | null | undefined>(undefined),
@@ -664,8 +670,10 @@ export default function GalaxyGame() {
   const content = (
     <main
       aria-label="Галактический штаб"
-      data-expanded={expanded}
-      className={`${styles.shell} ${expanded ? styles.expanded : ''}`}
+      ref={headquarters}
+      tabIndex={-1}
+      data-expanded="true"
+      className={`${styles.shell} ${styles.expanded}`}
     >
       <header className={styles.topbar}>
         <div className={styles.brand}>
@@ -694,13 +702,9 @@ export default function GalaxyGame() {
             </div>
           ))}
         </div>
-        <button
-          type="button"
-          aria-label={expanded ? 'Свернуть штаб' : 'Развернуть штаб'}
-          onClick={() => setExpanded((v) => !v)}
-        >
-          {expanded ? 'Свернуть' : 'На весь экран'}
-        </button>
+        <Link href="/mini-games" className={styles.backToGames}>
+          <span aria-hidden="true">←</span> Мини-игры
+        </Link>
         <button
           type="button"
           className={styles.refresh}
@@ -1680,5 +1684,5 @@ export default function GalaxyGame() {
     </main>
   );
   // Escape transformed/contained application ancestors: the viewport owns its scroll, not body.
-  return expanded && localReady ? createPortal(content, document.body) : content;
+  return localReady ? createPortal(content, document.body) : content;
 }

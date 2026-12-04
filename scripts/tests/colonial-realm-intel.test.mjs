@@ -93,7 +93,7 @@ test('constitutions cover the new starting territory and territorial coverage st
     p.politics.learned = ['constitution-1-1'];
     assert.equal(politicalCapacityBreakdown(p, 399).expansion, 0);
     assert.equal(politicalCapacityBreakdown(p, 400).expansion, 0);
-    assert.equal(politicalCapacityBreakdown(p, 450).expansion, 1);
+    assert.equal(politicalCapacityBreakdown(p, 450).expansion, 10);
   }
 });
 test('reform territorial price scale also starts at 400 and remains bounded', () => {

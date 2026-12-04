@@ -20,6 +20,7 @@ export type TranslationKey =
   | 'nav.squadronsShort'
   | 'nav.squadrons'
   | 'nav.projects'
+  | 'nav.miniGames'
   | 'nav.communityGoals'
   | 'nav.carriers'
   | 'nav.collapseSidebar'

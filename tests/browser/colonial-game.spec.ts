@@ -497,10 +497,11 @@ test('3D galaxy, edge keyboard search, fallback and full-screen controls do not 
   await expect(page.getByRole('img', { name: 'Резервная схема галактики' })).toBeVisible();
   await page.getByRole('button', { name: 'Включить 3D', exact: true }).click();
   await expect(page.locator('canvas')).toBeVisible();
-  await page.getByRole('button', { name: 'Развернуть штаб' }).click();
+  await expect(page.locator('main[data-expanded="true"]')).toBeVisible();
   expect(await page.evaluate(() => document.body.style.overflow)).toBe('hidden');
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Развернуть штаб' })).toBeVisible();
+  await expect(page.getByRole('main', { name: 'Галактический штаб', exact: true }).getByRole('link', { name: 'Мини-игры', exact: true })).toBeVisible();
+  await expect(page.locator('main[data-expanded="true"]')).toBeVisible();
   expect(f.worlds.get(1)!.account).toEqual(before);
   expect(errors).toEqual([]);
 });
@@ -1936,12 +1937,10 @@ for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 850 });
     const f = await fixture(page, baseURL!, { noWebgl: true });
     await page.getByRole('button', { name: 'Справочник', exact: true }).click();
-    await page.getByRole('main', { name: 'Галактический штаб', exact: true }).evaluate((el) => {
-      el.parentElement!.style.transform = 'translateZ(0)';
-      el.parentElement!.style.contain = 'paint';
+    await page.locator('.site-content').evaluate((el) => {
+      (el as HTMLElement).style.transform = 'translateZ(0)';
+      (el as HTMLElement).style.contain = 'paint';
     });
-    const previousOverflow = await page.evaluate(() => document.body.style.overflow);
-    await page.getByRole('button', { name: 'Развернуть штаб', exact: true }).click();
     const shell = page.locator('main[data-expanded="true"]');
     await expect(shell).toBeVisible();
     expect(await shell.evaluate((el) => el.parentElement === document.body)).toBe(true);
@@ -1954,8 +1953,12 @@ for (const width of [390, 1440]) {
     await page.mouse.wheel(0, 640);
     await expect.poll(() => shell.evaluate((el) => el.scrollTop)).toBeGreaterThan(100);
     await page.keyboard.press('Escape');
+    await expect(shell).toBeVisible();
+    await page.getByRole('main', { name: 'Галактический штаб', exact: true }).getByRole('link', { name: 'Мини-игры', exact: true }).click();
+    await expect(page).toHaveURL(/\/mini-games$/);
     await expect(shell).toHaveCount(0);
-    expect(await page.evaluate(() => document.body.style.overflow)).toBe(previousOverflow);
+    expect(await page.evaluate(() => document.body.style.overflow)).toBe('');
+    expect(await page.locator('.site-content').evaluate((el) => (el as HTMLElement).inert)).toBe(false);
     expect(f.writes).toBe(0);
   });
   test(`Individual colony districts and fleet plan remain isolated and persist at ${width}px`, async ({ page, baseURL }) => {
@@ -2252,13 +2255,12 @@ for (const width of [390, 1440]) {
     const galaxy = await nav.getByRole('button', { name: 'Галактика', exact: true }).boundingBox();
     const colony = await nav.getByRole('button', { name: 'Колония', exact: true }).boundingBox();
     expect(Math.abs(galaxy!.y-colony!.y)).toBeLessThan(2);
-    await page.getByRole('button', { name: 'Развернуть штаб', exact: true }).click();
+    await expect(page.locator('main[data-expanded="true"]')).toBeVisible();
     await menu.click();
     await expect(page.getByRole('combobox', { name: 'Зеркало мира' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(menu).toBeFocused();
-    await expect(page.getByRole('button', { name: 'Свернуть штаб', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Свернуть штаб', exact: true }).click();
+    await expect(page.getByRole('main', { name: 'Галактический штаб', exact: true }).getByRole('link', { name: 'Мини-игры', exact: true })).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Зеркало мира' })).toHaveCount(0);
     await menu.click();
     await nav.getByRole('button', { name: 'Галактика', exact: true }).click();
@@ -2932,20 +2934,24 @@ for (const width of [390,1440]) test(`Research complex and territorial reform ca
   for(let i=0;i<400;i++){f.worlds.get(1)!.rows[i].development=3;f.worlds.get(1)!.rows[i].garrison=5;}
   await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
   await page.getByRole('button',{name:'Держава',exact:true}).click();
-  await expect(page.locator('[data-political-capacity]')).toHaveText('400/615');
+  await expect(page.locator('[data-political-capacity]')).toHaveText('400/2190');
   await page.locator('[data-capacity-guide] summary').click();
-  await expect(page.locator('[data-capacity-guide]')).toContainText('70% × 0');
+  await expect(page.locator('[data-capacity-guide]')).toContainText('700% × 0');
   for(let i=400;i<450;i++) f.worlds.get(1)!.rows[i].owner=f.worlds.get(1)!.rows[0].owner;
   await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
-  await expect(page.locator('[data-political-capacity]')).toHaveText('450/650');
+  await expect(page.locator('[data-political-capacity]')).toHaveText('450/2540');
   for(let i=400;i<450;i++) f.worlds.get(1)!.rows[i].owner=null;
   await page.getByRole('button',{name:'Обновить галактику',exact:true}).click();
-  await expect(page.locator('[data-political-capacity]')).toHaveText('400/615');
+  await expect(page.locator('[data-political-capacity]')).toHaveText('400/2190');
   await page.getByRole('button',{name:'Реформы: Государственное устройство',exact:true}).click();
-  await expect(page.locator('[data-capacity-reform]')).toContainText('+2%');
+  await expect(page.locator('[data-capacity-reform]')).toContainText('+20%');
   await page.getByRole('combobox',{name:'Направление',exact:true}).selectOption('science');
   if(width===390) await page.locator('[data-reform-node="science-1-1"]').click();
   else await page.getByLabel('Выбрать политическую реформу',{exact:true}).selectOption('science-1-1');
+  await expect(page.locator('[data-reform-limits]')).toContainText('усилены ×10');
+  await expect(page.locator('[data-reform-limits]')).toContainText('≤95%');
+  await expect(page.getByRole('button',{name:'Реформа принята',exact:true})).toBeDisabled();
+  await expect(page.getByText('Прямой эффект: +2%. Содержание растёт с каждой принятой реформой.', {exact:true})).toBeVisible();
   await expect(page.locator('[data-reform-mega-detail]')).toContainText('Исследовательский комплекс');
   await expect(page.locator('[data-reform-mega-detail]')).toContainText('Ветка: 20/20 · Всего: 120/120');
   await expect(page.locator('[data-reform-mega-detail]')).toContainText('Исследовательский допуск открыт');
@@ -3499,5 +3505,85 @@ test('Dyson interface: missing industry explains lock and completed project remo
   await expect(
     page.getByText('1 000 000 энергии · +1000% производства', { exact: true }),
   ).toBeVisible();
+  expect(f.writes).toBe(0);
+});
+
+for (const width of [390, 1440])
+  test(`Mini-games catalogue: launch fullscreen, return and reopen without writes at ${width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    test.setTimeout(120000);
+    await page.setViewportSize({ width, height: 900 });
+    const f = await fixture(page, baseURL!, { noWebgl: true });
+    const before = structuredClone(f.worlds.get(1)!.account);
+    await page
+      .getByRole('main', { name: 'Галактический штаб', exact: true })
+      .getByRole('link', { name: 'Мини-игры', exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/mini-games$/);
+    await expect(
+      page.getByRole('heading', { name: 'Мини-игры проекта', exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole('article', { name: 'Рубеж кольца', exact: true })).toBeVisible();
+    const launch = page.getByRole('link', { name: 'Играть в «Рубеж кольца»', exact: true });
+    await expect(launch).toHaveAttribute('href', '/ColonialGame');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+      true,
+    );
+    await page.screenshot({ path: `.cache/mini-games-${width}.png`, fullPage: true });
+    const reads = f.reads;
+    await page.clock.fastForward(30000);
+    expect(f.reads).toBe(reads);
+    await launch.click();
+    await expect(page).toHaveURL(/\/ColonialGame$/);
+    const shell = page.getByRole('main', { name: 'Галактический штаб', exact: true });
+    await expect(shell).toHaveAttribute('data-expanded', 'true');
+    await expect(page.getByRole('group', { name: 'Стратегическая карта галактики' })).toBeVisible();
+    expect(await shell.evaluate((el) => el.parentElement === document.body)).toBe(true);
+    expect(await page.evaluate(() => document.body.style.overflow)).toBe('hidden');
+    const bounds = (await shell.boundingBox())!;
+    expect(bounds.x).toBe(0);
+    expect(bounds.y).toBe(0);
+    expect(Math.abs(bounds.width - width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(bounds.height - 900)).toBeLessThanOrEqual(1);
+    await expect(page.getByRole('button', { name: /Развернуть штаб|Свернуть штаб/ })).toHaveCount(
+      0,
+    );
+    await page.screenshot({ path: `.cache/mini-game-fullscreen-${width}.png` });
+    await page.keyboard.press('Escape');
+    await expect(shell).toBeVisible();
+    await page
+      .getByRole('main', { name: 'Галактический штаб', exact: true })
+      .getByRole('link', { name: 'Мини-игры', exact: true })
+      .click();
+    await expect(
+      page.getByRole('heading', { name: 'Мини-игры проекта', exact: true }),
+    ).toBeVisible();
+    expect(await page.evaluate(() => document.body.style.overflow)).toBe('');
+    await page.reload();
+    await expect(
+      page.getByRole('link', { name: 'Играть в «Рубеж кольца»', exact: true }),
+    ).toBeVisible();
+    expect(f.worlds.get(1)!.account).toEqual(before);
+    expect(f.writes).toBe(0);
+    await page.goBack();
+    await expect(shell).toHaveAttribute('data-expanded', 'true');
+    expect(await page.evaluate(() => document.body.style.overflow)).toBe('hidden');
+  });
+
+test('Mini-games exit remains usable for a guest during a galaxy outage', async ({
+  page,
+  baseURL,
+}) => {
+  const f = await fixture(page, baseURL!, { guest: true, outage: true, noWebgl: true });
+  await expect(page.locator('main[data-expanded="true"]')).toBeVisible();
+  await page
+    .getByRole('main', { name: 'Галактический штаб', exact: true })
+    .getByRole('link', { name: 'Мини-игры', exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/mini-games$/);
+  await expect(page.getByRole('heading', { name: 'Мини-игры проекта', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.body.style.overflow)).toBe('');
   expect(f.writes).toBe(0);
 });

@@ -2382,3 +2382,28 @@
 .combatPulse {animation: combatPulse 1s ease-in-out infinite;}
 @keyframes combatPulse {0%,100%{opacity:.4;}50%{opacity:1;}}
 @media (prefers-reduced-motion:reduce){.combatPulse{animation:none;}}
+
+/* Navigation replaces the old fullscreen toggle; available even during loading/outages. */
+.backToGames {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 11px;
+  border: 1px solid #716044;
+  border-radius: 4px;
+  color: #e5c791;
+  background: #302b23;
+  text-decoration: none;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.backToGames:hover {
+  color: #fff0cf;
+  border-color: #c6a46b;
+}
+.backToGames:focus-visible {
+  outline: 2px solid #e67e22;
+  outline-offset: 3px;
+}

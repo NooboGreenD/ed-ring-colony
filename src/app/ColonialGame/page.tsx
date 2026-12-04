@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/** Intentionally unlisted. This is not an authentication/access-control boundary. */
+/** Listed at /mini-games; the game owns the viewport and links back to the catalogue. */
 export default function ColonialGamePage() {
   return <GalaxyGame />;
 }

@@ -462,3 +462,30 @@ test('achievement gallery renders distinct ranked medals, filters categories and
     await h.close();
   }
 });
+
+test('headquarters starts fullscreen, ignores collapse Escape and restores background on unmount', async () => {
+  const h = await harness();
+  const doc = h.dom.window.document,
+    body = doc.body,
+    host = doc.getElementById('root');
+  try {
+    const shell = doc.querySelector('main[aria-label="Галактический штаб"]');
+    assert.equal(shell.dataset.expanded, 'true');
+    assert.equal(shell.parentElement, body);
+    assert.equal(body.style.overflow, 'hidden');
+    assert.equal(host.inert, true);
+    assert.equal(doc.activeElement, shell);
+    assert.ok(doc.querySelector('a[href="/mini-games"]'));
+    assert.equal(h.find('На весь экран'), undefined);
+    assert.equal(h.find('Свернуть'), undefined);
+    await h.act(async () =>
+      h.dom.window.dispatchEvent(new h.dom.window.KeyboardEvent('keydown', { key: 'Escape' })),
+    );
+    assert.equal(shell.dataset.expanded, 'true');
+    assert.ok(h.calls.every((c) => !c.command));
+  } finally {
+    await h.close();
+  }
+  assert.equal(body.style.overflow, '');
+  assert.ok(!host.inert);
+});

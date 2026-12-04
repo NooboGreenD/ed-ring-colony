@@ -10,12 +10,15 @@ import {
   SHIFT_MS,
 } from '../../src/lib/colonialGalaxy.ts';
 import { GALAXY } from '../../src/lib/colonialGalaxyMap.ts';
+import { nextEvent } from '../../src/lib/colonialGame.ts';
 import { EMPIRE_SKILLS } from '../../src/lib/colonialEmpireSkills.ts';
 import {
   POLITICAL_NODES,
   POLITICAL_BRANCHES,
   politicalSkillCost,
   politicalNodePosition,
+  REFORM_BONUS_MULTIPLIER,
+  POLITICAL_MODIFIER_LIMITS,
 } from '../../src/lib/colonialPoliticsCatalog.ts';
 import {
   realmRequirements,
@@ -257,8 +260,8 @@ test('budget has real all-resource upkeep and deficits cannot create negative ba
   p.politics.learned = POLITICAL_NODES.map((n) => n.id);
   assert.ok(restoreEmpire(p));
   const m = politicalModifiers(p);
-  assert.ok(m.efficiency <= 25 && m.approval <= 15 && m.debate <= 1 && m.mandate <= 3);
-  for (const k of ['credits', 'ore', 'alloy', 'parts', 'supplies', 'data']) assert.ok(m[k] <= 20);
+  assert.ok(m.efficiency <= 95 && m.approval <= 150 && m.debate <= 10 && m.mandate <= 30);
+  for (const k of ['credits', 'ore', 'alloy', 'parts', 'supplies', 'data']) assert.ok(m[k] <= 200);
   const cost = politicalUpkeep(p, 200),
     stock = { ...p.colony.stock };
   advancePolitics(p, 200);
@@ -487,15 +490,20 @@ test('small diplomacy and parliamentary reforms contribute fractional progress i
   p.politics.mandate = 10;
   p.politics.learned = ['diplomacy-1-1', 'justice-1-1'];
   for (const f in p.politics.approval) p.politics.approval[f] = 80;
-  p.politics.proposal = { axis: 'tax', value: 'low', progress: 0, startedCycle: p.colony.cycle };
+  p.politics.proposal = {
+    axis: 'tax',
+    value: 'low',
+    progress: 0,
+    startedCycle: p.colony.cycle,
+  };
   p.colony.cycle++;
   advancePolitics(p, 200);
-  assert.equal(p.politics.mandate, 14.025);
+  assert.equal(p.politics.mandate, 14.25);
   assert.ok(p.politics.proposal.progress > 1 && p.politics.proposal.progress < 1.1);
   assert.ok(restoreEmpire(p));
   const full = found();
   full.politics.learned = POLITICAL_NODES.filter((n) => n.branch === 'justice').map((n) => n.id);
-  assert.equal(politicalModifiers(full).debate, 1);
+  assert.equal(politicalModifiers(full).debate, 10);
   for (const field of ['proposal', 'petition']) {
     const invalid = found();
     invalid.politics[field] = false;
@@ -523,50 +531,244 @@ test('sixth edict tick retains non-production effects and malformed state dictio
   }
 });
 
-
 test('administrative capacity preserves fixed effects and scales only purchased government/frontier reforms over 400 current systems', () => {
   const p = found();
   assert.equal(politicalCapacity(p, 1000), 440);
   p.politics.learned = ['constitution-1-1'];
-  assert.equal(politicalCapacity(p, 399), 443);
-  assert.equal(politicalCapacity(p, 400), 443);
-  assert.equal(politicalCapacity(p, 450), 444);
-  assert.equal(politicalCapacity(p, 700), 449);
+  assert.equal(politicalCapacity(p, 399), 470);
+  assert.equal(politicalCapacity(p, 400), 470);
+  assert.equal(politicalCapacity(p, 450), 480);
+  assert.equal(politicalCapacity(p, 700), 530);
   p.politics.learned.push('frontier-1-1');
-  assert.equal(politicalCapacity(p, 1000), 458);
+  assert.equal(politicalCapacity(p, 1000), 620);
   p.politics.learned.push('science-1-1');
-  assert.equal(politicalCapacity(p, 1000), 458);
+  assert.equal(politicalCapacity(p, 1000), 620);
   const before = structuredClone(p);
   const b = politicalCapacityBreakdown(p, 700);
-  assert.deepEqual(b, {base:440, institutions:3, rights:0, basisPoints:250, expansionSystems:300, expansion:7, total:450});
+  assert.deepEqual(b, {
+    base: 440,
+    institutions: 30,
+    rights: 0,
+    basisPoints: 2500,
+    expansionSystems: 300,
+    expansion: 75,
+    total: 545,
+  });
   assert.deepEqual(p, before);
   assert.equal(politicalCapacity(freshEmpire(), 1000), 0);
 });
-test('maximum capacity coverage is 87.5%, territorial contraction recomputes it, old saves and storage stay intact', () => {
+test('maximum reform capacity coefficient is 875%, territorial contraction recomputes it, old saves and storage stay intact', () => {
   const p = found();
-  p.politics.learned = POLITICAL_NODES.map(n => n.id);
+  p.politics.learned = POLITICAL_NODES.map((n) => n.id);
   const stock = structuredClone(p.colony.stock);
-  const a = politicalCapacityBreakdown(p, 2000), b = politicalCapacityBreakdown(p, 400);
-  assert.equal(a.basisPoints, 8750);
-  assert.equal(a.expansion, 1400);
-  assert.equal(a.total, 2015);
+  const a = politicalCapacityBreakdown(p, 2000),
+    b = politicalCapacityBreakdown(p, 400);
+  assert.equal(a.basisPoints, 87500);
+  assert.equal(a.expansion, 14000);
+  assert.equal(a.total, 16190);
   assert.equal(b.expansion, 0);
-  assert.equal(b.total, 615);
+  assert.equal(b.total, 2190);
   assert.deepEqual(p.colony.stock, stock);
   assert.equal(p.politics.learned.length, 420);
   assert.ok(restoreEmpire(p));
-  p.politics.constitution = 'federation'; p.politics.laws.rights = 'autonomy';
-  assert.equal(politicalCapacity(p, 2000), 2175);
+  p.politics.constitution = 'federation';
+  p.politics.laws.rights = 'autonomy';
+  assert.equal(politicalCapacity(p, 2000), 16350);
   assert.equal(politicalCapacity(p, Number.NaN), politicalCapacity(p, 200));
 });
 test('reform-based territorial capacity actually reduces authoritative production pressure and unrest', () => {
   const p = found();
   const baseline = structuredClone(p);
-  p.politics.learned = POLITICAL_NODES.filter(n => n.branch === 'constitution' || n.branch === 'frontier').map(n => n.id);
-  const gross = {credits:10000, ore:10000, alloy:10000, parts:10000, supplies:10000, data:10000};
+  p.politics.learned = POLITICAL_NODES.filter(
+    (n) => n.branch === 'constitution' || n.branch === 'frontier',
+  ).map((n) => n.id);
+  const gross = {
+    credits: 10000,
+    ore: 10000,
+    alloy: 10000,
+    parts: 10000,
+    supplies: 10000,
+    data: 10000,
+  };
   assert.ok(politicalYield(p, 500, gross).credits > politicalYield(baseline, 500, gross).credits);
-  advancePolitics(p, 500); advancePolitics(baseline, 500);
+  advancePolitics(p, 500);
+  advancePolitics(baseline, 500);
   assert.ok(p.politics.unrest < baseline.politics.unrest);
-  const grown = structuredClone(p); // Expansion remains costly beyond the proportional coverage.
-  assert.ok(politicalCapacity(grown, 26000) < 26000);
+  const grown = structuredClone(p); // Tenfold reform capacity may exceed current territories.
+  assert.ok(politicalCapacity(grown, 26000) > 26000);
+});
+
+test('all 420 reform node benefits are tenfold; deterministic IDs, dependencies and prices stay unchanged', () => {
+  assert.equal(REFORM_BONUS_MULTIPLIER, 10);
+  for (const n of POLITICAL_NODES) {
+    const t = n.tier;
+    const old =
+      n.effect === 'capacity'
+        ? 2 + t
+        : n.effect === 'mandate'
+          ? 0.025 * t
+          : n.effect === 'debate'
+            ? t / 105
+            : ['cohesion', 'approval'].includes(n.effect)
+              ? 0.1 * t
+              : n.effect === 'efficiency'
+                ? 0.15 * t
+                : 0.2 * t;
+    assert.ok(Math.abs(n.amount - old * 10) < 1e-12, n.id);
+    assert.equal(n.id, `${n.branch}-${n.program + 1}-${t}`);
+  }
+  const root = POLITICAL_NODES.find((n) => n.id === 'constitution-1-1');
+  assert.deepEqual(politicalSkillCost(root, 0, 400), {
+    credits: 40000,
+    ore: 6000,
+    alloy: 5000,
+    parts: 4000,
+    supplies: 5000,
+    data: 7000,
+  });
+  assert.deepEqual(root.parents, []);
+  assert.deepEqual(POLITICAL_NODES.find((n) => n.id === 'constitution-2-5').parents, [
+    'constitution-2-4',
+    'constitution-1-3',
+  ]);
+  const science = POLITICAL_NODES.find((n) => n.id === 'science-1-1');
+  assert.equal(politicalSkillCost(science, 0, 400).data, 9100);
+});
+
+test('existing learned IDs immediately grant larger regular output including research without rewriting stock', () => {
+  const p = found(),
+    gross = {
+      credits: 1000,
+      ore: 1000,
+      alloy: 1000,
+      parts: 1000,
+      supplies: 1000,
+      data: 1000,
+    };
+  p.politics.unrest = 0;
+  p.politics.learned = [
+    'treasury-1-1',
+    'frontier-1-1',
+    'industry-1-1',
+    'logistics-1-1',
+    'welfare-1-1',
+    'science-1-1',
+  ];
+  const restored = restoreEmpire(JSON.parse(JSON.stringify(p)));
+  assert.ok(restored);
+  const before = structuredClone(restored);
+  assert.deepEqual(politicalYield(restored, 400, gross), {
+    credits: 20,
+    ore: 20,
+    alloy: 20,
+    parts: 20,
+    supplies: 20,
+    data: 20,
+  });
+  assert.deepEqual(restored, before);
+  restored.politics.learned = POLITICAL_NODES.map((n) => n.id);
+  assert.deepEqual(politicalYield(restored, 400, gross), {
+    credits: 2000,
+    ore: 2000,
+    alloy: 2000,
+    parts: 2000,
+    supplies: 2000,
+    data: 2000,
+  });
+});
+
+test('discount cap keeps positive upkeep and bounded mandate/approval even with every reform', () => {
+  const p = found();
+  p.politics.learned = POLITICAL_NODES.map((n) => n.id);
+  const m = politicalModifiers(p);
+  assert.equal(m.efficiency, POLITICAL_MODIFIER_LIMITS.efficiency);
+  assert.equal(m.efficiency, 95);
+  assert.equal(m.mandate, 26.25);
+  assert.equal(m.debate, 10);
+  assert.ok(Math.abs(m.approval - 105) < 1e-9);
+  assert.ok(Math.abs(m.cohesion - 105) < 1e-9);
+  for (const budget of ['austere', 'standard', 'generous']) {
+    p.politics.budget = budget;
+    const cost = politicalUpkeep(p, 400);
+    assert.ok(cost.credits > 0 && cost.parts > 0 && cost.data > 0 && cost.supplies > 0);
+    assert.ok(Object.values(cost).every((v) => v >= 0 && Number.isSafeInteger(v)));
+  }
+  p.politics.mandate = 99;
+  p.colony.cycle++;
+  advancePolitics(p, 400);
+  assert.equal(p.politics.mandate, 100);
+  assert.ok(Object.values(p.politics.approval).every((n) => n >= 0 && n <= 100));
+  assert.ok(restoreEmpire(p));
+});
+
+test('tenfold reforms do not multiply constitution, laws, decree effects or their costs', () => {
+  const p = found();
+  p.politics.constitution = 'directorate';
+  p.politics.laws.tax = 'high';
+  p.politics.laws.economy = 'planned';
+  const base = politicalModifiers(p);
+  assert.equal(base.data, 5);
+  assert.equal(base.credits, 4);
+  assert.equal(base.alloy, 8);
+  assert.equal(base.parts, 8);
+  const price = edictCost('science', 400);
+  const q = cmd(p, { op: 'politicalEdict', edict: 'science', enabled: true });
+  assert.equal(politicalModifiers(q).data, 13);
+  for (const k in price) assert.equal(q.colony.stock[k], p.colony.stock[k] - price[k]);
+  assert.equal(politicalCapacity(p, 400), 480);
+});
+
+test('full parliamentary branch now finishes an eligible reading in one real shift, never on preview', () => {
+  const p = found();
+  p.politics.learned = POLITICAL_NODES.filter((n) => n.branch === 'justice').map((n) => n.id);
+  for (const f in p.politics.approval) p.politics.approval[f] = 80;
+  p.politics.proposal = {
+    axis: 'tax',
+    value: 'low',
+    progress: 0,
+    startedCycle: p.colony.cycle,
+  };
+  const before = structuredClone(p);
+  empireProduction(p, rows());
+  assert.deepEqual(p, before);
+  p.colony.cycle++;
+  advancePolitics(p, 400);
+  assert.equal(p.politics.laws.tax, 'low');
+  assert.equal(p.politics.proposal, undefined);
+  assert.ok(restoreEmpire(p));
+});
+
+test('boosted reform research and resources match forecast, authoritative turns and offline catch-up exactly', () => {
+  const p = found(),
+    r = rows();
+  p.politics.learned = POLITICAL_NODES.map((n) => n.id);
+  p.expansionPaused = true;
+  for (const k in p.colony.stock) p.colony.stock[k] = 10000;
+  while (nextEvent(p.colony).title !== 'Спокойный сектор') p.colony.seed++;
+  const before = structuredClone(p),
+    forecast = empireProduction(
+      p,
+      r.filter((s) => s.owner === user),
+      { rows: r, user },
+    );
+  assert.ok(forecast.policy.data > 0);
+  const turn = (profile, at) =>
+    applyEmpire(
+      profile,
+      { op: 'action', action: { type: 'advance' } },
+      { user, sectors: r, now: at, training: true },
+    ).profile;
+  let manual = turn(p, now);
+  for (const k in p.colony.stock)
+    assert.equal(manual.colony.stock[k] - p.colony.stock[k], forecast.net[k], k);
+  for (let i = 1; i < 4; i++) manual = turn(manual, now + i * SHIFT_MS);
+  const offline = advanceDueEmpire(p, now, now + 3 * SHIFT_MS, {
+    user,
+    sectors: r,
+  });
+  assert.equal(offline.shifts, 4);
+  assert.deepEqual(offline.profile.colony.stock, manual.colony.stock);
+  assert.deepEqual(offline.profile.politics, manual.politics);
+  assert.deepEqual(p, before);
+  assert.ok(restoreEmpire(offline.profile));
 });
