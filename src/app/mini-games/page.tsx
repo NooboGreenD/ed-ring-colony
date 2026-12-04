@@ -116,6 +116,35 @@ export default async function MiniGamesPage() {
             </div>
           </article>
         </li>
+        <li>
+          <article
+            className={`${styles.game} ${styles.detective}`}
+            aria-labelledby="last-train-title"
+          >
+            <div className={`${styles.art} ${styles.trainArt}`} aria-hidden="true">
+              <span className={styles.status}>
+                <i />
+                {t('miniGames.available')}
+              </span>
+              <span className={styles.artLabel}>LAST TRAIN / 02</span>
+            </div>
+            <div className={styles.description}>
+              <span className={styles.eyebrow}>{t('miniGames.detectiveGenre')}</span>
+              <h2 id="last-train-title">{t('miniGames.detectiveTitle')}</h2>
+              <p>{t('miniGames.detectiveDescription')}</p>
+              <ul className={styles.features}>
+                <li>{t('miniGames.detectiveClues')}</li>
+                <li>{t('miniGames.detectiveTime')}</li>
+                <li>{t('miniGames.detectiveSave')}</li>
+              </ul>
+              <Link href="/LastTrain" prefetch={false} className={styles.play}>
+                {t('miniGames.detectivePlay')}
+                <span aria-hidden="true">↗</span>
+              </Link>
+              <small>{t('miniGames.detectiveAccess')}</small>
+            </div>
+          </article>
+        </li>
       </ul>
       <p className={styles.guest}>{t('miniGames.guest')}</p>
     </div>

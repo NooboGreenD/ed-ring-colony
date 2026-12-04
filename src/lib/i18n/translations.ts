@@ -11,6 +11,7 @@ import { planMessageTranslations } from "./planMessages.ts";
 import { carrierJumpTranslations } from "./carrierJumps.ts";
 import { carrierCardTranslations } from "./carrierCard.ts";
 import { carrierCatalogTranslations } from "./carrierCatalog.ts";
+import { miniGamesTranslations } from "./miniGames.ts";
 
 /** Базовый словарь сайта; большие разделы подмешиваются ниже отдельными файлами. */
 const baseTranslations: Record<string, Record<string, string>> = {
@@ -55666,6 +55667,7 @@ const baseTranslations: Record<string, Record<string, string>> = {
  * держим в разных файлах, но `t()` видит их одинаково — по плоскому ключу.
  */
 const sectionTranslations = [
+  miniGamesTranslations,
   loadingPatternTranslations,
   outfittingTranslations,
   outfittingAnalysisTranslations,
