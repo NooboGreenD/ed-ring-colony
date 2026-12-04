@@ -345,7 +345,7 @@ export async function POST(request: Request) {
     // Active fleets and their reserve defence cannot be reassigned while committed to combat.
     if (
       account.profile.operations?.active.length &&
-      !['flotillaMove', 'flotillaCreate', 'flotillaDisband', 'visibility'].includes(command.op)
+      !['flotillaMove', 'flotillaCreate', 'flotillaDisband', 'visibility', 'admiraltyStop', 'admiraltyTransfer'].includes(command.op)
     )
       return json(
         {

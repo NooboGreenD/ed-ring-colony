@@ -33,6 +33,7 @@ await db.exec(readFileSync('supabase/migrations/20261213090000_colonial_administ
 await db.exec(readFileSync('supabase/migrations/20261214090000_colonial_router_ranks.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261215090000_colonial_exploration_relics.sql', 'utf8'));
 await db.exec(readFileSync('supabase/migrations/20261216090000_colonial_fleet_operations.sql', 'utf8'));
+await db.exec(readFileSync('supabase/migrations/20261218090000_colonial_admiralty.sql', 'utf8'));
 const svc = pgliteClient({ db });
 const clock = await import(await bundleFile({ entry: 'src/lib/colonialGalaxyClock.ts' }));
 const now = () => Date.now();
@@ -879,4 +880,54 @@ test('expansion wave SQL accepts researched fifteen-system burst once and reject
  const args={p_world_id:1,p_user:alice,p_expected:account.version,p_world:snap.revision,p_document:next.profile,p_expected_tick:new Date(due).toISOString(),p_next_tick:new Date(next.nextShiftAt).toISOString(),p_sectors:next.sectors};
  const forged=structuredClone(next.profile);forged.skills.expansionBoom=4;assert.ok((await svc.rpc('colonial_world_clock_commit',{...args,p_document:forged})).error);
  const result=await svc.rpc('colonial_world_clock_commit',args);assert.equal(result.error,null);assert.equal(result.data,2);assert.equal((await svc.rpc('colonial_world_clock_commit',args)).data,null);assert.equal((await read()).profile.expansionBoomProgress,0);
+});
+
+test('Admiralty clock: a paid offline patrol arrives, advances real rounds between shifts and clears only neutral pirates atomically', async () => {
+  const {admiraltyFixture,navalCommand}=await import('./helpers/admiraltyFixture.mjs');
+  const {freshOperations,emptyManifest}=await import('../../src/lib/colonialFlotillas.ts');
+  const {restoreEmpire}=await import('../../src/lib/colonialGalaxy.ts');
+  const {nextEvent}=await import('../../src/lib/colonialGame.ts');
+  await reset();
+  const f=admiraltyFixture(alice), start=Date.now()-300000;
+  let p=navalCommand(f.p,{op:'admiraltyProgram',sector:f.home,level:'guard',cycles:6},f.rows,alice,start-1000);
+  for(const resource of ['credits','alloy','parts','supplies'])p=navalCommand(p,{op:'admiraltyTransfer',sector:f.home,resource,amount:10000,mode:'deposit'},f.rows,alice,start-1000);
+  p.operations={...freshOperations(),nextId:2,flotillas:[{id:1,name:'Патруль',ships:{...emptyManifest(),cruiser:8},location:f.home,formation:'screen',commander:null}]};
+  p.admiralty.flotilla=1;
+  while(nextEvent(p.colony).title!=='Спокойный сектор')p.colony.seed++;
+  await seed(alice,p);
+  await db.query('UPDATE colonial_world_sectors SET owner=$1,garrison=5,development=3 WHERE world_id=1 AND id=ANY($2::integer[])',[alice,f.rows.filter(r=>r.owner===alice).map(r=>r.id)]);
+  await tickAt(alice,start);
+  let r=await clock.settleEmpireClock(svc,alice,start,1);
+  assert.equal(r.shifts,1);assert.ok(r.account.profile.operations.flotillas[0].voyage);
+  const arrival=r.account.profile.operations.flotillas[0].voyage.arrivesAt;
+  const beforeCycle=r.account.profile.colony.cycle, beforeBudget=structuredClone(r.account.profile.admiralty.treasury);
+  const due=await db.query('SELECT * FROM colonial_world_due_profiles($1)',[new Date(arrival).toISOString()]);
+  assert.ok(due.rows.some(x=>x.user_id===alice));
+  r=await clock.settleEmpireClock(svc,alice,arrival,1);
+  assert.equal(r.shifts,0);assert.equal(r.account.profile.colony.cycle,beforeCycle);assert.equal(r.account.profile.operations.active.length,1);
+  assert.equal(r.account.profile.admiralty.combat.duel.record.frames.length,0);assert.ok(restoreEmpire(r.account.profile));
+  const nextRound=r.account.profile.admiralty.combat.nextAt;
+  r=await clock.settleEmpireClock(svc,alice,nextRound,1);
+  assert.equal(r.shifts,0);assert.ok(restoreEmpire(r.account.profile));
+  r=await clock.settleEmpireClock(svc,alice,arrival+20000,1);
+  assert.equal(r.shifts,0);assert.equal(r.account.profile.operations.active.length,0);assert.equal(r.account.profile.operations.history[0].result,'victory');
+  assert.equal(r.account.profile.admiralty.treasury.alloy,beforeBudget.alloy);assert.equal(r.account.profile.admiralty.treasury.parts,beforeBudget.parts);
+  assert.ok(r.account.profile.admiralty.treasury.credits<beforeBudget.credits);
+  const target=(await db.query('SELECT owner,version,garrison FROM colonial_world_sectors WHERE world_id=1 AND id=$1',[f.camp])).rows[0];
+  assert.equal(target.owner,null);assert.equal(target.version,2);assert.equal(target.garrison,0);
+  const version=r.account.version, treasury=structuredClone(r.account.profile.admiralty.treasury);
+  const repeat=await clock.settleEmpireClock(svc,alice,arrival+20000,1);
+  assert.equal(repeat.account.version,version);assert.deepEqual(repeat.account.profile.admiralty.treasury,treasury);
+  assert.ok(restoreEmpire(repeat.account.profile));
+});
+
+test('Admiralty SQL rejects a forged neutral clear and zero-shift production with no due naval event', async () => {
+  await reset();const p=freshEmpire();await seed(alice,p);const a=await read();
+  const snap=await clock.galaxySnapshot(svc,1);
+  const result=await svc.rpc('colonial_world_clock_commit',{p_world_id:1,p_user:alice,p_expected:a.version,p_world:snap.revision,p_document:a.profile,p_expected_tick:new Date(a.nextShiftAt).toISOString(),p_next_tick:new Date(a.nextShiftAt).toISOString(),p_sectors:[]});
+  assert.ok(result.error);
+  const forged=structuredClone(a.profile);forged.lastAdvanceAt=a.nextShiftAt;
+  const invalid=await svc.rpc('colonial_world_clock_commit',{p_world_id:1,p_user:alice,p_expected:a.version,p_world:snap.revision,p_document:forged,p_expected_tick:new Date(a.nextShiftAt).toISOString(),p_next_tick:new Date(a.nextShiftAt+SHIFT_MS).toISOString(),p_sectors:[{id:10,owner:null,garrison:0,development:1,shieldUntil:0,version:2}]});
+  assert.ok(invalid.error);
+  assert.equal((await read()).version,a.version);
 });

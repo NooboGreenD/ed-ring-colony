@@ -224,10 +224,12 @@ export default function FleetOperations({
           const route = operationRoute(f.location, selected),
             quote = route ? fleetTravelQuote(profile.fleet ?? freshFleet(), route, f.ships) : null,
             travelling = !!f.voyage,
-            locked = busy || !!f.battle || travelling || !manifestCount(f.ships);
+            automated = profile.admiralty?.flotilla === f.id && !!profile.admiralty.program && profile.colony.cycle <= profile.admiralty.program.end,
+            locked = automated || busy || !!f.battle || travelling || !manifestCount(f.ships);
           return (
             <article className={styles.card} key={f.id}>
               <h3>{f.name}</h3>
+              {automated && <p>Автономный патруль · программа Адмиралтейства. Для ручного управления остановите программу в «Держава → Совет и бюджет».</p>}
               <p>
                 {manifestCount(f.ships)} кораблей ·{' '}
                 {f.battle
@@ -240,7 +242,7 @@ export default function FleetOperations({
                 {Object.entries(f.ships)
                   .filter(([, n]) => n)
                   .map(([k, n]) => `${SHIPS[k as Ship].name}: ${n}`)
-                  .join(' · ') || 'Уничтожена'}
+                  .join(' · ') || (automated ? 'Ожидает пополнения из дока' : 'Уничтожена')}
               </p>
               <button type="button" onClick={() => onMap(f.voyage?.route.at(-1) ?? f.location)}>
                 На карте
@@ -270,7 +272,7 @@ export default function FleetOperations({
               <button
                 type="button"
                 disabled={
-                  busy ||
+                  automated || busy ||
                   travelling ||
                   !!f.battle ||
                   (!!manifestCount(f.ships) && f.location !== base)

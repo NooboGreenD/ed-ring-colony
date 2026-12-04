@@ -66,6 +66,7 @@ export function startCombat(
   targetId: number,
   now: number,
   id: string,
+  funding: 'colony' | 'admiralty' = 'colony',
 ) {
   const p = structuredClone(profile),
     d = defenderProfile ? structuredClone(defenderProfile) : undefined,
@@ -73,6 +74,10 @@ export function startCombat(
     target = rows[targetId],
     pirate = pirateAt(targetId, rows);
   if (!f || !manifestCount(f.ships)) throw Error('Нет боеспособной флотилии.');
+  if (funding === 'colony' && p.admiralty?.flotilla === f.id && p.admiralty.program && p.colony.cycle <= p.admiralty.program.end)
+    throw Error('Сначала остановите программу Адмиралтейства.');
+  const funds = funding === 'admiralty' ? p.admiralty?.treasury : p.colony.stock;
+  if (!funds || (funding === 'admiralty' && (target?.owner || !pirate))) throw Error('Автоматический бюджет разрешён только против пиратов.');
   if (f.voyage || f.battle || f.location !== targetId)
     throw Error('Сначала прилетите этой флотилией непосредственно в систему цели.');
   if (!target || target.owner === user || (!target.owner && !pirate))
@@ -87,16 +92,16 @@ export function startCombat(
     ),
     penalty = supported ? 0 : 0.35;
   const cost = manifestCount(f.ships) * (supported ? 2 : 3);
-  if (p.colony.stock.supplies < cost || p.colony.stock.credits < 80)
+  if (funds.supplies < cost || funds.credits < 80)
     throw Error('Нужно 80 кредитов и 2 снабжения на корабль (3 вне поддержки колоний).');
   if (target.owner) {
-    if (p.colony.stock.alloy < 10 || p.colony.stock.parts < 8)
+    if (funds.alloy < 10 || funds.parts < 8)
       throw Error('Для штурма нужны 10 сплавов и 8 компонентов.');
-    p.colony.stock.alloy -= 10;
-    p.colony.stock.parts -= 8;
+    funds.alloy -= 10;
+    funds.parts -= 8;
   }
-  p.colony.stock.supplies -= cost;
-  p.colony.stock.credits -= 80;
+  funds.supplies -= cost;
+  funds.credits -= 80;
   const enemy = freshFleet(),
     defenders =
       d?.operations?.flotillas.filter(

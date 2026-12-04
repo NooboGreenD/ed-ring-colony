@@ -1,4 +1,15 @@
 import {
+  applyAdmiraltyCommand,
+  advanceAdmiraltyShift,
+  settleAdmiraltyEvents,
+} from './colonialAdmiralty.ts';
+import {
+  validAdmiralty,
+  isAdmiraltyCommand,
+  type Admiralty,
+  type AdmiraltyCommand,
+} from './colonialAdmiraltyRules.ts';
+import {
   validStateMegas,
   reconcileStateMegas,
   applyMegaCommand,
@@ -265,6 +276,7 @@ export type Empire = {
   fleet?: Fleet;
   exploration?: Exploration;
   operations?: Operations;
+  admiralty?: Admiralty;
   relayRemainder?: Partial<Stock>;
   administrationProgress?: number;
   expansionProgress?: number;
@@ -317,6 +329,7 @@ export type GalaxyWorld = {
   serverTime: number;
 };
 export type EmpireCommand =
+  | AdmiraltyCommand
   | MegaCommand
   | PoliticalCommand
   | {
@@ -491,6 +504,7 @@ export function restoreEmpire(raw: unknown): Empire | null {
       !validExpeditions(p.expeditions) ||
       !validExploration(p.exploration) ||
       !validOperations(p.operations) ||
+      !validAdmiralty(p) ||
       !validAchievementProgress(p.achievementProgress)
     )
       return null;
@@ -1010,7 +1024,10 @@ export function applyEmpire(
   };
   settleOperations(n, now);
   reconcileStateMegas(n, sectors.filter((s) => s.owner === user));
-  if (isMegaCommand(c)) {
+  if (isAdmiraltyCommand(c)) {
+    message = applyAdmiraltyCommand(n, c, sectors.filter(s => s.owner === user));
+    log(message);
+  } else if (isMegaCommand(c)) {
     message = applyMegaCommand(n, c, sectors.filter((s) => s.owner === user));
     log(message);
   } else if (
@@ -1075,6 +1092,8 @@ export function applyEmpire(
   } else if (c.op === 'flotillaMove' || c.op === 'flotillaDisband' || c.op === 'flotillaBattle') {
     const f = n.operations?.flotillas.find((r) => r.id === c.id);
     if (!f) throw Error('Флотилия не найдена.');
+    if (n.admiralty?.flotilla === f.id && n.admiralty.program && n.colony.cycle <= n.admiralty.program.end)
+      throw Error('Сначала остановите программу Адмиралтейства для ручного управления патрулём.');
     if (f.battle || f.voyage) throw Error('Флотилия уже в полёте или в бою.');
     if (c.op === 'flotillaBattle')
       throw Error('Боевая операция запускается только через серверный боевой контроллер.');
@@ -1200,6 +1219,7 @@ export function applyEmpire(
         advancePolitics(n, owned.length);
       }
       advanceStateMegas(n, owned);
+      advanceAdmiraltyShift(n, sectors, user, now, shipyardOperational(industryColony(p)));
       advanceScouts(n, sectors, user, shipyardOperational(industryColony(p)));
       message = `Смена ${n.colony.cycle}. Доход форпостов: ${owned.length}.`;
     }
@@ -1239,7 +1259,7 @@ export function applyEmpire(
     if (!shipyardOperational(industryColony(n)))
       throw Error('Нужна работающая верфь, энергия, сырьё и целостность от 40%.');
     if (
-      n.fleet.queue.length >= 3 ||
+      (n.fleet.queue.length + (n.admiralty?.dock ? 1 : 0)) >= 3 ||
       n.fleet.ships[c.ship] +
         n.fleet.queue.filter((q) => q.ship === c.ship).reduce((v, q) => v + q.quantity, 0) +
         c.quantity >
@@ -1745,7 +1765,17 @@ export function advanceDueEmpire(
     throw Error('Некорректные часы смены.');
   let rows = context.sectors.map((s) => ({ ...s }));
   const changes = new Map<number, SectorState>();
+  const settleNavy = (at: number) => {
+    if (!p.admiralty) return;
+    const settled = settleAdmiraltyEvents(p, rows, context.user, at);
+    p = settled.profile;
+    for (const row of settled.sectors) {
+      rows[row.id] = row;
+      changes.set(row.id, row);
+    }
+  };
   while (next <= now && shifts < limit) {
+    settleNavy(next);
     p = settleExpeditionReturns(p, next).profile;
     const administrator = administratorStatus(
       p,
@@ -1846,6 +1876,7 @@ export function advanceDueEmpire(
         for (const id of [...candidates].sort((a, b) => a - b)) {
           if (
             rows[id].owner ||
+            changes.get(id)?.owner === null ||
             GALAXY[id].gateway ||
             RELIC_IDS.includes(id) ||
             GALAXY_NEIGHBORS[id].some((n) => rows[n].owner && rows[n].owner !== context.user)
@@ -1894,9 +1925,12 @@ export function advanceDueEmpire(
     shifts++;
     next += SHIFT_MS;
   }
-  if (next > now) p = settleExpeditionReturns(p, now).profile;
+  if (next > now) {
+    settleNavy(now);
+    p = settleExpeditionReturns(p, now).profile;
+  }
   if (p.fleet) settleFleetVoyage(p.fleet, now);
-  settleOperations(p, now);
+  if (next > now) settleOperations(p, now);
   return {
     profile: p,
     nextShiftAt: next,

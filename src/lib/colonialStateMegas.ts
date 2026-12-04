@@ -1,3 +1,4 @@
+import { fundAdmiraltyCycle } from './colonialAdmiraltyRules.ts';
 import { dysonOutput } from './colonialMegastructures.ts';
 import type { Empire, SectorState } from './colonialGalaxy.ts';
 import type { Stock, Resource } from './colonialGame.ts';
@@ -692,6 +693,13 @@ export function advanceStateMegas(
       continue;
     }
     status('operational');
+    if (s.type === 'admiralty') {
+      const allocation = fundAdmiraltyCycle(p, id);
+      for (const k of MEGA_RESOURCES) {
+        cost[k] += allocation[k] ?? 0;
+        report.cost[k] += allocation[k] ?? 0;
+      }
+    }
     const network = GALAXY_NEIGHBORS[id].filter((id) => ownIds.has(id)).length,
       factor = 1 + 0.03 * megaRank(s, 'network') * Math.min(network, 6),
       output = megaRank(s, 'output');

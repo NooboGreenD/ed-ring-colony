@@ -26,6 +26,7 @@ import {
   councilFundsReason,
 } from '@/lib/colonialCouncilView';
 import ResourceIcon from './ResourceIcon';
+import AdmiraltyPanel from './AdmiraltyPanel';
 import { RealmIcon, RealmMeter } from './RealmDashboard';
 import styles from './CouncilBudget.module.css';
 const fmt = (n: number) => n.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
@@ -60,11 +61,13 @@ function Reasons({ items, ready }: { items: (string | null)[]; ready?: string })
 export default function CouncilBudget({
   profile: p,
   systems,
+  sectors = [],
   busy,
   onCommand,
 }: {
   profile: Empire;
   systems: number;
+  sectors?: import('@/lib/colonialGalaxy').PublicSector[];
   busy: boolean;
   onCommand: (c: EmpireCommand) => void;
 }) {
@@ -137,6 +140,7 @@ export default function CouncilBudget({
           ['budget', 'Бюджет'],
           ['laws', 'Законы'],
           ['edicts', 'Указы'],
+          ['navy', 'Флот'],
         ].map(([id, name], i) => (
           <a key={id} href={`#council-${id}`}>
             <span>0{i + 1}</span>
@@ -680,6 +684,7 @@ export default function CouncilBudget({
           ))}
         </ol>
       </details>
+      <AdmiraltyPanel profile={p} sectors={sectors} busy={busy} onCommand={onCommand} />
     </section>
   );
 }

@@ -1,0 +1,144 @@
+.panel {
+  min-width: 0;
+  padding: 20px;
+  margin: 20px 0;
+  border: 1px solid #47677f;
+  border-radius: 14px;
+  background: radial-gradient(ellipse at top right, #28486466, transparent 65%), #122330;
+  color: #cbd9e4;
+}
+.panel header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.panel header > svg {
+  color: #92c0df;
+  flex-shrink: 0;
+}
+.panel header > div {
+  flex: 1;
+}
+.panel h3,
+.panel h4 {
+  margin: 6px 0;
+  color: #e2cba0;
+}
+.panel p,
+.panel li {
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.panel small {
+  display: block;
+  color: #9eb5c8;
+  font-size: 10px;
+  line-height: 1.6;
+}
+.panel header > b {
+  font-size: 10px;
+  color: #98cbb6;
+}
+.stats,
+.treasury {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+.treasury {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.stats > div,
+.treasury > div {
+  padding: 10px;
+  background: #0b1a26;
+  border: 1px solid #344c5e;
+  border-radius: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.stats strong {
+  display: block;
+  font-size: 12px;
+}
+.treasury b {
+  color: #a5d1e9;
+  font-size: 16px;
+}
+.status {
+  border-left: 3px solid #8db8d9;
+  padding: 8px 12px;
+  background: #0b1925;
+}
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0;
+}
+.controls label {
+  display: grid;
+  flex: 1 1 160px;
+  gap: 6px;
+  min-width: 0;
+  color: #adc1d0;
+  font-size: 11px;
+}
+.panel input,
+.panel select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 9px;
+  color: #dae6f0;
+  background: #0e1c29;
+  border: 1px solid #42617a;
+  border-radius: 6px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+.panel button {
+  padding: 10px 14px;
+  border-radius: 7px;
+  border: 1px solid #557993;
+  background: #233d52;
+  color: #d7e7f2;
+  cursor: pointer;
+  white-space: normal;
+}
+.panel button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.panel :is(button, input, select, summary):focus-visible {
+  outline: 2px solid #e3c78b;
+  outline-offset: 3px;
+}
+.panel details {
+  margin-top: 12px;
+}
+.panel summary {
+  cursor: pointer;
+  color: #c5b38e;
+}
+@media (max-width: 600px) {
+  .panel {
+    padding: 12px;
+  }
+  .stats {
+    grid-template-columns: 1fr;
+  }
+  .treasury {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .actions > button {
+    flex: 1 1 150px;
+  }
+}

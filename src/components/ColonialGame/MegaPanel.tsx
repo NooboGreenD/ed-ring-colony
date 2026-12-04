@@ -36,6 +36,7 @@ import {
 import { GALAXY_NEIGHBORS } from '@/lib/colonialGalaxyMap';
 import { POLITICAL_BRANCHES } from '@/lib/colonialPoliticsCatalog';
 import MegaIcon from './MegaIcon';
+import AdmiraltyPanel from './AdmiraltyPanel';
 import styles from './MegaPanel.module.css';
 const labels: Record<Resource, string> = {
   credits: 'Кредиты',
@@ -217,6 +218,7 @@ export default function MegaPanel({
               номеру системы. Наибольший выпуск не гарантирован без входных ресурсов.
             </small>
           </div>
+          {site.ready && site.type === 'admiralty' && <AdmiraltyPanel profile={profile} sectors={sectors} busy={busy} onCommand={send} host={target.id} />}
           {site.ready && (
             <>
               <div className={styles.controls}>
