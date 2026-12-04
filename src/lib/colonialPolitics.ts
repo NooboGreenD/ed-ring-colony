@@ -4,6 +4,7 @@ import type { Stock } from './colonialGame.ts';
 import {
   POLITICAL_NODE_BY_ID,
   POLITICAL_EXPANSION_BP,
+  POLITICAL_MODIFIER_LIMITS,
   POLITICAL_RESOURCES,
   politicalSkillCost,
   type PoliticalEffect,
@@ -356,12 +357,13 @@ export function politicalModifiers(p: Pick<Empire, 'politics'>) {
   for (const e of s.edicts)
     if (e.until > 0)
       out[EDICTS[e.id].effect] += e.id === 'frontier' ? 80 : e.id === 'relief' ? 12 : 8;
-  for (const k of POLITICAL_RESOURCES) out[k] = Math.min(20, out[k]);
-  out.efficiency = Math.min(25, out.efficiency);
-  out.approval = Math.min(15, out.approval);
-  out.cohesion = Math.min(15, out.cohesion);
-  out.debate = Math.min(1, Math.round(out.debate * 1e6) / 1e6);
-  out.mandate = Math.min(3, out.mandate);
+  for (const k of POLITICAL_RESOURCES)
+    out[k] = Math.min(POLITICAL_MODIFIER_LIMITS.resource, out[k]);
+  out.efficiency = Math.min(POLITICAL_MODIFIER_LIMITS.efficiency, out.efficiency);
+  out.approval = Math.min(POLITICAL_MODIFIER_LIMITS.approval, out.approval);
+  out.cohesion = Math.min(POLITICAL_MODIFIER_LIMITS.cohesion, out.cohesion);
+  out.debate = Math.min(POLITICAL_MODIFIER_LIMITS.debate, Math.round(out.debate * 1e6) / 1e6);
+  out.mandate = Math.min(POLITICAL_MODIFIER_LIMITS.mandate, out.mandate);
   if (s.constitution === 'directorate') out.data += 5;
   if (s.laws.tax === 'high') out.credits += 12;
   if (s.laws.tax === 'low') out.credits -= 8;
@@ -387,7 +389,7 @@ export function politicalCapacityBreakdown(p: Empire, systems = REALM_SYSTEMS_RE
       ? 0
       : s.laws.rights === 'autonomy' ? 80 : s.laws.rights === 'centralized' ? -40 : 0,
     basisPoints = !s ? 0 : Math.min(
-      8750,
+      POLITICAL_MODIFIER_LIMITS.expansionBasisPoints,
       [...new Set(s.learned)].reduce((sum, id) => {
         const node = POLITICAL_NODE_BY_ID.get(id);
         return sum + (node ? POLITICAL_EXPANSION_BP[node.branch] ?? 0 : 0);

@@ -87,6 +87,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: '/squadrons', translation: 'nav.squadrons', icon: <IconPlane size={iconSize} className="sidebar-icon" /> },
       { href: '/projects', translation: 'nav.projects', icon: <IconProjects size={iconSize} className="sidebar-icon" /> },
+      { href: '/mini-games', translation: 'nav.miniGames', icon: <IconStar size={iconSize} className="sidebar-icon" /> },
       { href: '/cg', translation: 'nav.communityGoals', icon: <IconStar size={iconSize} className="sidebar-icon" /> },
       // Каталог носителей — тем же значком, что и слой «Авианосцы» на карте:
       // пилот узнаёт раздел по силуэту, а не по подписи.

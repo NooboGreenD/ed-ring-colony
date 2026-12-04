@@ -16,6 +16,8 @@ import {
   POLITICAL_NODE_BY_ID,
   politicalSkillCost,
   POLITICAL_EXPANSION_BP,
+  POLITICAL_MODIFIER_LIMITS,
+  REFORM_BONUS_MULTIPLIER,
 } from '@/lib/colonialPoliticsCatalog';
 import {
   REALM_COLORS,
@@ -407,9 +409,9 @@ export default function PoliticsPanel({
         <summary>Административная ёмкость · {capacity.total} систем · как расширить</summary>
         <p>Основа {capacity.base} + институты и указы {capacity.institutions} + права колоний {capacity.rights}
           {' '}+ территориальное управление {capacity.expansion}.</p>
-        <p>Каждая реформа государственного устройства покрывает ещё 2% расширения, представительства колоний — 0,5%.
+        <p>Каждая реформа государственного устройства добавляет ёмкость на {(POLITICAL_EXPANSION_BP.constitution / 100).toLocaleString('ru-RU')}% расширения, представительства колоний — на {(POLITICAL_EXPANSION_BP.frontier / 100).toLocaleString('ru-RU')}%.
           Покрытие: {(capacity.basisPoints / 100).toLocaleString('ru-RU')}% × {capacity.expansionSystems} систем сверх первых {REALM_SYSTEMS_REQUIRED},
-          с округлением вниз. Максимум — 87,5%. Учитываются только текущие собственные системы, не пустые области влияния.</p>
+          с округлением вниз. Максимум — {(POLITICAL_MODIFIER_LIMITS.expansionBasisPoints / 100).toLocaleString('ru-RU')}%. Это административная ёмкость: она может превышать число систем. Учитываются только текущие собственные системы, не пустые области влияния.</p>
         <p>При расширении на 100 систем ёмкость составит {politicalCapacity(profile, owned.length + 100)}.
           Потеря систем уменьшает территориальный бонус, но не удаляет принятые реформы. Склад ресурсов не меняется.</p>
         <div className={styles.row}>
@@ -658,10 +660,13 @@ export default function PoliticsPanel({
                       ? 'Нужна легитимность 30'
                       : 'Принять реформу'}
               </button>
-              <p>
-                Пределы: +20% выпуска от институтов и указов на ресурс; экономия содержания ≤25%,
-                доверие и устойчивость ≤15, мандат ≤3, ускорение чтений ≤1. Законы и конституция
-                учитываются отдельно.
+              <p data-reform-limits>
+                Базовые бонусы реформ усилены ×{REFORM_BONUS_MULTIPLIER}, в том числе у уже принятых.
+                Пределы: +{POLITICAL_MODIFIER_LIMITS.resource}% выпуска от институтов и указов на ресурс;
+                экономия содержания ≤{POLITICAL_MODIFIER_LIMITS.efficiency}% (расходы не становятся отрицательными),
+                доверие и устойчивость ≤{POLITICAL_MODIFIER_LIMITS.approval},
+                мандат ≤{POLITICAL_MODIFIER_LIMITS.mandate}, ускорение чтений ≤{POLITICAL_MODIFIER_LIMITS.debate}.
+                Шкалы доверия и мандата остаются 0–100. Законы, конституция и указы не умножаются.
               </p>
             </aside>
           </div>
