@@ -8,7 +8,7 @@ import { translations, SUPPORTED_LOCALES } from '../../src/lib/i18n/translations
 const catalogue = await import(
   await bundleFile({
     entry: 'src/app/mini-games/page.tsx',
-    external: ['react', 'react-dom/server'],
+    external: ['react', 'react-dom/server', '/last-train/*'],
     stubs: {
       'next/link': `import React from 'react'; export default function Link({children,prefetch,...props}) {return React.createElement('a',props,children);}`,
       '@/lib/i18n/server': `export async function getServerI18n(){return {t:globalThis.miniGameTranslate};}`,
@@ -30,6 +30,9 @@ test('mini-games catalogue renders a real launch link and metadata in every supp
     globalThis.miniGameTranslate = (key) => translations[locale][key];
     const html = renderToStaticMarkup(await catalogue.default());
     assert.match(html, /href="\/ColonialGame"/);
+    assert.match(html, /href="\/LastTrain"/);
+    assert.match(html, /aria-labelledby="last-train-title"/);
+    assert.ok(html.includes(translations[locale]['miniGames.detectiveAccess']));
     assert.match(html, /<article[^>]*aria-labelledby="colonial-game-title"/);
     assert.ok(html.includes(translations[locale]['miniGames.title']));
     const metadata = await catalogue.generateMetadata();
@@ -43,6 +46,9 @@ test('catalogue is discoverable from shared navigation and does not initialize g
   const sidebar = readFileSync('src/components/Sidebar.tsx', 'utf8');
   assert.match(sidebar, /href: '\/mini-games', translation: 'nav\.miniGames'/);
   const page = readFileSync('src/app/mini-games/page.tsx', 'utf8');
-  assert.doesNotMatch(page, /import .*GalaxyGame|supabase|fetch\(|setInterval\(/);
+  assert.doesNotMatch(
+    page,
+    /import .*GalaxyGame|import .*LastTrain|supabase|fetch\(|setInterval\(/,
+  );
   assert.match(page, /prefetch=\{false\}/);
 });

@@ -27,6 +27,8 @@
   color: #a7bac6;
 }
 .games {
+  display: grid;
+  gap: 28px;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -190,4 +192,19 @@
     bottom: 16px;
     left: 18px;
   }
+}
+
+.detective {
+  background: linear-gradient(120deg, #242b20, #192019);
+  border-color: #616047;
+}
+.trainArt {
+  background:
+    linear-gradient(0deg, #111a11b0, transparent 60%),
+    url('/last-train/night-express.jpg') 32% center / cover;
+}
+.detective .features li {
+  border-color: #535d45;
+  background: #2b3527;
+  color: #c1c8af;
 }
