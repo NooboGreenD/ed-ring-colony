@@ -52,7 +52,10 @@ export async function settleEmpireClock(svc: Service, user: string, now = Date.n
   for (let attempt = 0; attempt < 3; attempt++) {
     const account = await clockAccount(svc, user, worldId);
     if (!account) return { account: null, shifts: 0 };
-    if (account.nextShiftAt > now) {
+    const navy = account.profile.admiralty;
+    const navyFleet = account.profile.operations?.flotillas.find(f => f.id === navy?.flotilla);
+    const navalDue = !!navy && ((navy.combat?.nextAt ?? Infinity) <= now || (navyFleet?.voyage?.arrivesAt ?? Infinity) <= now);
+    if (account.nextShiftAt > now && !navalDue) {
       const arrival = settleExpeditionReturns(structuredClone(account.profile), now);
       const fleetArrived = arrival.profile.fleet
         ? settleFleetVoyage(arrival.profile.fleet, now)

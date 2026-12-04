@@ -99,9 +99,9 @@ function tick(p, r = rows()) {
     r.filter((s) => s.owner === user),
   );
 }
-test('seven independently themed 50-node trees have reachable dependencies and rising six-resource prices', () => {
-  assert.equal(MEGA_SKILLS.length, 350);
-  assert.equal(new Set(MEGA_SKILLS.map((n) => n.id)).size, 350);
+test('eight independently themed 50-node trees have reachable dependencies and rising six-resource prices', () => {
+  assert.equal(MEGA_SKILLS.length, 400);
+  assert.equal(new Set(MEGA_SKILLS.map((n) => n.id)).size, 400);
   for (const type of Object.keys(MEGA_TYPES)) {
     const seen = new Set();
     for (const n of MEGA_SKILLS.filter((n) => n.type === type)) {

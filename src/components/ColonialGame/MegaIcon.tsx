@@ -8,6 +8,7 @@ export default function MegaIcon({ type, size = 24 }: { type: MegaType; size?: n
       'M12 8V3m0 13v5M8 12H3m13 0h5M8 8L5 5m11 3 3-3M8 16l-3 3m11-3 3 3M8 8h8v8H8z',
     tourism: 'M3 21h18M6 21V9h12v12M9 9V5h6v4m-6 4h1m4 0h1m-6 4h1m4 0h1M10 21v-3h4v3',
     research: 'M9 3h6m-5 0v7L3 21h18l-7-11V3M7 15h10m-7 3h1m3 0h1',
+    admiralty: 'M12 2v14m-4-9h8M5 12H2c0 6 4 9 10 10 6-1 10-4 10-10h-3M8 18l4 4 4-4',
     foundry: 'M3 21V11l6 3V8l6 4V3h4l2 18H3zm3-3h2m3 0h2m3 0h2',
   };
   return (

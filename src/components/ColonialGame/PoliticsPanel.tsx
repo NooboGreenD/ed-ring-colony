@@ -692,7 +692,7 @@ export default function PoliticsPanel({
           </div>
         </>
       ) : tab === 'council' ? (
-        <CouncilBudget profile={profile} systems={owned.length} busy={busy} onCommand={onCommand} />
+        <CouncilBudget profile={profile} sectors={sectors} systems={owned.length} busy={busy} onCommand={onCommand} />
       ) : null}
     </section>
   );
