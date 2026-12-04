@@ -34,6 +34,8 @@ import {
   politicalNodePosition,
 } from '@/lib/colonialPoliticsCatalog';
 import styles from './Politics.module.css';
+import ParliamentChamber from './ParliamentChamber';
+import { PARLIAMENT } from '@/lib/colonialParliamentLayout';
 
 class Boundary extends Component<
   { children: ReactNode; onFailure: () => void },
@@ -99,7 +101,7 @@ function Nodes({
     for (const n of POLITICAL_NODES) {
       if (!visible.has(n.id)) continue;
       const positions = groups[reformVisualState(n, learned)];
-      if (!n.parents.length) positions.push(0, 0, 0, ...politicalNodePosition(n));
+      if (!n.parents.length) positions.push(0, 0, -8, ...politicalNodePosition(n));
       for (const id of n.parents)
         positions.push(
           ...politicalNodePosition(n),
@@ -126,10 +128,7 @@ function Nodes({
   useEffect(() => () => lines.forEach((line) => line.geometry.dispose()), [lines]);
   return (
     <>
-      <mesh>
-        <icosahedronGeometry args={[2.4, 1]} />
-        <meshBasicMaterial color="#d8bd8b" wireframe />
-      </mesh>
+      <ParliamentChamber visibleIds={visibleIds} selected={selected} />
       {lines.map(({ state, geometry }) => (
         <lineSegments key={state} geometry={geometry}>
           <lineBasicMaterial
@@ -138,26 +137,6 @@ function Nodes({
             opacity={state === 'learned' ? 0.65 : state === 'available' ? 0.42 : 0.16}
           />
         </lineSegments>
-      ))}
-      <mesh rotation={[-Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[10, 0.08, 8, 80]} />
-        <meshBasicMaterial color="#dec58f" />
-      </mesh>
-      {POLITICAL_BRANCHES.map((b, i) => !POLITICAL_NODES.some(n => n.branch === b.id && visible.has(n.id)) ? null : (
-        <Html
-          key={b.id}
-          position={[Math.cos((i * Math.PI) / 6) * 49, 12, Math.sin((i * Math.PI) / 6) * 49]}
-          center
-          style={{
-            pointerEvents: 'none',
-            whiteSpace: 'nowrap',
-            fontSize: 11,
-            color: b.color,
-            opacity: branch === 'all' || branch === b.id ? 1 : 0.3,
-          }}
-        >
-          {b.name}
-        </Html>
       ))}
       {POLITICAL_NODES.map((n) => {
         if (!visible.has(n.id)) return null;
@@ -249,30 +228,30 @@ function Nodes({
 }
 function CameraRig({ target }: { target: { id: string } | null }) {
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
-  const { camera, invalidate } = useThree();
+  const { camera, invalidate, size } = useThree();
   useEffect(() => {
-    if (!target || !controls.current) return;
-    const node = POLITICAL_NODE_BY_ID.get(target.id);
+    if (!controls.current) return;
+    const node = POLITICAL_NODE_BY_ID.get(target?.id ?? '');
     const point = node ? new Vector3(...politicalNodePosition(node)) : new Vector3();
     controls.current.target.copy(point);
-    // Look across the branch, not along its radial tiers or vertical institution ribs.
+    // Look across the section, not along its radial tiers or institution seats.
     // This keeps neighbouring badges from stacking directly over the selected one.
     const radial = Math.hypot(point.x, point.z) || 1;
     const offset = node
       ? new Vector3((-point.z / radial) * 24, 12, (point.x / radial) * 24)
-      : new Vector3(10, 70, 80);
+      : new Vector3(...PARLIAMENT.overview).multiplyScalar(Math.max(1, 1.38 / (size.width / size.height)));
     camera.position.copy(point).add(offset);
     camera.lookAt(point);
     controls.current.update();
     invalidate();
-  }, [target, camera, invalidate]);
+  }, [target, camera, invalidate, size.width, size.height]);
   return (
     <OrbitControls
       ref={controls}
       makeDefault
       minDistance={14}
-      maxDistance={170}
-      maxPolarAngle={Math.PI * 0.85}
+      maxDistance={360}
+      maxPolarAngle={Math.PI * 0.48}
     />
   );
 }
@@ -321,7 +300,7 @@ export default function PoliticsScene({
       </div>
       <Canvas
         frameloop="demand"
-        camera={{ position: [10, 70, 80], fov: 55, near: 0.1, far: 500 }}
+        camera={{ position: PARLIAMENT.overview, fov: 55, near: 0.1, far: 500 }}
         dpr={[1, 1.5]}
         gl={{ antialias: true }}
         onCreated={({ gl }) => {
