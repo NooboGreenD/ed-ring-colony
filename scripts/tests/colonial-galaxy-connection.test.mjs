@@ -52,3 +52,26 @@ test('aborting a read releases the caller even if session-token resolution stall
     /unavailable/,
   );
 });
+
+test('profile CHECK diagnostic recognizes only fixed names and never discloses failing rows', () => {
+  const secret = 'private-document-user-token';
+  for (const table of ['game', 'world']) {
+    assert.deepEqual(
+      galaxyReadDiagnostic('clock', {
+        code: '23514',
+        message: `new row for relation "colonial_world_profiles" violates check constraint "colonial_${table}_profiles_document_check"`,
+        details: `Failing row contains ${secret}`,
+      }),
+      { operation: 'galaxy-read', stage: 'clock', code: '23514', reason: 'PROFILE_DOCUMENT_CHECK' },
+    );
+  }
+  for (const error of [
+    { code: '23514', message: `violates check constraint "${secret}"`, details: secret },
+    { code: 'P0001', message: 'violates check constraint "colonial_game_profiles_document_check"' },
+    { code: '23514', message: secret, constraint: secret },
+  ]) {
+    const result = galaxyReadDiagnostic('clock', error);
+    assert.equal(result.reason, undefined);
+    assert.ok(!JSON.stringify(result).includes(secret));
+  }
+});

@@ -21,7 +21,20 @@ export function galaxyReadDiagnostic(stage: string, error: unknown) {
     typeof candidate === 'string' && /^(?:[0-9A-Z]{5}|PGRST\d{3})$/.test(candidate)
       ? candidate
       : 'UNKNOWN';
-  return { operation: 'galaxy-read', stage, code };
+  // PostgreSQL/PostgREST puts the constraint name in message, but details may
+  // contain the entire failing row. Only recognize this fixed schema-owned name;
+  // never log the raw message, row, or an arbitrary constraint supplied by an error.
+  const message = error && typeof error === 'object' && 'message' in error ? error.message : null;
+  const profileSize =
+    code === '23514' &&
+    typeof message === 'string' &&
+    /violates check constraint "colonial_(?:game|world)_profiles_document_check"/.test(message);
+  return {
+    operation: 'galaxy-read',
+    stage,
+    code,
+    ...(profileSize ? { reason: 'PROFILE_DOCUMENT_CHECK' } : {}),
+  };
 }
 
 /** Also bounds session-token lookup, which does not itself consume the fetch signal. */
