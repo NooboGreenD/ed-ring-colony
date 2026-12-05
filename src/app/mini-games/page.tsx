@@ -255,6 +255,12 @@ export default async function MiniGamesPage() {
             </div>
           </article>
         </li>
+        <li>
+          <article className={`${styles.game} ${styles.commandGame}`} aria-labelledby="frontier-command-title">
+            <div className={`${styles.art} ${styles.commandArt}`} aria-hidden="true"><svg viewBox="0 0 560 340" fill="none"><defs><radialGradient id="command-catalogue-planet" cx=".3" cy=".2"><stop stopColor="#96bcc8"/><stop offset=".45" stopColor="#37546c"/><stop offset="1" stopColor="#0d1b2d"/></radialGradient></defs><ellipse cx="300" cy="170" rx="235" ry="95" stroke="#b18e5c" strokeOpacity=".3" transform="rotate(-25 300 170)"/><circle cx="100" cy="340" r="162" fill="url(#command-catalogue-planet)"/><circle cx="100" cy="340" r="165" stroke="#85b7ce" strokeOpacity=".3"/><path d="m90 130 150-65 170 65 70-70m-240 5 15 130 155-65" stroke="#c2a273" strokeOpacity=".35" strokeDasharray="4 7"/>{[[90,130],[240,65],[410,130],[480,60],[255,195]].map(([x,y])=><g key={x}><circle cx={x} cy={y} r="15" stroke="#e8ba7e" strokeOpacity=".3"/><circle cx={x} cy={y} r="3" fill="#efc185"/></g>)}<g transform="translate(330 220) rotate(-20)"><path d="m66 0-40-20-20-45-24 19-37-6 9 33-13 19 13 19-9 33 37-6 24 19 20-45Z" fill="#476576" stroke="#a3cbd0"/><path d="m58 0-76-24 18 24-18 24Z" fill="#87a3b0"/><path d="M-47-15h-30m30 30h-30" stroke="#88d9e7" strokeWidth="5"/><path d="m20 0-28-7v14Z" fill="#b8efe2"/></g><path d="m183 222-43-21 7 17-9 4 9 4-7 17Z" fill="#6f8c9a" stroke="#a6c5c8"/><path d="m445 284-43-21 7 17-9 4 9 4-7 17Z" fill="#6f8c9a" stroke="#a6c5c8"/><path d="M25 25h30m-30 0v30m510-30h-30m30 0v30" stroke="#cfa66f" strokeOpacity=".5"/></svg><span className={styles.status}><i/>{t('miniGames.available')}</span><span className={styles.artLabel}>FRONTIER COMMAND / CAMPAIGN 01</span></div>
+            <div className={styles.description}><span className={styles.eyebrow}>{t('miniGames.commandGenre')}</span><h2 id="frontier-command-title">{t('miniGames.commandTitle')}</h2><p>{t('miniGames.commandDescription')}</p><ul className={styles.features}><li>{t('miniGames.commandScale')}</li><li>{t('miniGames.commandCampaign')}</li><li>{t('miniGames.commandSave')}</li></ul><Link href="/FrontierCommand" prefetch={false} className={styles.play}>{t('miniGames.commandPlay')}<span aria-hidden="true">↗</span></Link><small>{t('miniGames.commandAccess')}</small></div>
+          </article>
+        </li>
       </ul>
       <p className={styles.guest}>{t('miniGames.guest')}</p>
     </div>

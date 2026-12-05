@@ -33,6 +33,9 @@ test('mini-games catalogue renders a real launch link and metadata in every supp
     assert.match(html, /href="\/LastTrain"/);
     assert.match(html, /href="\/QuietStep"/);
     assert.match(html, /href="\/EmergencyCircuit"/);
+    assert.match(html, /href="\/FrontierCommand"/);
+    assert.match(html, /aria-labelledby="frontier-command-title"/);
+    assert.ok(html.includes(translations[locale]["miniGames.commandAccess"]));
     assert.match(html, /aria-labelledby="emergency-circuit-title"/);
     assert.ok(html.includes(translations[locale]['miniGames.powerAccess']));
     assert.match(html, /aria-labelledby="quiet-step-title"/);
@@ -54,7 +57,7 @@ test('catalogue is discoverable from shared navigation and does not initialize g
   const page = readFileSync('src/app/mini-games/page.tsx', 'utf8');
   assert.doesNotMatch(
     page,
-    /import .*GalaxyGame|import .*LastTrain|import .*QuietStep|import .*EmergencyCircuit|supabase|fetch\(|setInterval\(/,
+    /import .*GalaxyGame|import .*LastTrain|import .*QuietStep|import .*EmergencyCircuit|import .*FrontierCommand|supabase|fetch\(|setInterval\(/,
   );
   assert.match(page, /prefetch=\{false\}/);
 });
