@@ -14,6 +14,7 @@ import { carrierCatalogTranslations } from "./carrierCatalog.ts";
 import { miniGamesTranslations } from "./miniGames.ts";
 import { quietStepTranslations } from "./quietStep.ts";
 import { emergencyCircuitTranslations } from "./emergencyCircuit.ts";
+import { frontierCommandTranslations } from "./frontierCommand.ts";
 
 /** Базовый словарь сайта; большие разделы подмешиваются ниже отдельными файлами. */
 const baseTranslations: Record<string, Record<string, string>> = {
@@ -55672,6 +55673,7 @@ const sectionTranslations = [
   miniGamesTranslations,
   quietStepTranslations,
   emergencyCircuitTranslations,
+  frontierCommandTranslations,
   loadingPatternTranslations,
   outfittingTranslations,
   outfittingAnalysisTranslations,
