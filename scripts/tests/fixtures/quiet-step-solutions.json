@@ -1,0 +1,592 @@
+{
+  "first": [
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "interact"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "wait"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    }
+  ],
+  "archive": [
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "interact"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    }
+  ],
+  "penthouse": [
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "wait"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "interact"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "wait"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "interact"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "down"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "wait"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "right"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "left"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    },
+    {
+      "type": "move",
+      "dir": "up"
+    }
+  ]
+}

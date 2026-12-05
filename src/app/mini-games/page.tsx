@@ -145,6 +145,85 @@ export default async function MiniGamesPage() {
             </div>
           </article>
         </li>
+        <li>
+          <article className={`${styles.game} ${styles.heist}`} aria-labelledby="quiet-step-title">
+            <div className={`${styles.art} ${styles.heistArt}`} aria-hidden="true">
+              <svg viewBox="0 0 560 340" fill="none">
+                <defs>
+                  <pattern id="heist-grid" width="35" height="35" patternUnits="userSpaceOnUse">
+                    <path d="M35 0H0v35" stroke="#e78231" strokeOpacity=".14" />
+                  </pattern>
+                </defs>
+                <rect width="560" height="340" fill="url(#heist-grid)" />
+                <ellipse
+                  cx="280"
+                  cy="165"
+                  rx="230"
+                  ry="140"
+                  stroke="#ef8a34"
+                  strokeOpacity=".1"
+                  strokeDasharray="3 5"
+                />
+                <path
+                  d="M23 52h65m384 0h65M23 288h65m384 0h65"
+                  stroke="#ff963a"
+                  strokeOpacity=".2"
+                />
+                <g transform="translate(105 55)">
+                  <path
+                    d="M0 0h350v220H0zm175 0v75m0 70v75M0 110h70m70 0h135m75 0h-25M70 0v55m0 110v55m205-220v55m0 110v55"
+                    stroke="#a77646"
+                    strokeWidth="12"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M35 35v145h70v-45h105V35h105"
+                    stroke="#75cddc"
+                    strokeWidth="2"
+                    strokeDasharray="5 8"
+                  />
+                  <path d="m210 90 70-35v70Z" fill="#f77139" fillOpacity=".17" />
+                  <circle cx="210" cy="90" r="10" fill="#9f4a2c" stroke="#ff9e52" strokeWidth="2" />
+                  <circle cx="35" cy="35" r="12" fill="#14343b" stroke="#87e0ee" strokeWidth="2" />
+                  <path
+                    d="m315 22 13 10-13 15-13-15Z"
+                    stroke="#ffaa43"
+                    strokeWidth="2"
+                    fill="#ff9d39"
+                    fillOpacity=".16"
+                  />
+                  <rect x="92" y="165" width="25" height="25" rx="3" stroke="#ed8c39" />
+                  <path d="M100 173h10m-10 8h6" stroke="#ed8c39" />
+                </g>
+                <path
+                  d="M25 25h30m-30 0v30m510-30h-30m30 0v30M25 315h30m-30 0v-30m510 30h-30m30 0v-30"
+                  stroke="#ff9c42"
+                  strokeOpacity=".5"
+                />
+              </svg>
+              <span className={styles.status}>
+                <i />
+                {t('miniGames.available')}
+              </span>
+              <span className={styles.artLabel}>ORBITAL CONTRACTS / 03</span>
+            </div>
+            <div className={styles.description}>
+              <span className={styles.eyebrow}>{t('miniGames.heistGenre')}</span>
+              <h2 id="quiet-step-title">{t('miniGames.heistTitle')}</h2>
+              <p>{t('miniGames.heistDescription')}</p>
+              <ul className={styles.features}>
+                <li>{t('miniGames.heistTactics')}</li>
+                <li>{t('miniGames.heistMissions')}</li>
+                <li>{t('miniGames.heistUndo')}</li>
+              </ul>
+              <Link href="/QuietStep" prefetch={false} className={styles.play}>
+                {t('miniGames.heistPlay')}
+                <span aria-hidden="true">↗</span>
+              </Link>
+              <small>{t('miniGames.heistAccess')}</small>
+            </div>
+          </article>
+        </li>
       </ul>
       <p className={styles.guest}>{t('miniGames.guest')}</p>
     </div>
