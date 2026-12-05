@@ -243,7 +243,7 @@ export default async function MiniGamesPage() {
                 <path d="M25 25h30m-30 0v30m510-30h-30m30 0v30M25 315h30m-30 0v-30m510 30h-30m30 0v-30" stroke="#efa658" strokeOpacity=".45" />
               </svg>
               <span className={styles.status}><i />{t('miniGames.available')}</span>
-              <span className={styles.artLabel}>EMERGENCY CIRCUIT / 04</span>
+              <span className={styles.artLabel}>EMERGENCY CIRCUIT / 104</span>
             </div>
             <div className={styles.description}>
               <span className={styles.eyebrow}>{t('miniGames.powerGenre')}</span>

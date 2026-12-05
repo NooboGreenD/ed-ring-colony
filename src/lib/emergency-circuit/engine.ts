@@ -1,3 +1,4 @@
+import { expansionCircuits } from "./campaign.ts";
 /** A deterministic, untimed circuit puzzle. No network, economy or shared game state. */
 export type Direction = 0 | 1 | 2 | 3; // N E S W
 export const offsets = [
@@ -7,7 +8,16 @@ export const offsets = [
   { x: -1, y: 0 },
 ] as const;
 export const bits = [1, 2, 4, 8] as const;
-export type Kind = "source" | "wire" | "breaker" | "load" | "fault" | "drain";
+export type Kind =
+  | "source"
+  | "wire"
+  | "breaker"
+  | "load"
+  | "fault"
+  | "drain"
+  | "diode"
+  | "relay"
+  | "link";
 export type Module = {
   id: number;
   x: number;
@@ -17,6 +27,10 @@ export type Module = {
   label: string;
   demand: number;
   initialRotation: number;
+  /** Diode input in its unrotated orientation. */
+  input?: Direction;
+  /** Matching energy transmitter. */
+  peer?: number;
 };
 export type Circuit = {
   id: string;
@@ -43,8 +57,9 @@ export function rotateMask(mask: number, rotation: number): number {
   return ((mask << r) | (mask >> (4 - r))) & 15;
 }
 export const rotatable = (m: Module) =>
-  (m.kind === "wire" || m.kind === "breaker") &&
-  rotateMask(m.mask, 1) !== m.mask;
+  m.kind === "diode" ||
+  (["wire", "breaker", "relay", "link"].includes(m.kind) &&
+    rotateMask(m.mask, 1) !== m.mask);
 function define(
   config: Omit<Circuit, "modules">,
   paths: Point[][],
@@ -300,13 +315,16 @@ export const circuits: Circuit[] = [
     4,
   ),
 ];
+circuits.push(...expansionCircuits);
+
 export type Action =
   | { type: "rotate"; id: number; direction: 1 | -1 }
-  | { type: "isolate"; id: number }
+  | { type: "isolate" | "toggle"; id: number }
   | { type: "test" | "reset" };
 export type Run = {
   rotations: Record<number, number>;
   isolated: number[];
+  enabled?: number[];
   moves: number;
   trips: number;
   status: "editing" | "tripped" | "restored";
@@ -317,6 +335,7 @@ export const startRun = (c: Circuit): Run => ({
     c.modules.map((m) => [m.id, m.initialRotation]),
   ),
   isolated: [],
+  ...(c.modules.some((m) => m.kind === "relay") ? { enabled: [] } : {}),
   moves: 0,
   trips: 0,
   status: "editing",
@@ -325,6 +344,7 @@ export const startRun = (c: Circuit): Run => ({
 });
 export type Analysis = {
   powered: number[];
+  blocked: number[];
   leaks: { id: number; direction: number }[];
   faults: number[];
   demand: number;
@@ -340,8 +360,20 @@ export function analyze(c: Circuit, run: Run): Analysis {
   const powered = new Set<number>([source.id]),
     queue = [source];
   const leaks: Analysis["leaks"] = [];
+  const blocked = new Set<number>();
+  const energize = (m: Module) => {
+    blocked.delete(m.id);
+    if (!powered.has(m.id)) {
+      powered.add(m.id);
+      queue.push(m);
+    }
+  };
   for (let i = 0; i < queue.length; i++) {
     const m = queue[i];
+    if (m.kind === "link") {
+      const peer = m.peer === undefined ? undefined : modules.get(m.peer);
+      if (peer?.kind === "link" && peer.peer === m.id) energize(peer);
+    }
     for (let d = 0; d < 4; d++)
       if (mask(m) & bits[d]) {
         const x = m.x + offsets[d].x,
@@ -355,10 +387,22 @@ export function analyze(c: Circuit, run: Run): Analysis {
           continue;
         }
         if (run.isolated.includes(neighbor.id)) continue; // Open isolators have sealed physical contacts.
-        if (!powered.has(neighbor.id)) {
-          powered.add(neighbor.id);
-          queue.push(neighbor);
+        if (
+          m.kind === "diode" &&
+          d === ((m.input ?? 0) + (run.rotations[m.id] ?? 0)) % 4
+        )
+          continue;
+        if (
+          (neighbor.kind === "relay" &&
+            !(run.enabled ?? []).includes(neighbor.id)) ||
+          (neighbor.kind === "diode" &&
+            (d + 2) % 4 !==
+              ((neighbor.input ?? 0) + (run.rotations[neighbor.id] ?? 0)) % 4)
+        ) {
+          if (!powered.has(neighbor.id)) blocked.add(neighbor.id);
+          continue;
         }
+        energize(neighbor);
       }
   }
   const faults = c.modules
@@ -374,6 +418,7 @@ export function analyze(c: Circuit, run: Run): Analysis {
     leaks.length === 0 && faults.length === 0 && demand <= c.capacity;
   return {
     powered: [...powered],
+    blocked: [...blocked],
     leaks,
     faults,
     demand,
@@ -388,7 +433,8 @@ export function legalAction(value: unknown): value is Action {
   const a = value as Record<string, unknown>;
   if (a.type === "rotate")
     return Number.isInteger(a.id) && (a.direction === 1 || a.direction === -1);
-  if (a.type === "isolate") return Number.isInteger(a.id);
+  if (a.type === "isolate" || a.type === "toggle")
+    return Number.isInteger(a.id);
   return a.type === "test" || a.type === "reset";
 }
 export function step(
@@ -432,6 +478,16 @@ export function step(
     run.message = run.isolated.includes(m.id)
       ? "Ветвь изолирована. Контакты размыкателя безопасно закрыты."
       : "Изолятор замкнут. Ветвь снова участвует в цепи.";
+  } else if (action.type === "toggle") {
+    const m = c.modules.find((m) => m.id === action.id);
+    if (m?.kind !== "relay")
+      return reject("Включать и выключать можно только реле.");
+    run.enabled = (previous.enabled ?? []).includes(m.id)
+      ? (previous.enabled ?? []).filter((id) => id !== m.id)
+      : [...(previous.enabled ?? []), m.id];
+    run.message = run.enabled.includes(m.id)
+      ? "Реле включено: цепь проводит ток."
+      : "Реле выключено: цепь разомкнута.";
   } else if (action.type === "reset") {
     if (previous.status !== "tripped")
       return reject("Защита не срабатывала. Сбрасывать нечего.");
@@ -489,7 +545,9 @@ export const newCampaign = (): Campaign => ({
   tutorialRead: false,
 });
 export const unlocked = (campaign: Campaign, index: number) =>
-  index === 0 || !!campaign.completions[circuits[index - 1]?.id];
+  index >= 0 &&
+  index < circuits.length &&
+  (index === 0 || !!campaign.completions[circuits[index - 1]?.id]);
 export function recordWin(campaign: Campaign): Campaign {
   const c = circuits.find((c) => c.id === campaign.circuitId);
   if (!c) return campaign;

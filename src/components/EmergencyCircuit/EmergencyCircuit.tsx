@@ -43,9 +43,30 @@ const lessons = [
     "Запустите системы",
     "Подключите все обязательные системы, не превысив мощность реактора. Нажмите «Подать питание». При ошибке сработает защита: сбросьте её и продолжайте. Любое действие можно отменить.",
   ],
+  [
+    "05",
+    "Новые элементы",
+    "Диод проводит ток только по стрелке: поворот на 180° меняет полярность даже при тех же контактах. Реле изначально выключено — выберите его и нажмите «Включить реле» (I). Парные передатчики с одинаковой буквой переносят энергию через разрыв; поворачивайте их внешние контакты.",
+  ],
+];
+const sectorFor = (index: number) =>
+  index < 4 ? 0 : 1 + Math.floor((index - 4) / 10);
+const sectorNames = [
+  "Базовый инструктаж",
+  "Полярность",
+  "Релейный рубеж",
+  "Силовой каскад",
+  "Разрыв пространства",
+  "Дальний контур",
+  "Двойной барьер",
+  "Кольцевая сеть",
+  "Глубокий резерв",
+  "Критическая шина",
+  "Ядро станции",
 ];
 
 export default function EmergencyCircuit() {
+  const [sector, setSector] = useState(0);
   const [campaign, setCampaign] = useState<Campaign>(newCampaign);
   const [ready, setReady] = useState(false),
     [entered, setEntered] = useState(false),
@@ -71,6 +92,10 @@ export default function EmergencyCircuit() {
   const systems = circuit.modules.filter((m) => m.kind === "load");
   const completed = Object.keys(campaign.completions).length,
     modalOpen = help || !!confirm;
+
+  useEffect(() => {
+    setSector(sectorFor(index));
+  }, [index]);
 
   useEffect(() => {
     try {
@@ -144,7 +169,8 @@ export default function EmergencyCircuit() {
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
-    modal.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    modal.current?.focus({ preventScroll: true });
+    modal.current?.scrollTo({ top: 0 });
     return () => {
       if (priorFocus.current?.isConnected)
         priorFocus.current.focus({ preventScroll: true });
@@ -210,12 +236,18 @@ export default function EmergencyCircuit() {
         });
       } else if (event.code === "KeyI" && selected !== null) {
         event.preventDefault();
-        act({ type: "isolate", id: selected });
+        act({
+          type:
+            circuit.modules.find((m) => m.id === selected)?.kind === "relay"
+              ? "toggle"
+              : "isolate",
+          id: selected,
+        });
       }
     };
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  }, [act, undo, entered, ready, modalOpen, selected, run.status]);
+  }, [act, undo, entered, ready, modalOpen, selected, run.status, circuit]);
   const choose = (next: number) => {
     if (next === index || !unlocked(campaign, next)) return;
     if (campaign.actions.length && run.status !== "restored") {
@@ -250,6 +282,7 @@ export default function EmergencyCircuit() {
             (m) => m.kind === "drain" && analysis.powered.includes(m.id),
           )?.id
         : undefined) ??
+      analysis.blocked[0] ??
       analysis.missing[0];
     if (id === undefined) {
       setFeedback(
@@ -261,7 +294,7 @@ export default function EmergencyCircuit() {
     setScanned(id);
     const m = circuit.modules.find((m) => m.id === id)!;
     setFeedback(
-      `Сканер: ${coordinate(m)} — ${m.label}. ${analysis.faults.includes(id) ? "Изолируйте повреждённую ветвь." : analysis.leaks.some((leak) => leak.id === id) ? "Проверьте контакты на красных краях модуля." : m.kind === "drain" ? "Балласт перегружает источник." : "Проследите путь питания от реактора до этого потребителя."}`,
+      `Сканер: ${coordinate(m)} — ${m.label}. ${analysis.faults.includes(id) ? "Изолируйте повреждённую ветвь." : analysis.leaks.some((leak) => leak.id === id) ? "Проверьте контакты на красных краях модуля." : m.kind === "drain" ? "Балласт перегружает источник." : m.kind === "relay" ? "Включите реле, если ветвь нужна для питания систем." : m.kind === "diode" ? "Проверьте направление стрелки: ток входит со стороны основания." : "Проследите путь питания от реактора до этого потребителя."}`,
     );
   };
   const begin = () => {
@@ -318,7 +351,7 @@ export default function EmergencyCircuit() {
             </button>
             <div className={s.heroStats}>
               <span>
-                <b>04</b>отсека станции
+                <b>{circuits.length}</b>уровня кампании
               </span>
               <span>
                 <b>∞</b>времени на решение
@@ -394,7 +427,7 @@ export default function EmergencyCircuit() {
                 ЖИЗНЕОБЕСПЕЧЕНИЕ НЕ В СЕТИ
                 <small>Ручная коммутация необходима</small>
               </div>
-              <span>01 / 04</span>
+              <span>01 / {circuits.length}</span>
             </div>
           </div>
           <div className={s.heroSteps}>
@@ -430,25 +463,73 @@ export default function EmergencyCircuit() {
               </b>
             </div>
           </section>
-          <nav className={s.chapters} aria-label="Отсеки станции">
-            {circuits.map((c, i) => (
-              <button
-                key={c.id}
-                disabled={!unlocked(campaign, i)}
-                aria-current={c.id === circuit.id ? "step" : undefined}
-                onClick={() => choose(i)}
+          <section className={s.campaignNav} aria-label="Прогресс кампании">
+            <label>
+              РЕМОНТНЫЙ СЕКТОР
+              <select
+                aria-label="Выбор сектора"
+                value={sector}
+                onChange={(event) => setSector(Number(event.target.value))}
               >
-                <span>{campaign.completions[c.id] ? "✓" : c.number}</span>
-                <b>{c.name}</b>
-                <small>
-                  {campaign.completions[c.id]
-                    ? "ВОССТАНОВЛЕН"
-                    : unlocked(campaign, i)
-                      ? "ДОСТУПЕН"
-                      : "НЕТ ДОСТУПА"}
-                </small>
+                {sectorNames.map((name, i) => (
+                  <option key={name} value={i}>
+                    {i === 0 ? "00" : String(i).padStart(2, "0")} · {name} (
+                    {
+                      circuits.filter(
+                        (c, j) =>
+                          sectorFor(j) === i && campaign.completions[c.id],
+                      ).length
+                    }
+                    /{i === 0 ? 4 : 10})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div>
+              <span>
+                КАМПАНИЯ: {completed} / {circuits.length}
+              </span>
+              <progress
+                aria-label="Восстановлено уровней"
+                max={circuits.length}
+                value={completed}
+              />
+              <button
+                className={s.textButton}
+                onClick={() => setSector(sectorFor(index))}
+              >
+                К текущему уровню {circuit.number} →
               </button>
-            ))}
+            </div>
+          </section>
+          <nav
+            className={`${s.chapters} ${sector === 0 ? s.trainingChapters : ""}`}
+            aria-label="Отсеки станции"
+          >
+            {circuits
+              .map((c, i) => ({ c, i }))
+              .filter(({ i }) => sectorFor(i) === sector)
+              .map(({ c, i }) => (
+                <button
+                  key={c.id}
+                  disabled={!unlocked(campaign, i)}
+                  aria-current={c.id === circuit.id ? "step" : undefined}
+                  onClick={() => choose(i)}
+                >
+                  <span>
+                    {c.number}
+                    {campaign.completions[c.id] ? " ✓" : ""}
+                  </span>
+                  <b>{c.name}</b>
+                  <small>
+                    {campaign.completions[c.id]
+                      ? "ВОССТАНОВЛЕН"
+                      : unlocked(campaign, i)
+                        ? "ДОСТУПЕН"
+                        : "НЕТ ДОСТУПА"}
+                  </small>
+                </button>
+              ))}
           </nav>
           <div className={s.workspace}>
             <section className={s.console} aria-label="Панель коммутации">
@@ -498,6 +579,12 @@ export default function EmergencyCircuit() {
                   <b>{analysis.leaks.length.toString().padStart(2, "0")}</b>
                 </div>
               </div>
+              {circuit.size > 6 && (
+                <p className={s.panHint}>
+                  ↔ Большая схема: прокручивайте внутри панели. Размер контактов
+                  сохранён для точных нажатий.
+                </p>
+              )}
               <div className={s.boardStage}>
                 <div className={s.gridCoordinates} aria-hidden="true">
                   ENGINEERING / POWER DISTRIBUTION
@@ -615,17 +702,30 @@ export default function EmergencyCircuit() {
                   <span>↻</span> Поворот +90°<kbd>R</kbd>
                 </button>
                 <button
-                  className={module?.kind === "breaker" ? s.isolateTool : ""}
+                  className={
+                    module?.kind === "breaker" || module?.kind === "relay"
+                      ? s.isolateTool
+                      : ""
+                  }
                   disabled={
-                    module?.kind !== "breaker" || run.status !== "editing"
+                    (module?.kind !== "breaker" && module?.kind !== "relay") ||
+                    run.status !== "editing"
                   }
                   onClick={() =>
-                    module && act({ type: "isolate", id: module.id })
+                    module &&
+                    act({
+                      type: module.kind === "relay" ? "toggle" : "isolate",
+                      id: module.id,
+                    })
                   }
                 >
-                  {module && run.isolated.includes(module.id)
-                    ? "Замкнуть ветвь"
-                    : "Изолировать ветвь"}
+                  {module?.kind === "relay"
+                    ? (run.enabled ?? []).includes(module.id)
+                      ? "Выключить реле"
+                      : "Включить реле"
+                    : module && run.isolated.includes(module.id)
+                      ? "Замкнуть ветвь"
+                      : "Изолировать ветвь"}
                   <kbd>I</kbd>
                 </button>
                 <button disabled={!campaign.actions.length} onClick={undo}>
@@ -634,8 +734,8 @@ export default function EmergencyCircuit() {
               </div>
               <p className={s.inputHint}>
                 Нажатие на модуль — поворот на 90°. На закреплённый узел —
-                просмотр. F / R — поворот · I — изолятор · P — питание · Z —
-                отмена.
+                просмотр. Схемы 7×7 и больше прокручиваются вбок. F / R —
+                поворот · I — изолятор / реле · P — питание · Z — отмена.
               </p>
             </section>
             <aside className={s.sidebar} aria-label="Инженерный журнал">
@@ -648,6 +748,21 @@ export default function EmergencyCircuit() {
                 </h2>
                 <p>{circuit.brief}</p>
               </section>
+              {index >= 4 && (
+                <section className={s.newElements}>
+                  <span>НОВЫЕ ЭЛЕМЕНТЫ СЕТИ</span>
+                  <p>▷ Диод — проводимость только по стрелке.</p>
+                  {index >= 14 && (
+                    <p>⏻ Реле — включается отдельно кнопкой I.</p>
+                  )}
+                  {index >= 34 && (
+                    <p>
+                      ◎ Передатчик — связь с парой той же буквы через разрыв
+                      схемы.
+                    </p>
+                  )}
+                </section>
+              )}
               <section className={s.systems}>
                 <div className={s.sideHeading}>
                   <span>ОБЯЗАТЕЛЬНЫЕ СИСТЕМЫ</span>
@@ -690,17 +805,23 @@ export default function EmergencyCircuit() {
                       <h3>{module.label}</h3>
                     </div>
                     <p>
-                      {module.kind === "breaker"
-                        ? `Изолятор ${run.isolated.includes(module.id) ? "разомкнут: ток в ветвь не проходит." : "замкнут: ветвь проводит ток."} Сначала совместите контакты, затем решите, нужно ли отключить ветвь.`
-                        : module.kind === "wire"
-                          ? "Поворот меняет направление контактов. Светящиеся линии показывают путь диагностического тока."
-                          : module.kind === "fault"
-                            ? "Повреждённая шина. Её нельзя безопасно запитывать — отсеките ветвь изолятором."
-                            : module.kind === "drain"
-                              ? `Необязательная нагрузка ${module.demand} МВт. Балласт можно отсечь для экономии мощности.`
-                              : module.kind === "source"
-                                ? `Доступная мощность: ${circuit.capacity} МВт. Все активные контакты должны стыковаться.`
-                                : `Обязательная система. Для запуска нужно ${module.demand} МВт и непрерывная цепь от реактора.`}
+                      {module.kind === "diode"
+                        ? "Диод проводит ток только по стрелке. Поворот на 180° меняет направление, даже если контакты выглядят одинаково."
+                        : module.kind === "relay"
+                          ? `Реле ${(run.enabled ?? []).includes(module.id) ? "включено" : "выключено"}. Совместите контакты и нажмите кнопку включения реле (I).`
+                          : module.kind === "link"
+                            ? `Парный передатчик: второй конец — ${coordinate(circuit.modules.find((m) => m.id === module.peer)!)}. Энергия передаётся между узлами с одинаковой буквой; внешние контакты должны стыковаться.`
+                            : module.kind === "breaker"
+                              ? `Изолятор ${run.isolated.includes(module.id) ? "разомкнут: ток в ветвь не проходит." : "замкнут: ветвь проводит ток."} Сначала совместите контакты, затем решите, нужно ли отключить ветвь.`
+                              : module.kind === "wire"
+                                ? "Поворот меняет направление контактов. Светящиеся линии показывают путь диагностического тока."
+                                : module.kind === "fault"
+                                  ? "Повреждённая шина. Её нельзя безопасно запитывать — отсеките ветвь изолятором."
+                                  : module.kind === "drain"
+                                    ? `Необязательная нагрузка ${module.demand} МВт. Балласт можно отсечь для экономии мощности.`
+                                    : module.kind === "source"
+                                      ? `Доступная мощность: ${circuit.capacity} МВт. Все активные контакты должны стыковаться.`
+                                      : `Обязательная система. Для запуска нужно ${module.demand} МВт и непрерывная цепь от реактора.`}
                     </p>
                   </>
                 ) : (
@@ -721,8 +842,8 @@ export default function EmergencyCircuit() {
                   <small>действий</small>
                 </b>
                 <p>
-                  Восстановлено отсеков: {completed}/4. Отмена доступна без
-                  штрафа.
+                  Восстановлено уровней: {completed}/{circuits.length}. Отмена
+                  доступна без штрафа.
                 </p>
               </div>
             </aside>
@@ -759,7 +880,11 @@ export default function EmergencyCircuit() {
                   "button:not(:disabled)",
                 );
               if (!buttons?.length) return;
-              if (event.shiftKey && document.activeElement === buttons[0]) {
+              if (
+                event.shiftKey &&
+                (document.activeElement === buttons[0] ||
+                  document.activeElement === modal.current)
+              ) {
                 event.preventDefault();
                 buttons[buttons.length - 1].focus();
               } else if (
@@ -774,6 +899,7 @@ export default function EmergencyCircuit() {
         >
           <section
             ref={modal}
+            tabIndex={-1}
             className={s.modal}
             role="dialog"
             aria-modal="true"

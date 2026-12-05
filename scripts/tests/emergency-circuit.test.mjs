@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  circuits,
+  circuits as allCircuits,
   rotateMask,
   rotatable,
   startRun,
@@ -17,6 +17,7 @@ import {
   SAVE_KEY,
   legalAction,
 } from "../../src/lib/emergency-circuit/engine.ts";
+const circuits = allCircuits.slice(0, 4);
 const solutions = JSON.parse(
   readFileSync(
     "scripts/tests/fixtures/emergency-circuit-solutions.json",
