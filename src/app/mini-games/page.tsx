@@ -224,6 +224,37 @@ export default async function MiniGamesPage() {
             </div>
           </article>
         </li>
+        <li>
+          <article className={`${styles.game} ${styles.powerGame}`} aria-labelledby="emergency-circuit-title">
+            <div className={`${styles.art} ${styles.powerArt}`} aria-hidden="true">
+              <svg viewBox="0 0 560 340" fill="none">
+                <defs><pattern id="power-catalog-grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0v28" stroke="#b68b4f" strokeOpacity=".12" /></pattern></defs>
+                <rect width="560" height="340" fill="url(#power-catalog-grid)" />
+                <circle cx="280" cy="170" r="133" stroke="#d38b3b" strokeOpacity=".2" strokeDasharray="2 7" />
+                <path d="M104 171h88v-70h96m-96 70h112v70h144m-144-70h96v-70h48" stroke="#493e2a" strokeWidth="16" />
+                <path d="M104 171h88v-70h96m-96 70h112v70h144" stroke="#83d9d7" strokeWidth="3" />
+                <path d="M304 171h96v-70h48" stroke="#b68d50" strokeWidth="3" />
+                <g fill="#101a1e" stroke="#9bcec7"><rect x="171" y="151" width="40" height="40" /><rect x="284" y="151" width="40" height="40" /></g>
+                <path d="M184 172h15m-8-7v14m105-7h16m-8-7v14" stroke="#9bdcd7" />
+                <path d="m96 146 22 13v25l-22 13-22-13v-25Z" fill="#181b18" stroke="#f7ac58" strokeWidth="2" />
+                <path d="m99 154-12 21h12l-5 16 15-24H97Z" fill="#f7ac58" />
+                <g stroke="#e9a356" fill="#201b11"><rect x="429" y="82" width="38" height="38" /><rect x="429" y="222" width="38" height="38" /></g>
+                <path d="M448 90v12m-7-7a12 12 0 1 0 14 0" stroke="#e9a356" strokeWidth="2" /><path d="M448 230v12m-7-7a12 12 0 1 0 14 0" stroke="#e9a356" strokeWidth="2" />
+                <path d="M25 25h30m-30 0v30m510-30h-30m30 0v30M25 315h30m-30 0v-30m510 30h-30m30 0v-30" stroke="#efa658" strokeOpacity=".45" />
+              </svg>
+              <span className={styles.status}><i />{t('miniGames.available')}</span>
+              <span className={styles.artLabel}>EMERGENCY CIRCUIT / 04</span>
+            </div>
+            <div className={styles.description}>
+              <span className={styles.eyebrow}>{t('miniGames.powerGenre')}</span>
+              <h2 id="emergency-circuit-title">{t('miniGames.powerTitle')}</h2>
+              <p>{t('miniGames.powerDescription')}</p>
+              <ul className={styles.features}><li>{t('miniGames.powerCircuits')}</li><li>{t('miniGames.powerLevels')}</li><li>{t('miniGames.powerSave')}</li></ul>
+              <Link href="/EmergencyCircuit" prefetch={false} className={styles.play}>{t('miniGames.powerPlay')}<span aria-hidden="true">↗</span></Link>
+              <small>{t('miniGames.powerAccess')}</small>
+            </div>
+          </article>
+        </li>
       </ul>
       <p className={styles.guest}>{t('miniGames.guest')}</p>
     </div>

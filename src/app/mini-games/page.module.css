@@ -233,3 +233,8 @@
   color: #d79258;
   letter-spacing: 0.15em;
 }
+
+.powerGame { background:linear-gradient(120deg,#162a2c,#121b20);border-color:#6c8e83; }
+.powerArt { background:radial-gradient(ellipse at 50% 50%,#254441,#0d191f 80%); }
+.powerGame .features li { border-color:#4c776e;background:#1b3432;color:#b5d5cc; }
+.powerGame .artLabel { color:#89bbb3; }

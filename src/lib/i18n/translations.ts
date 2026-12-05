@@ -13,6 +13,7 @@ import { carrierCardTranslations } from "./carrierCard.ts";
 import { carrierCatalogTranslations } from "./carrierCatalog.ts";
 import { miniGamesTranslations } from "./miniGames.ts";
 import { quietStepTranslations } from "./quietStep.ts";
+import { emergencyCircuitTranslations } from "./emergencyCircuit.ts";
 
 /** Базовый словарь сайта; большие разделы подмешиваются ниже отдельными файлами. */
 const baseTranslations: Record<string, Record<string, string>> = {
@@ -55670,6 +55671,7 @@ const baseTranslations: Record<string, Record<string, string>> = {
 const sectionTranslations = [
   miniGamesTranslations,
   quietStepTranslations,
+  emergencyCircuitTranslations,
   loadingPatternTranslations,
   outfittingTranslations,
   outfittingAnalysisTranslations,
