@@ -208,3 +208,28 @@
   background: #2b3527;
   color: #c1c8af;
 }
+
+.heist {
+  background: linear-gradient(120deg, #251a10, #0b1115);
+  border-color: #9f622e;
+}
+.heistArt {
+  background: radial-gradient(ellipse at 65% 45%, #442a15, #090f13 85%);
+}
+.heist .play {
+  background: #f38b31;
+  border-color: #ffad64;
+}
+
+.heist .eyebrow {
+  color: #ffa254;
+}
+.heist .features li {
+  border-color: #9c642e;
+  background: #2b1c10;
+  color: #e2b382;
+}
+.heist .artLabel {
+  color: #d79258;
+  letter-spacing: 0.15em;
+}
