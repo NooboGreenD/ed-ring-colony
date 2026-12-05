@@ -2033,3 +2033,179 @@
     }
   }
 }
+
+.campaignNav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 25px;
+  padding: 16px 18px;
+  margin-bottom: 14px;
+  border: 1px solid var(--line);
+  background: #11191d;
+}
+.campaignNav label {
+  display: grid;
+  gap: 8px;
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  color: var(--amber);
+  min-width: 0;
+  flex: 1;
+  max-width: 500px;
+}
+.shell .campaignNav select {
+  width: 100%;
+  min-height: 44px;
+  background: #101c21;
+  color: #ecd3b5;
+  border: 1px solid #a273454f;
+  padding: 9px;
+  font:
+    12px "Circuit Sans",
+    sans-serif;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.campaignNav > div {
+  display: grid;
+  gap: 6px;
+  min-width: 180px;
+  font-size: 9px;
+}
+.campaignNav progress {
+  width: 100%;
+  height: 4px;
+  accent-color: var(--amber);
+}
+.campaignNav .textButton {
+  font-size: 9px !important;
+  min-height: 28px;
+}
+.chapters {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+.boardViewport {
+  width: 100%;
+  min-width: 0;
+  overflow: auto;
+  padding: 5px;
+  scrollbar-color: #cc9959 #101a20;
+}
+.diode {
+  color: #b1a6f4;
+  border-color: #8c7dc277;
+}
+.relay {
+  color: #d2b980;
+  border-color: #b9985d77;
+}
+.link {
+  color: #9cafef;
+  border-color: #7c91c477;
+}
+.newElements {
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 10px;
+  color: #b7b8cc;
+}
+.newElements > span {
+  font-size: 8px;
+  color: #b3b1ef;
+  letter-spacing: 0.08em;
+}
+.newElements p {
+  margin: 9px 0 0;
+}
+@media (max-width: 600px) {
+  .campaignNav {
+    display: grid;
+    gap: 12px;
+    padding: 12px;
+  }
+  .campaignNav label {
+    font-size: 7px;
+    max-width: none;
+  }
+  .campaignNav > div {
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    font-size: 8px;
+    gap: 7px;
+  }
+  .campaignNav progress {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .chapters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .chapters button {
+    display: grid;
+    grid-template-columns: 25px 1fr;
+    min-height: 65px;
+    gap: 3px 7px;
+    align-items: center;
+  }
+  .chapters button > span {
+    grid-row: 1/3;
+  }
+  .chapters b {
+    font-size: 9px;
+  }
+  .chapters small {
+    font-size: 6px;
+  }
+}
+/* Ten missions per sector, never a 104-button wall. Compact numbered mission
+   keys on phones leave room for the schematic; names remain accessible. */
+.chapters {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.trainingChapters {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.panHint {
+  font-size: 10px;
+  color: #c6b29a;
+  line-height: 1.8;
+  margin: 12px 0;
+}
+@media (max-width: 600px) {
+  .chapters {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .trainingChapters {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .chapters button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 49px;
+    padding: 6px 2px;
+  }
+  .chapters button > span {
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .chapters b,
+  .chapters small {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .panHint {
+    font-size: 9px;
+    padding-inline: 4px;
+  }
+}

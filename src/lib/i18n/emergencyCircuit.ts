@@ -11,9 +11,9 @@ export const emergencyCircuitTranslations: Record<
     "miniGames.powerGenre": "Инженерная головоломка · на русском языке",
     "miniGames.powerTitle": "Аварийный контур",
     "miniGames.powerDescription":
-      "Командир, станция обесточена. Поворачивайте силовые модули, изолируйте пробои и распределяйте мощность реактора. Четыре отсека в оранжевом голографическом HUD в духе Elite Dangerous.",
-    "miniGames.powerCircuits": "Цепи, изоляторы и перегрузки",
-    "miniGames.powerLevels": "4 отсека · без таймера",
+      "Командир, станция обесточена. Поворачивайте силовые модули, изолируйте пробои и распределяйте мощность реактора. 104 уровня в оранжевом голографическом HUD в духе Elite Dangerous.",
+    "miniGames.powerCircuits": "Диоды, реле и передатчики",
+    "miniGames.powerLevels": "104 уровня · без таймера",
     "miniGames.powerSave": "Отмена и автосохранение",
     "miniGames.powerPlay": "Принять аварийный вызов",
     "miniGames.powerAccess":
@@ -27,9 +27,9 @@ export const emergencyCircuitTranslations: Record<
     "miniGames.powerGenre": "Engineering puzzle · in Russian",
     "miniGames.powerTitle": "Emergency Circuit",
     "miniGames.powerDescription":
-      "Commander, the station has lost power. Rotate power modules, isolate damaged buses and manage reactor capacity across four compartments, with an orange holographic HUD inspired by Elite Dangerous.",
-    "miniGames.powerCircuits": "Circuits, isolators and overloads",
-    "miniGames.powerLevels": "4 compartments · no timer",
+      "Commander, the station has lost power. Rotate power modules, isolate damaged buses and manage reactor capacity across 104 levels, with an orange holographic HUD inspired by Elite Dangerous.",
+    "miniGames.powerCircuits": "Diodes, relays and energy links",
+    "miniGames.powerLevels": "104 levels · no timer",
     "miniGames.powerSave": "Undo and browser autosave",
     "miniGames.powerPlay": "Accept the distress call",
     "miniGames.powerAccess":
@@ -43,9 +43,9 @@ export const emergencyCircuitTranslations: Record<
     "miniGames.powerGenre": "Technikrätsel · auf Russisch",
     "miniGames.powerTitle": "Notstromkreis",
     "miniGames.powerDescription":
-      "Commander, die Station ist ohne Strom. Drehe Leistungsmodule, isoliere beschädigte Leitungen und verteile die Reaktorleistung in vier Sektionen mit einem orangefarbenen holografischen HUD, inspiriert von Elite Dangerous.",
-    "miniGames.powerCircuits": "Stromkreise, Trenner und Überlast",
-    "miniGames.powerLevels": "4 Sektionen · kein Zeitlimit",
+      "Commander, die Station ist ohne Strom. Drehe Leistungsmodule, isoliere beschädigte Leitungen und verteile die Reaktorleistung in 104 Leveln mit einem orangefarbenen holografischen HUD, inspiriert von Elite Dangerous.",
+    "miniGames.powerCircuits": "Dioden, Relais und Energieverbindungen",
+    "miniGames.powerLevels": "104 Level · kein Zeitlimit",
     "miniGames.powerSave": "Rückgängig und automatisch speichern",
     "miniGames.powerPlay": "Notruf annehmen",
     "miniGames.powerAccess":
@@ -59,9 +59,9 @@ export const emergencyCircuitTranslations: Record<
     "miniGames.powerGenre": "Rompicapo ingegneristico · in russo",
     "miniGames.powerTitle": "Circuito di emergenza",
     "miniGames.powerDescription":
-      "Comandante, la stazione è senza corrente. Ruota i moduli, isola i guasti e distribuisci la potenza del reattore in quattro compartimenti, con un HUD olografico arancione ispirato a Elite Dangerous.",
-    "miniGames.powerCircuits": "Circuiti, isolatori e sovraccarichi",
-    "miniGames.powerLevels": "4 compartimenti · senza timer",
+      "Comandante, la stazione è senza corrente. Ruota i moduli, isola i guasti e distribuisci la potenza del reattore in 104 livelli, con un HUD olografico arancione ispirato a Elite Dangerous.",
+    "miniGames.powerCircuits": "Diodi, relè e trasmettitori",
+    "miniGames.powerLevels": "104 livelli · senza timer",
     "miniGames.powerSave": "Annulla e salvataggio automatico",
     "miniGames.powerPlay": "Accetta la chiamata di soccorso",
     "miniGames.powerAccess":
@@ -75,9 +75,9 @@ export const emergencyCircuitTranslations: Record<
     "miniGames.powerGenre": "공학 퍼즐 · 러시아어",
     "miniGames.powerTitle": "비상 회로",
     "miniGames.powerDescription":
-      "사령관님, 정거장이 정전되었습니다. 전력 모듈을 회전하고 손상된 회로를 차단해 네 구역에 원자로 출력을 분배하세요. Elite Dangerous에서 영감을 받은 주황색 홀로그램 HUD입니다.",
-    "miniGames.powerCircuits": "회로, 차단기와 과부하",
-    "miniGames.powerLevels": "구역 4개 · 시간제한 없음",
+      "사령관님, 정거장이 정전되었습니다. 전력 모듈을 회전하고 손상된 회로를 차단해 104개 레벨에서 원자로 출력을 분배하세요. Elite Dangerous에서 영감을 받은 주황색 홀로그램 HUD입니다.",
+    "miniGames.powerCircuits": "다이오드, 릴레이와 전력 링크",
+    "miniGames.powerLevels": "레벨 104개 · 시간제한 없음",
     "miniGames.powerSave": "되돌리기와 자동 저장",
     "miniGames.powerPlay": "조난 신호 수락",
     "miniGames.powerAccess":
@@ -91,9 +91,9 @@ export const emergencyCircuitTranslations: Record<
     "miniGames.powerGenre": "工程解谜 · 俄语",
     "miniGames.powerTitle": "应急回路",
     "miniGames.powerDescription":
-      "指挥官，空间站停电了。旋转供电模块，隔离损坏线路，为四个舱段分配反应堆输出。采用受 Elite Dangerous 启发的橙色全息 HUD。",
-    "miniGames.powerCircuits": "回路、隔离器与过载",
-    "miniGames.powerLevels": "4个舱段 · 无倒计时",
+      "指挥官，空间站停电了。旋转供电模块，隔离损坏线路，为104个关卡分配反应堆输出。采用受 Elite Dangerous 启发的橙色全息 HUD。",
+    "miniGames.powerCircuits": "二极管、继电器与能量传输器",
+    "miniGames.powerLevels": "104个关卡 · 无倒计时",
     "miniGames.powerSave": "撤销与自动保存",
     "miniGames.powerPlay": "接受求救呼叫",
     "miniGames.powerAccess":
@@ -107,9 +107,9 @@ export const emergencyCircuitTranslations: Record<
     "miniGames.powerGenre": "エンジニアリングパズル · ロシア語",
     "miniGames.powerTitle": "緊急回路",
     "miniGames.powerDescription":
-      "コマンダー、ステーションが停電しました。電力モジュールを回し、損傷した回路を隔離して4区画に原子炉出力を配分しましょう。Elite Dangerousに着想を得たオレンジのホログラムHUDです。",
-    "miniGames.powerCircuits": "回路、遮断器と過負荷",
-    "miniGames.powerLevels": "4区画 · 制限時間なし",
+      "コマンダー、ステーションが停電しました。電力モジュールを回し、損傷した回路を隔離して104レベルで原子炉出力を配分しましょう。Elite Dangerousに着想を得たオレンジのホログラムHUDです。",
+    "miniGames.powerCircuits": "ダイオード・リレー・送電リンク",
+    "miniGames.powerLevels": "104レベル · 制限時間なし",
     "miniGames.powerSave": "取り消し・自動保存",
     "miniGames.powerPlay": "救難信号を受ける",
     "miniGames.powerAccess":

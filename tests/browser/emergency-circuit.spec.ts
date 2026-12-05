@@ -70,11 +70,11 @@ test("four compartments solved with real module clicks and isolators, results su
         .click();
   }
   await expect(
-    game(page).getByRole("link", { name: /Станция спасена/ }),
+    game(page).getByRole("button", { name: /Следующий отсек/ }),
   ).toBeVisible();
   await page.reload();
   await expect(
-    game(page).getByRole("link", { name: /Станция спасена/ }),
+    game(page).getByRole("button", { name: /Следующий отсек/ }),
   ).toBeVisible();
   const save = await page.evaluate(
     (k) => JSON.parse(localStorage.getItem(k)!),
