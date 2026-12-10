@@ -125,6 +125,8 @@ export interface ShipProperties {
   crew: number;
   reserveFuelCapacity: number;
   fighterHangars?: boolean;
+  /** False only for hulls that explicitly cannot carry ground vehicles. */
+  vehicleHangars?: boolean;
   luxuryCabins?: boolean;
   boostInt?: number;
   pitch?: number;

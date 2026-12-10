@@ -449,10 +449,10 @@ test('страница Atlas: вкладки, панель поиска и пе�
     await ui.render(ui.React.createElement(ui.mod.AtlasPage));
 
     const tabs = Array.from(ui.document.querySelectorAll('[role="tab"]'));
-    assert.equal(tabs.length, 10, 'в панели десять разделов');
+    assert.equal(tabs.length, 11, 'в панели одиннадцать разделов, включая тюрьмы');
     assert.deepEqual(
       tabs.map((tab) => (tab.textContent || '').trim()),
-      ['Поиск', 'Маршрут', 'Колонизация A→B', 'Маршрут корабля', 'Кольцо', 'Рынок', 'Поблизости', 'PowerPlay', 'Фракции', 'Авианосцы'],
+      ['Поиск', 'Маршрут', 'Колонизация A→B', 'Маршрут корабля', 'Кольцо', 'Рынок', 'Поблизости', 'PowerPlay', 'Фракции', 'Авианосцы', 'Тюрьмы'],
       'подписи и порядок вкладок',
     );
     assert.match(tabs[7].getAttribute('title'), /Alt\+8/);

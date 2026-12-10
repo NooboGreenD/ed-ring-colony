@@ -360,6 +360,7 @@ export function modulesForSlot(data: OutfittingData, ship: OutfittingShip, slot:
       continue;
     }
     if (group === 'fh' && !ship.properties.fighterHangars) continue;
+    if (group === 'pv' && ship.properties.vehicleHangars === false) continue;
     push(list);
   }
   return result;

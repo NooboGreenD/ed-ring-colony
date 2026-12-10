@@ -325,6 +325,7 @@ export const SHIP_FD_TO_CORIOLIS: Record<string, string> = {
   mamba: 'mamba',
   mandalay: 'mandalay',
   mediumtransport01: 'lynx_highliner',
+  mediumsmuggler01: 'copperhead',
   orca: 'orca',
   panthermkii: 'panthermkii',
   python: 'python',

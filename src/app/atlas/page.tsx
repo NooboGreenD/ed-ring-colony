@@ -1,5 +1,7 @@
 'use client';
 
+import { useDetentionLayer } from '@/hooks/useDetentionLayer';
+import { AtlasDetentionPanel } from '@/components/Atlas/AtlasDetentionPanel';
 import { GalaxyMapClient } from '@/components/GalaxyMap/GalaxyMapClient';
 import { useI18n } from '@/lib/i18n/I18nContext';
 import Link from 'next/link';
@@ -62,7 +64,7 @@ type ProjectItem = {
   squadron_name?: string;
 };
 
-type AtlasTab = 'search' | 'route' | 'route-finder' | 'ship-route' | 'ring-route' | 'market' | 'nearby' | 'powerplay' | 'factions' | 'carriers';
+type AtlasTab = 'search' | 'route' | 'route-finder' | 'ship-route' | 'ring-route' | 'market' | 'nearby' | 'powerplay' | 'factions' | 'carriers' | 'detention';
 
 const TABS: { id: AtlasTab; labelKey: string; icon: React.ReactNode; hintKey: string }[] = [
   { id: 'search', labelKey: 'atlas.tabSearch', icon: <IconSearch size={14} />, hintKey: 'atlas.hintSearch' },
@@ -76,6 +78,7 @@ const TABS: { id: AtlasTab; labelKey: string; icon: React.ReactNode; hintKey: st
   { id: 'factions', labelKey: 'atlas.tabFactions', icon: <IconShieldHalf size={14} />, hintKey: 'atlas.hintFactions' },
   // Десятая вкладка: цифр всего девять, поэтому хоткей — Alt+0.
   { id: 'carriers', labelKey: 'atlas.tabCarriers', icon: <CarrierGlyph size={14} color="currentColor" />, hintKey: 'atlas.hintCarriers' },
+  { id: 'detention', labelKey: 'atlas.tabDetention', icon: <IconShieldHalf size={14} />, hintKey: 'atlas.hintDetention' },
 ];
 
 const CANDIDATE_PAGE_SIZE = 200;
@@ -131,6 +134,7 @@ function AtlasPageInner() {
   const initialMarketSystem = searchParams.get('system') || '';
   const initialMarketCommodity = searchParams.get('commodity') || '';
   const [activeTab, setActiveTab] = useState<AtlasTab>(() => parseTab(searchParams.get('tab')));
+  const detentionLayer=useDetentionLayer(activeTab==='detention');
   // Слой PowerPlay: данные и фильтр общие для вкладки и 3D-карты.
   const powerplay = useAtlasPowerplay({ tabActive: activeTab === 'powerplay' });
   const powerplayLayer = useMemo<GalaxyMapPowerplay>(() => ({
@@ -1013,6 +1017,7 @@ function AtlasPageInner() {
           {activeTab === 'factions' && <AtlasFactionsPanel factions={factions} />}
 
           {activeTab === 'carriers' && <AtlasCarriersPanel carrierLayer={carrierLayer} />}
+          {activeTab === 'detention' && <AtlasDetentionPanel layer={detentionLayer} />}
 
           {activeTab === 'market' && (
             <AtlasMarketSearch
@@ -1063,6 +1068,7 @@ function AtlasPageInner() {
           powerplay={powerplayLayer}
           factions={factionsLayer}
           carriers={carrierLayer}
+          detention={detentionLayer}
         />
       </div>
     </div>

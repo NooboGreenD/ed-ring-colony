@@ -14,6 +14,8 @@ import { carrierCatalogTranslations } from "./carrierCatalog.ts";
 import { miniGamesTranslations } from "./miniGames.ts";
 import { quietStepTranslations } from "./quietStep.ts";
 import { emergencyCircuitTranslations } from "./emergencyCircuit.ts";
+import { copperheadTranslations } from "./copperhead.ts";
+import { detentionTranslations } from "./detention.ts";
 import { frontierCommandTranslations } from "./frontierCommand.ts";
 
 /** Базовый словарь сайта; большие разделы подмешиваются ниже отдельными файлами. */
@@ -55674,6 +55676,8 @@ const sectionTranslations = [
   quietStepTranslations,
   emergencyCircuitTranslations,
   frontierCommandTranslations,
+  detentionTranslations,
+  copperheadTranslations,
   loadingPatternTranslations,
   outfittingTranslations,
   outfittingAnalysisTranslations,

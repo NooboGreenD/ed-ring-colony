@@ -34,6 +34,7 @@ const FACTORY = join(ROOT, 'scripts', 'data', 'factory-modules.json');
 const SHIP_UPDATES = [
   join(ROOT, 'scripts', 'data', 'ship-update-20261020.json'),
   join(ROOT, 'scripts', 'data', 'ship-update-20260428-lynx.json'),
+  join(ROOT, 'scripts', 'data', 'ship-update-copperhead.json'),
 ];
 const EXTRA_BLUEPRINTS = join(ROOT, 'scripts', 'data', 'extra-blueprints.json');
 const REPO = 'https://github.com/EDCD/coriolis-data.git';

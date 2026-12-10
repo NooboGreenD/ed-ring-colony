@@ -1,3 +1,4 @@
+import { eddnDetentionReport } from '@/lib/eddn/detention';
 import { NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabaseServer';
 import { findSystemByName } from '@/lib/galaxySystemsDb';
@@ -22,6 +23,15 @@ export async function POST(req: Request) {
       const svc = createServiceClient();
       const stored = await applyEddnCarrierMessage(svc, msg);
       return NextResponse.json({ kind: 'carrier', stored });
+    }
+    const detention=eddnDetentionReport(data);
+    if(detention){
+      try {
+        if(detention.x===undefined){const system=await findSystemByName(String(detention.system_name)).catch(()=>null);if(system)Object.assign(detention,{x:system.x,y:system.y,z:system.z});}
+        await saveStationReport(createServiceClient(),detention,'eddn');
+      }
+      catch(error:any){if(error?.name==='ZodError')return NextResponse.json({error:'Invalid station observation'},{status:400});throw error;}
+      return NextResponse.json({kind:'detention',stored:true});
     }
     const kind = Array.isArray(msg?.commodities) ? 'market'
       : Array.isArray(msg?.modules) ? 'outfitting' : Array.isArray(msg?.ships) ? 'shipyard' : null;

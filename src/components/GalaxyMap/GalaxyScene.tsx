@@ -7,6 +7,8 @@ import * as THREE from 'three';
 import { GalaxyBackground } from './GalaxyBackground';
 import { NebulaField } from './NebulaField';
 import { RingZone } from './RingZone';
+import { DetentionMarkers } from './DetentionMarkers';
+import type { DetentionFacility } from '@/lib/detention';
 import { LandmarkMarkers } from './LandmarkMarkers';
 import { GalaxyRegionMarkers } from './GalaxyRegionMarkers';
 import { GalaxyRegionBoundaries } from './GalaxyRegionBoundaries';
@@ -87,6 +89,9 @@ interface GalaxySceneProps {
   showMarketResults?: boolean;
   showNoMarketSystems?: boolean;
   /** Авианосцы по системам (уже после фильтра слоя). */
+  detentionFacilities?: DetentionFacility[];
+  selectedDetentionKey?: string|null;
+  onSelectDetention?: (point:DetentionFacility)=>void;
   carrierGroups?: CarrierSystemGroup[];
   showCarriers?: boolean;
   /** Линии выполненных прыжков за неделю (фильтр слоя «История недели»). */
@@ -156,6 +161,9 @@ export function GalaxyScene({
   showPilots = true,
   showMarketResults = true,
   showNoMarketSystems = true,
+  detentionFacilities = [],
+  selectedDetentionKey = null,
+  onSelectDetention,
   carrierGroups = [],
   showCarrierHistory = true,
   showCarriers = true,
@@ -400,6 +408,7 @@ export function GalaxyScene({
           showHistory={showCarrierHistory}
         />
       )}
+      {detentionFacilities.length>0&&onSelectDetention&&<DetentionMarkers facilities={detentionFacilities} selectedKey={selectedDetentionKey} onSelect={onSelectDetention}/>}
       {searchProgress && <SearchProgressLayer progress={searchProgress} result={searchResult} />}
     </>
   );

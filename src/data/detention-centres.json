@@ -1,0 +1,380 @@
+{
+  "version": 1,
+  "sources": {
+    "locations": "https://elite-dangerous.fandom.com/wiki/Detention_Centre",
+    "coordinates": "https://www.edsm.net/api-v1/systems?showCoordinates=1",
+    "note": "37 historical facilities. New facilities are merged from station reports at runtime; this seed is not advertised as a complete post-update census."
+  },
+  "facilities": [
+    {
+      "name": "Astur's Vault",
+      "system": "Scorpii Sector FM-V b2-5",
+      "allegiance": "Federation",
+      "position": {
+        "x": 5.46875,
+        "y": 32.53125,
+        "z": 118.1875
+      }
+    },
+    {
+      "name": "The Armoured Saint",
+      "system": "Capricorni Sector FM-V b2-0",
+      "allegiance": "Federation",
+      "position": {
+        "x": -103.59375,
+        "y": -100.375,
+        "z": 97.4375
+      }
+    },
+    {
+      "name": "The Master of Courage",
+      "system": "Puppis Sector CQ-Y b1",
+      "allegiance": "Federation",
+      "position": {
+        "x": 53.65625,
+        "y": 3.15625,
+        "z": -46.5
+      }
+    },
+    {
+      "name": "The Shield of Resolve",
+      "system": "G 203-51",
+      "allegiance": "Federation",
+      "position": {
+        "x": -15.875,
+        "y": 12.03125,
+        "z": 5.34375
+      }
+    },
+    {
+      "name": "Apollo's Vengeance",
+      "system": "Col 285 Sector QO-N b21-5",
+      "allegiance": "Empire",
+      "position": {
+        "x": 96.4375,
+        "y": -58.375,
+        "z": 100.46875
+      }
+    },
+    {
+      "name": "The Fist of the Empire",
+      "system": "ICZ KS-T b3-5",
+      "allegiance": "Empire",
+      "position": {
+        "x": -2.84375,
+        "y": -143.3125,
+        "z": 42.75
+      }
+    },
+    {
+      "name": "The Heraklion",
+      "system": "HR 32",
+      "allegiance": "Empire",
+      "position": {
+        "x": 132.5,
+        "y": -159.25,
+        "z": 99.1875
+      }
+    },
+    {
+      "name": "Detention Ship Alpha",
+      "system": "Crucis Sector ND-S b4-5",
+      "allegiance": "Alliance",
+      "position": {
+        "x": 78.6875,
+        "y": 53.9375,
+        "z": 80.03125
+      }
+    },
+    {
+      "name": "Detention Ship Beta",
+      "system": "Bei Dou Sector DL-Y d76",
+      "allegiance": "Alliance",
+      "position": {
+        "x": -37.6875,
+        "y": 70.09375,
+        "z": -14.1875
+      }
+    },
+    {
+      "name": "Detention Ship Gamma",
+      "system": "Herculis Sector YJ-A c16",
+      "allegiance": "Alliance",
+      "position": {
+        "x": -59.90625,
+        "y": 96.3125,
+        "z": 7.625
+      }
+    },
+    {
+      "name": "Detainment Centre Delta-7",
+      "system": "Tascheter Sector AV-Y b5",
+      "allegiance": "Independent",
+      "position": {
+        "x": -22.5625,
+        "y": -10.03125,
+        "z": -91.5625
+      }
+    },
+    {
+      "name": "Detention Centre",
+      "system": "Wolfsegen",
+      "allegiance": "Independent",
+      "position": {
+        "x": 21.8125,
+        "y": -31.03125,
+        "z": 43.75
+      }
+    },
+    {
+      "name": "Detention Ship Alpha-7",
+      "system": "Pegasi Sector ZU-O b6-7",
+      "allegiance": "Independent",
+      "position": {
+        "x": -89.75,
+        "y": -77.09375,
+        "z": 31.9375
+      }
+    },
+    {
+      "name": "Detention Vessel Epsilon",
+      "system": "Hydrae Sector ON-T b3-1",
+      "allegiance": "Independent",
+      "position": {
+        "x": 99.875,
+        "y": 92.96875,
+        "z": 78.0625
+      }
+    },
+    {
+      "name": "Grim Pioneer",
+      "system": "Stuemeae BA-A d955",
+      "allegiance": "Independent",
+      "position": {
+        "x": 27.84375,
+        "y": -22.4375,
+        "z": 25894.59375
+      }
+    },
+    {
+      "name": "Mercy's Hammer",
+      "system": "Alrai Sector KH-V b2-7",
+      "allegiance": "Independent",
+      "position": {
+        "x": -41.34375,
+        "y": 1.46875,
+        "z": 61.6875
+      }
+    },
+    {
+      "name": "Mjolnir's Wrath",
+      "system": "Nyeajaae VU-Y a27-9",
+      "allegiance": "Independent",
+      "position": {
+        "x": -3374.0,
+        "y": -42.375,
+        "z": 6907.96875
+      }
+    },
+    {
+      "name": "Mother of Redemption",
+      "system": "Alrai Sector KN-S b4-4",
+      "allegiance": "Independent",
+      "position": {
+        "x": -34.96875,
+        "y": 77.625,
+        "z": 101.59375
+      }
+    },
+    {
+      "name": "Odin's Crag",
+      "system": "Eol Prou LW-L c8-127",
+      "allegiance": "Independent",
+      "position": {
+        "x": -9528.84375,
+        "y": -913.25,
+        "z": 19809.3125
+      }
+    },
+    {
+      "name": "Orbital Stockade N-65",
+      "system": "Ross 640",
+      "allegiance": "Independent",
+      "position": {
+        "x": -31.6875,
+        "y": 35.125,
+        "z": 18.9375
+      }
+    },
+    {
+      "name": "Penal Ship Omicron",
+      "system": "Stuelou AT-J c25-24",
+      "allegiance": "Independent",
+      "position": {
+        "x": -6704.4375,
+        "y": -156.34375,
+        "z": 14101.875
+      }
+    },
+    {
+      "name": "Penal Ship Y-32",
+      "system": "Arietis Sector ZF-O b6-1",
+      "allegiance": "Independent",
+      "position": {
+        "x": -89.53125,
+        "y": -102.4375,
+        "z": -75.4375
+      }
+    },
+    {
+      "name": "Pilgrim's Ruin",
+      "system": "HR 3005",
+      "allegiance": "Independent",
+      "position": {
+        "x": 750.53125,
+        "y": -169.65625,
+        "z": -90.0
+      }
+    },
+    {
+      "name": "Rock of Isolation",
+      "system": "Omega Sector OD-S b4-0",
+      "allegiance": "Independent",
+      "position": {
+        "x": -1456.8125,
+        "y": -84.8125,
+        "z": 5306.9375
+      }
+    },
+    {
+      "name": "The Blood of Atonement",
+      "system": "Lyncis Sector QJ-Q b5-2",
+      "allegiance": "Independent",
+      "position": {
+        "x": -99.75,
+        "y": 100.53125,
+        "z": -99.21875
+      }
+    },
+    {
+      "name": "The Champion of Piety",
+      "system": "Crucis Sector EQ-Y b4",
+      "allegiance": "Independent",
+      "position": {
+        "x": 101.0,
+        "y": -10.03125,
+        "z": 3.875
+      }
+    },
+    {
+      "name": "The Citadel of Justice",
+      "system": "Col 285 Sector YG-Y b16-1",
+      "allegiance": "Independent",
+      "position": {
+        "x": 16.78125,
+        "y": 138.84375,
+        "z": -2.5
+      }
+    },
+    {
+      "name": "The Fountain of Penance",
+      "system": "Hyades Sector LC-L b8-0",
+      "allegiance": "Independent",
+      "position": {
+        "x": 93.71875,
+        "y": -103.625,
+        "z": -85.9375
+      }
+    },
+    {
+      "name": "The Heart of Orion",
+      "system": "Col 285 Sector IT-W b16-2",
+      "allegiance": "Independent",
+      "position": {
+        "x": -92.0625,
+        "y": -14.28125,
+        "z": -4.625
+      }
+    },
+    {
+      "name": "The Iron Claw",
+      "system": "Scorpii Sector DB-X b1-8",
+      "allegiance": "Independent",
+      "position": {
+        "x": -2.0,
+        "y": -1.46875,
+        "z": 99.6875
+      }
+    },
+    {
+      "name": "The Panopticon",
+      "system": "Synuefe BR-L c24-24",
+      "allegiance": "Independent",
+      "position": {
+        "x": 228.375,
+        "y": -130.09375,
+        "z": -8.8125
+      }
+    },
+    {
+      "name": "The Penitent",
+      "system": "Pleiades Sector HR-W d1-79",
+      "allegiance": "Independent",
+      "position": {
+        "x": -80.625,
+        "y": -146.65625,
+        "z": -343.25
+      }
+    },
+    {
+      "name": "The Pillar of Fortitude",
+      "system": "SPF-LF 1",
+      "allegiance": "Independent",
+      "position": {
+        "x": 2.90625,
+        "y": 6.3125,
+        "z": -9.5625
+      }
+    },
+    {
+      "name": "The Quarry",
+      "system": "California Sector CQ-Y c5",
+      "allegiance": "Independent",
+      "position": {
+        "x": -350.375,
+        "y": -245.53125,
+        "z": -950.625
+      }
+    },
+    {
+      "name": "The Redeemer",
+      "system": "Col 285 Sector QT-E b13-4",
+      "allegiance": "Independent",
+      "position": {
+        "x": 72.90625,
+        "y": 75.6875,
+        "z": -84.375
+      }
+    },
+    {
+      "name": "The Sepulchre",
+      "system": "Col 285 Sector YU-F c11-1",
+      "allegiance": "Independent",
+      "position": {
+        "x": 98.53125,
+        "y": -92.625,
+        "z": 97.625
+      }
+    },
+    {
+      "name": "The Seraph's Wing",
+      "system": "ICZ ZK-X b1-0",
+      "allegiance": "Independent",
+      "position": {
+        "x": -10.96875,
+        "y": -121.5625,
+        "z": 11.4375
+      }
+    }
+  ]
+}

@@ -638,3 +638,18 @@ maybe('параметры модуля раскладываются по раз�
   assert.equal(specName('fr', 'optmass'), 'Optimal mass', 'неизвестный язык откатывается на английский');
   assert.equal(specName('ru', 'какое_то_поле'), 'какое_то_поле', 'незнакомое поле показывается как есть');
 });
+
+maybe('Copperhead: source-backed slots, stock SCO build, armour and Loadout roundtrip', async()=>{
+ const lib=await libPromise,ship=data.ships.copperhead;
+ assert.ok(ship);assert.equal(ship.properties.hullMass,280);assert.equal(ship.properties.crew,3);
+ assert.equal(ship.properties.heatCapacity,null);assert.equal(ship.properties.masslock,null);
+ assert.deepEqual(ship.slots.standard,[6,6,5,4,7,6,5]);
+ assert.deepEqual(ship.slots.hardpoints,[3,3,2,2,2,2,0,0,0,0]);
+ assert.deepEqual(ship.bulkheads.map(x=>x.cost),[0,29299890,65924760,155802170,172649610]);
+ const build=lib.defaultBuild(data,'copperhead');assert.ok(build.standard.every(Boolean));assert.equal(build.standard[2],'fsd:FN');
+ const slots=lib.buildSlots(data,build),internal=slots.find(s=>s.section==='internal'&&s.class===6);
+ assert.ok(lib.modulesForSlot(data,ship,internal).every(m=>m.grp!=='fh'&&m.grp!=='pv'));
+ const exported=JSON.parse(lib.toSlef(data,build,'Copperhead test').text);const back=lib.fromSlef(data,exported,{strict:true});
+ assert.ok(back.build);assert.equal(back.build.ship,'copperhead');assert.deepEqual(back.issues,[]);
+ assert.equal(lib.shipCoriolisId('MediumSmuggler01'),'copperhead');assert.equal(lib.shipFdName('copperhead'),'mediumsmuggler01');
+});

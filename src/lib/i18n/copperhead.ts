@@ -1,0 +1,9 @@
+export const copperheadTranslations:Record<string,Record<string,string>>={
+ ru:{'outfitting.copperheadData':'Copperhead: характеристики и комплектация — EDSY. Теплоёмкость, mass-lock и коэффициент скорости от пипсов пока неизвестны; специальные модули скрытности ещё не моделируются.','outfitting.copperheadArtwork':'Концепт-арт Copperhead © Frontier Developments'},
+ en:{'outfitting.copperheadData':'Copperhead: specifications and stock loadout from EDSY. Heat capacity, mass lock and the pip-speed coefficient are not yet known; exclusive stealth modules are not yet modelled.','outfitting.copperheadArtwork':'Copperhead concept art © Frontier Developments'},
+ de:{'outfitting.copperheadData':'Copperhead: technische Daten und Standardausrüstung von EDSY. Wärmekapazität, Massensperre und Pip-Geschwindigkeitskoeffizient sind noch unbekannt; exklusive Tarnmodule werden noch nicht berechnet.','outfitting.copperheadArtwork':'Copperhead-Konzeptgrafik © Frontier Developments'},
+ it:{'outfitting.copperheadData':'Copperhead: specifiche e dotazione standard da EDSY. Capacità termica, blocco di massa e coefficiente di velocità dei pip non sono ancora noti; i moduli stealth esclusivi non sono ancora modellati.','outfitting.copperheadArtwork':'Concept art Copperhead © Frontier Developments'},
+ ko:{'outfitting.copperheadData':'Copperhead 사양과 기본 장비는 EDSY 자료입니다. 열용량, 질량 잠금 및 핍 속도 계수는 아직 알려지지 않았으며 전용 은신 모듈은 아직 계산되지 않습니다.','outfitting.copperheadArtwork':'Copperhead 컨셉 아트 © Frontier Developments'},
+ zh:{'outfitting.copperheadData':'Copperhead 参数及原厂配置来自 EDSY。热容量、质量锁定和能量分配速度系数尚不明确；专属隐形模块尚未建模。','outfitting.copperheadArtwork':'Copperhead 概念图 © Frontier Developments'},
+ ja:{'outfitting.copperheadData':'Copperheadの仕様と標準装備はEDSYのデータです。熱容量、マスロック、ピップ速度係数は未確定です。専用ステルスモジュールはまだ計算されません。','outfitting.copperheadArtwork':'Copperheadコンセプトアート © Frontier Developments'},
+};

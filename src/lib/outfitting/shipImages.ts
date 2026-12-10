@@ -62,6 +62,8 @@ export const CAPI_SHIP_TYPE_TO_OUTFITTING_ID: Record<CapiShipType, string> = {
   Python: 'python',
   PythonMkII: 'python_nx',
   LynxHighliner: 'lynx_highliner',
+  MediumSmuggler01: 'copperhead',
+  Copperhead: 'copperhead',
   ExplorerNX: 'explorer_nx',
   BelugaLiner: 'beluga',
   Kestrel: 'kestrel',
@@ -96,5 +98,7 @@ export function capiShipTypeToOutfittingId(shipType: string | null): string | nu
  */
 export function shipImageUrlFromStorage(shipId: string | null): string {
   if (!shipId) return '';
+  // Official concept artwork bundled with attribution; no Storage upload is needed.
+  if (shipId === 'copperhead') return '/images/ships/copperhead-concept.jpg';
   return `/api/supabase/storage/v1/object/public/ship-images/${shipId}.png`;
 }
