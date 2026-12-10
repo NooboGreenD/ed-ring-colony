@@ -10,9 +10,12 @@ export const detentionTranslations: Record<string, Record<string, string>> = {
     'detention.historical': 'Прежний каталог',
     'detention.additional': 'Дополнительные отчёты',
     'detention.loading': 'Загрузка реестра тюрем…',
-    'detention.error': 'Не удалось обновить реестр. Ранее загруженные записи остаются доступны.',
-    'detention.limited': 'Доступен прежний каталог. Реестр станций недоступен или получен не полностью.',
-    'detention.coverage': 'Прежние объекты и подтверждённые отчёты станций. Новые тюрьмы появляются по мере поступления данных; это не полная перепись галактики.',
+    'detention.error':
+      'Не удалось обновить реестр. Ранее загруженные записи остаются доступны.',
+    'detention.limited':
+      'Доступен встроенный каталог, включая сообщения игроков. Реестр станций недоступен или получен не полностью.',
+    'detention.coverage':
+      'Прежние объекты, подтверждённые отчёты станций и отдельно отмеченные сообщения игроков. Это не полная перепись галактики.',
     'detention.count': 'На карте: {mapped} · в списке: {total}',
     'detention.empty': 'По этим фильтрам центры заключения не найдены.',
     'detention.refresh': 'Обновить реестр',
@@ -24,6 +27,9 @@ export const detentionTranslations: Record<string, Record<string, string>> = {
     'detention.close': 'Закрыть карточку тюрьмы',
     'detention.systemLink': 'Открыть систему',
     'detention.historicalSource': 'Прежний каталог / координаты EDSM',
+    'detention.reportedSystem':
+      'Сообщение игрока: тюрьма в этой системе; название объекта не подтверждено. Координаты относятся к системе.',
+    'detention.playerReport': 'Сообщение игрока',
   },
   en: {
     'atlas.tabDetention': 'Prisons',
@@ -35,9 +41,12 @@ export const detentionTranslations: Record<string, Record<string, string>> = {
     'detention.historical': 'Historical catalogue',
     'detention.additional': 'Additional reports',
     'detention.loading': 'Loading detention directory…',
-    'detention.error': 'Could not refresh the directory. Previously loaded records remain available.',
-    'detention.limited': 'Only the historical catalogue is available. The station directory is unavailable or incomplete.',
-    'detention.coverage': 'Historical facilities plus confirmed station reports. New prisons appear as reports arrive; this is not a complete galaxy census.',
+    'detention.error':
+      'Could not refresh the directory. Previously loaded records remain available.',
+    'detention.limited':
+      'The built-in catalogue, including player reports, is available. The station directory is unavailable or incomplete.',
+    'detention.coverage':
+      'Historical facilities, confirmed station reports and separately labelled player reports. This is not a complete galaxy census.',
     'detention.count': '{mapped} on map · {total} in list',
     'detention.empty': 'No detention centres match these filters.',
     'detention.refresh': 'Refresh directory',
@@ -49,6 +58,9 @@ export const detentionTranslations: Record<string, Record<string, string>> = {
     'detention.close': 'Close detention card',
     'detention.systemLink': 'Open system',
     'detention.historicalSource': 'Historical catalogue / EDSM coordinates',
+    'detention.reportedSystem':
+      'Player report: prison in this system; facility name not confirmed. Coordinates refer to the system.',
+    'detention.playerReport': 'Player report',
   },
   de: {
     'atlas.tabDetention': 'Gefängnisse',
@@ -60,9 +72,12 @@ export const detentionTranslations: Record<string, Record<string, string>> = {
     'detention.historical': 'Historischer Katalog',
     'detention.additional': 'Weitere Meldungen',
     'detention.loading': 'Haftverzeichnis wird geladen…',
-    'detention.error': 'Das Verzeichnis konnte nicht aktualisiert werden. Bereits geladene Einträge bleiben verfügbar.',
-    'detention.limited': 'Nur der historische Katalog ist verfügbar. Das Stationsverzeichnis ist nicht verfügbar oder unvollständig.',
-    'detention.coverage': 'Historische Einrichtungen und bestätigte Stationsmeldungen. Neue Gefängnisse erscheinen mit eingehenden Meldungen; dies ist keine vollständige Erfassung der Galaxie.',
+    'detention.error':
+      'Das Verzeichnis konnte nicht aktualisiert werden. Bereits geladene Einträge bleiben verfügbar.',
+    'detention.limited':
+      'Der integrierte Katalog einschließlich Spielermeldungen ist verfügbar. Das Stationsverzeichnis ist nicht verfügbar oder unvollständig.',
+    'detention.coverage':
+      'Historische Einrichtungen, bestätigte Stationsdaten und separat gekennzeichnete Spielermeldungen. Keine vollständige Erfassung der Galaxie.',
     'detention.count': '{mapped} auf der Karte · {total} in der Liste',
     'detention.empty': 'Keine Haftzentren entsprechen diesen Filtern.',
     'detention.refresh': 'Verzeichnis aktualisieren',
@@ -74,6 +89,9 @@ export const detentionTranslations: Record<string, Record<string, string>> = {
     'detention.close': 'Gefängniskarte schließen',
     'detention.systemLink': 'System öffnen',
     'detention.historicalSource': 'Historischer Katalog / EDSM-Koordinaten',
+    'detention.reportedSystem':
+      'Spielermeldung: Gefängnis in diesem System; Einrichtungsname unbestätigt. Die Koordinaten beziehen sich auf das System.',
+    'detention.playerReport': 'Spielermeldung',
   },
   it: {
     'atlas.tabDetention': 'Prigioni',
@@ -85,9 +103,12 @@ export const detentionTranslations: Record<string, Record<string, string>> = {
     'detention.historical': 'Catalogo storico',
     'detention.additional': 'Altre segnalazioni',
     'detention.loading': 'Caricamento elenco carceri…',
-    'detention.error': 'Impossibile aggiornare l’elenco. I dati già caricati restano disponibili.',
-    'detention.limited': 'È disponibile solo il catalogo storico. L’elenco delle stazioni non è disponibile o è incompleto.',
-    'detention.coverage': 'Strutture storiche e segnalazioni confermate delle stazioni. Le nuove prigioni appaiono con l’arrivo dei dati; non è un censimento completo della galassia.',
+    'detention.error':
+      'Impossibile aggiornare l’elenco. I dati già caricati restano disponibili.',
+    'detention.limited':
+      'È disponibile il catalogo integrato, incluse le segnalazioni dei giocatori. Il registro stazioni non è disponibile o è incompleto.',
+    'detention.coverage':
+      'Strutture storiche, dati confermati delle stazioni e segnalazioni dei giocatori contrassegnate separatamente. Non è un censimento completo della galassia.',
     'detention.count': '{mapped} sulla mappa · {total} nell’elenco',
     'detention.empty': 'Nessun centro di detenzione corrisponde ai filtri.',
     'detention.refresh': 'Aggiorna elenco',
@@ -99,6 +120,9 @@ export const detentionTranslations: Record<string, Record<string, string>> = {
     'detention.close': 'Chiudi scheda prigione',
     'detention.systemLink': 'Apri sistema',
     'detention.historicalSource': 'Catalogo storico / coordinate EDSM',
+    'detention.reportedSystem':
+      'Segnalazione giocatore: prigione nel sistema; nome della struttura non confermato. Le coordinate si riferiscono al sistema.',
+    'detention.playerReport': 'Segnalazione giocatore',
   },
   ko: {
     'atlas.tabDetention': '수용소',
@@ -110,9 +134,12 @@ export const detentionTranslations: Record<string, Record<string, string>> = {
     'detention.historical': '기존 목록',
     'detention.additional': '추가 보고',
     'detention.loading': '수용소 목록 불러오는 중…',
-    'detention.error': '목록을 새로고침하지 못했습니다. 이전에 불러온 기록은 유지됩니다.',
-    'detention.limited': '기존 목록만 사용할 수 있습니다. 정거장 목록이 없거나 불완전합니다.',
-    'detention.coverage': '기존 시설과 확인된 정거장 보고입니다. 새로운 수용소는 보고가 도착하면 표시되며 은하계 전체 목록은 아닙니다.',
+    'detention.error':
+      '목록을 새로고침하지 못했습니다. 이전에 불러온 기록은 유지됩니다.',
+    'detention.limited':
+      '플레이어 제보를 포함한 기본 목록을 사용할 수 있습니다. 정거장 목록은 사용할 수 없거나 불완전합니다.',
+    'detention.coverage':
+      '기존 시설, 확인된 정거장 보고 및 별도로 표시된 플레이어 제보입니다. 은하 전체의 완전한 목록은 아닙니다.',
     'detention.count': '지도 {mapped}곳 · 목록 {total}곳',
     'detention.empty': '필터에 맞는 수용소가 없습니다.',
     'detention.refresh': '목록 새로고침',
@@ -124,6 +151,9 @@ export const detentionTranslations: Record<string, Record<string, string>> = {
     'detention.close': '수용소 카드 닫기',
     'detention.systemLink': '성계 열기',
     'detention.historicalSource': '기존 목록 / EDSM 좌표',
+    'detention.reportedSystem':
+      '플레이어 제보: 이 성계에 교도소가 있으나 시설 이름은 미확인입니다. 좌표는 성계 기준입니다.',
+    'detention.playerReport': '플레이어 제보',
   },
   zh: {
     'atlas.tabDetention': '监狱',
@@ -136,8 +166,10 @@ export const detentionTranslations: Record<string, Record<string, string>> = {
     'detention.additional': '新增报告',
     'detention.loading': '正在加载监狱目录…',
     'detention.error': '无法刷新目录。已加载的记录仍然可用。',
-    'detention.limited': '仅提供原有目录。空间站目录不可用或不完整。',
-    'detention.coverage': '原有设施与已确认的空间站报告。新监狱将随报告到达而显示；这不是完整的银河系普查。',
+    'detention.limited':
+      '内置目录（含玩家报告）可用。空间站目录不可用或不完整。',
+    'detention.coverage':
+      '历史设施、已确认的空间站报告及单独标记的玩家报告。这不是完整的银河普查。',
     'detention.count': '地图：{mapped} · 列表：{total}',
     'detention.empty': '没有符合筛选条件的拘留中心。',
     'detention.refresh': '刷新目录',
@@ -149,6 +181,9 @@ export const detentionTranslations: Record<string, Record<string, string>> = {
     'detention.close': '关闭监狱卡片',
     'detention.systemLink': '打开星系',
     'detention.historicalSource': '原有目录 / EDSM 坐标',
+    'detention.reportedSystem':
+      '玩家报告：此星系有监狱，设施名称尚未确认。坐标为星系坐标。',
+    'detention.playerReport': '玩家报告',
   },
   ja: {
     'atlas.tabDetention': '刑務所',
@@ -160,9 +195,12 @@ export const detentionTranslations: Record<string, Record<string, string>> = {
     'detention.historical': '従来のカタログ',
     'detention.additional': '追加報告',
     'detention.loading': '拘置所一覧を読み込み中…',
-    'detention.error': '一覧を更新できませんでした。読み込み済みの記録は引き続き利用できます。',
-    'detention.limited': '従来のカタログのみ利用可能です。ステーション一覧は利用できないか不完全です。',
-    'detention.coverage': '従来の施設と確認済みのステーション報告です。新しい拘置所は報告が届くと表示されます。銀河全体の完全な一覧ではありません。',
+    'detention.error':
+      '一覧を更新できませんでした。読み込み済みの記録は引き続き利用できます。',
+    'detention.limited':
+      'プレイヤー報告を含む内蔵カタログを利用できます。ステーション一覧は利用不可または不完全です。',
+    'detention.coverage':
+      '既存施設、確認済みステーション報告、個別に明示したプレイヤー報告です。銀河全体の完全な調査ではありません。',
     'detention.count': 'マップ上 {mapped}件 · 一覧 {total}件',
     'detention.empty': '条件に一致する拘置所はありません。',
     'detention.refresh': '一覧を更新',
@@ -174,5 +212,8 @@ export const detentionTranslations: Record<string, Record<string, string>> = {
     'detention.close': '拘置所カードを閉じる',
     'detention.systemLink': '星系を開く',
     'detention.historicalSource': '従来のカタログ / EDSM座標',
+    'detention.reportedSystem':
+      'プレイヤー報告：この星系に刑務所がありますが、施設名は未確認です。座標は星系のものです。',
+    'detention.playerReport': 'プレイヤー報告',
   },
 };

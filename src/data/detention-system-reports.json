@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "sources": {
+    "locations": "Player-provided system list; detention facility names and presence not independently verified.",
+    "coordinates": "https://www.edsm.net/api-v1/systems?showCoordinates=1&showId=1",
+    "note": "Only exact-name EDSM coordinate matches are used. Missing coordinates remain null. Empty station lists do not disprove the player report."
+  },
+  "systems": [
+    {
+      "system": "Traikaae KV-Z b13-0",
+      "position": null
+    },
+    {
+      "system": "Praea Aec FH-M b36-0",
+      "position": null
+    },
+    {
+      "system": "Blaa Hypai JO-C c15-7",
+      "position": null
+    },
+    {
+      "system": "Plaa Eurk IG-M b21-1",
+      "position": null
+    },
+    {
+      "system": "Gludgoea AJ-V a98-0",
+      "position": {
+        "x": -3441.90625,
+        "y": -10.125,
+        "z": -3836.03125
+      }
+    },
+    {
+      "system": "Drojaea HR-O a19-0",
+      "position": null
+    },
+    {
+      "system": "NGC 2264 Sector IB-A a73-0",
+      "position": null
+    },
+    {
+      "system": "Pyroifoi BP-C a39-0",
+      "position": null
+    },
+    {
+      "system": "Sifi RG-F c11-24",
+      "position": {
+        "x": -1607.5,
+        "y": 79.90625,
+        "z": 728.34375
+      }
+    },
+    {
+      "system": "Prieluia ZQ-D b26-6",
+      "position": null
+    },
+    {
+      "system": "Prua Dryoae SL-J a77-1",
+      "position": {
+        "x": 2457.90625,
+        "y": -42.625,
+        "z": 1041.53125
+      }
+    }
+  ]
+}

@@ -9,6 +9,8 @@ export interface DetentionFacility {
   source: string;
   observedAt: string | null;
   historical: boolean;
+  /** System-level player report, not an identified/independently confirmed station. */
+  reportedSystem?: boolean;
 }
 export interface DetentionCatalogue {
   facilities: DetentionFacility[];
@@ -62,6 +64,12 @@ export function mergeDetentionFacilities(
   reports: DetentionFacility[],
 ): DetentionFacility[] {
   const merged = new Map(seed.map((p) => [p.key, { ...p }]));
+  const systemKey = (system: string) => detentionKey(system, "");
+  const systemPositions = new Map(
+    seed
+      .filter((p) => p.reportedSystem && p.position)
+      .map((p) => [systemKey(p.system), p.position]),
+  );
   for (const report of reports) {
     const previous = merged.get(report.key);
     if (
@@ -71,16 +79,31 @@ export function mergeDetentionFacilities(
       continue;
     merged.set(report.key, {
       ...report,
-      position: report.position ?? previous?.position ?? null,
+      position:
+        report.position ??
+        previous?.position ??
+        systemPositions.get(systemKey(report.system)) ??
+        null,
       allegiance: report.allegiance ?? previous?.allegiance ?? null,
       historical: previous?.historical ?? report.historical,
     });
   }
-  return [...merged.values()].sort(
-    (a, b) =>
-      a.name.localeCompare(b.name, "en") ||
-      a.system.localeCompare(b.system, "en"),
+  // A named facility supersedes a system-only report. Multiple real prisons in one
+  // system remain separate, and absent/failed directory reads preserve the report.
+  const confirmedSystems = new Set(
+    [...merged.values()]
+      .filter((p) => !p.reportedSystem)
+      .map((p) => systemKey(p.system)),
   );
+  return [...merged.values()]
+    .filter(
+      (p) => !p.reportedSystem || !confirmedSystems.has(systemKey(p.system)),
+    )
+    .sort(
+      (a, b) =>
+        a.name.localeCompare(b.name, "en") ||
+        a.system.localeCompare(b.system, "en"),
+    );
 }
 export function filterDetentionFacilities(
   facilities: DetentionFacility[],

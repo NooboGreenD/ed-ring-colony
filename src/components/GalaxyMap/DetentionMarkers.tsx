@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import { eliteToThreeCentered } from "@/lib/ed3dCanon";
+import { useI18n } from "@/lib/i18n/I18nContext";
 import type { DetentionFacility } from "@/lib/detention";
 function PrisonMarker({
   facility,
@@ -15,6 +16,7 @@ function PrisonMarker({
   onSelect: (point: DetentionFacility) => void;
   material: THREE.SpriteMaterial;
 }) {
+  const { t } = useI18n();
   const [hover, setHover] = useState(false);
   const pos = useMemo(
     () => eliteToThreeCentered(facility.position!),
@@ -60,6 +62,18 @@ function PrisonMarker({
             <small style={{ display: "block", color: "#c2c6d0" }}>
               {facility.system}
             </small>
+            {facility.reportedSystem && (
+              <small
+                style={{
+                  display: "block",
+                  color: "#e9bb79",
+                  whiteSpace: "normal",
+                  maxWidth: 250,
+                }}
+              >
+                {t("detention.reportedSystem")}
+              </small>
+            )}
           </div>
         </Html>
       )}
