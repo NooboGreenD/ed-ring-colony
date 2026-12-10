@@ -181,9 +181,74 @@ test("Copperhead can be selected and fitted in the real shipyard, including shar
   await page.screenshot({ path: ".cache/copperhead-shipyard.png" });
 });
 
-test('public detention API serves historical locations without requiring a user session',async({request})=>{
- const response=await request.get('/api/atlas/detention');expect(response.status()).toBe(200);
- const payload=await response.json();expect(payload.facilities.length).toBeGreaterThanOrEqual(37);
- expect(payload.facilities.find((p:any)=>p.name==='Grim Pioneer').position.z).toBe(25894.59375);
- expect(['ready','partial','unavailable']).toContain(payload.directory);
+test("public detention API serves historical locations without requiring a user session", async ({
+  request,
+}) => {
+  const response = await request.get("/api/atlas/detention");
+  expect(response.status()).toBe(200);
+  const payload = await response.json();
+  expect(payload.facilities.length).toBeGreaterThanOrEqual(37);
+  expect(
+    payload.facilities.find((p: any) => p.name === "Grim Pioneer").position.z,
+  ).toBe(25894.59375);
+  expect(["ready", "partial", "unavailable"]).toContain(payload.directory);
+});
+
+test("player-reported prison systems show explicit uncertainty, known positions and unplotted entries", async ({
+  page,
+}) => {
+  const app = await mock(page);
+  const reports = JSON.parse(
+    readFileSync("src/data/detention-system-reports.json", "utf8"),
+  ).systems.map((p: any) => ({
+    ...p,
+    key: `${p.system.toLowerCase()}|@reported-system`,
+    name: p.system,
+    allegiance: null,
+    source: "player-report",
+    observedAt: null,
+    historical: false,
+    reportedSystem: true,
+  }));
+  await page.route("**/api/atlas/detention", (route) =>
+    route.fulfill({
+      json: { facilities: [...seed, ...reports], directory: "unavailable" },
+    }),
+  );
+  await page.goto("/atlas?tab=detention");
+  const panel = page.locator(".detention-panel");
+  await expect(panel.locator("li")).toHaveCount(48);
+  await expect(panel.getByRole("status").last()).toContainText(
+    "На карте: 40 · в списке: 48",
+  );
+  await panel.getByRole("combobox").selectOption("additional");
+  await expect(panel.locator("li")).toHaveCount(11);
+  await panel.getByRole("textbox").fill("Traikaae");
+  await expect(panel.locator("li")).toHaveCount(1);
+  await expect(panel.locator("li")).toContainText(
+    "название объекта не подтверждено",
+  );
+  await expect(
+    panel.getByRole("button", {
+      name: "Показать на карте: Traikaae KV-Z b13-0",
+      exact: true,
+    }),
+  ).toBeDisabled();
+  await expect(panel.locator("li")).toContainText("Координаты пока неизвестны");
+  await panel.getByRole("textbox").fill("Sifi");
+  await panel
+    .getByRole("button", {
+      name: "Показать на карте: Sifi RG-F c11-24",
+      exact: true,
+    })
+    .click();
+  const card = page.locator("[data-detention-card]");
+  await expect(card).toContainText("название объекта не подтверждено");
+  await expect(card).toContainText("-1607.50 / 79.91 / 728.34");
+  await expect(card).toContainText("Источник: Сообщение игрока");
+  await expect(
+    page.locator('[data-detention-marker="sifi rg-f c11-24|@reported-system"]'),
+  ).toBeInViewport({ timeout: 15000 });
+  await page.screenshot({ path: ".cache/detention-reported-systems.png" });
+  expect(app.errors).toEqual([]);
 });

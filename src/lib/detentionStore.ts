@@ -1,4 +1,5 @@
 import seed from "../data/detention-centres.json";
+import systemReports from "../data/detention-system-reports.json";
 import {
   detentionKey,
   detentionPosition,
@@ -15,6 +16,20 @@ export function historicalDetentionFacilities(): DetentionFacility[] {
     source: "ED Wiki / EDSM",
     observedAt: null,
     historical: true,
+  }));
+}
+/** Player-reported systems are kept distinct from confirmed named facilities. */
+export function reportedDetentionSystems(): DetentionFacility[] {
+  return systemReports.systems.map((p) => ({
+    key: detentionKey(p.system, "@reported-system"),
+    name: p.system,
+    system: p.system,
+    position: detentionPosition(p.position),
+    allegiance: null,
+    source: "player-report",
+    observedAt: null,
+    historical: false,
+    reportedSystem: true,
   }));
 }
 /** Values are canonicalized at ingestion. Legacy spellings are included for older reports. */
@@ -88,7 +103,7 @@ export async function loadDetentionCatalogue(
   }
   return {
     facilities: mergeDetentionFacilities(
-      historicalDetentionFacilities(),
+      [...historicalDetentionFacilities(), ...reportedDetentionSystems()],
       reports,
     ),
     directory,

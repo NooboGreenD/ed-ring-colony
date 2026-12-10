@@ -221,7 +221,7 @@ test("directory merges all pages beyond PostgREST 1000-row limit and does not fa
   ]);
   const data = await store.loadDetentionCatalogue(c);
   assert.equal(data.directory, "ready");
-  assert.equal(data.facilities.length, 1038);
+  assert.equal(data.facilities.length, 1049);
   assert.equal(
     data.facilities.find((p) => p.name === "Test Prison 1001").position,
     null,
@@ -234,13 +234,13 @@ test("directory merges all pages beyond PostgREST 1000-row limit and does not fa
 test("directory failure retains historical catalogue and marks incomplete reads honestly", async () => {
   const failed = await store.loadDetentionCatalogue(client([], { failAt: 0 }));
   assert.equal(failed.directory, "unavailable");
-  assert.equal(failed.facilities.length, 37);
+  assert.equal(failed.facilities.length, 48);
   assert.ok(!JSON.stringify(failed).includes("secret"));
   const partial = await store.loadDetentionCatalogue(
     client([Array.from({ length: 1000 }, (_, i) => row(i))], { failAt: 1000 }),
   );
   assert.equal(partial.directory, "partial");
-  assert.equal(partial.facilities.length, 1037);
+  assert.equal(partial.facilities.length, 1048);
 });
 test("Copperhead content patch is registered and shipped without rewriting earlier hulls", () => {
   const data = JSON.parse(fs.readFileSync("public/data/outfitting.json")),
@@ -257,4 +257,102 @@ test("Copperhead content patch is registered and shipped without rewriting earli
       (p) => p.symbol === "MediumSmuggler01" && p.name === "Copperhead",
     ),
   );
+});
+
+test("all 11 player-reported systems survive directory failure without fabricated stations or coordinates", async () => {
+  const systems = store.reportedDetentionSystems();
+  assert.equal(systems.length, 11);
+  assert.deepEqual(
+    systems.map((p) => p.system),
+    [
+      "Traikaae KV-Z b13-0",
+      "Praea Aec FH-M b36-0",
+      "Blaa Hypai JO-C c15-7",
+      "Plaa Eurk IG-M b21-1",
+      "Gludgoea AJ-V a98-0",
+      "Drojaea HR-O a19-0",
+      "NGC 2264 Sector IB-A a73-0",
+      "Pyroifoi BP-C a39-0",
+      "Sifi RG-F c11-24",
+      "Prieluia ZQ-D b26-6",
+      "Prua Dryoae SL-J a77-1",
+    ],
+  );
+  assert.equal(new Set(systems.map((p) => p.key)).size, 11);
+  assert.ok(
+    systems.every(
+      (p) =>
+        p.reportedSystem &&
+        !p.historical &&
+        p.source === "player-report" &&
+        p.name === p.system &&
+        p.observedAt === null,
+    ),
+  );
+  assert.equal(systems.filter((p) => p.position).length, 3);
+  assert.equal(systems.filter((p) => !p.position).length, 8);
+  assert.deepEqual(
+    systems.find((p) => p.system === "Gludgoea AJ-V a98-0").position,
+    { x: -3441.90625, y: -10.125, z: -3836.03125 },
+  );
+  assert.deepEqual(
+    systems.find((p) => p.system === "Sifi RG-F c11-24").position,
+    { x: -1607.5, y: 79.90625, z: 728.34375 },
+  );
+  assert.deepEqual(
+    systems.find((p) => p.system === "Prua Dryoae SL-J a77-1").position,
+    { x: 2457.90625, y: -42.625, z: 1041.53125 },
+  );
+  const failed = await store.loadDetentionCatalogue(client([], { failAt: 0 }));
+  for (const system of systems)
+    assert.ok(failed.facilities.some((p) => p.key === system.key));
+  assert.equal(
+    filterDetentionFacilities(failed.facilities, "NGC 2264", "additional")
+      .length,
+    1,
+  );
+  assert.equal(
+    filterDetentionFacilities(failed.facilities, "", "historical").length,
+    37,
+  );
+});
+test("confirmed facilities replace system-only reports, retain system coordinates and do not collapse multiple prisons", async () => {
+  const system = store.reportedDetentionSystems().find((p) => p.position);
+  const named = {
+    ...report,
+    system: system.system.toUpperCase(),
+    name: "Verified Prison",
+    key: detentionKey(system.system, "Verified Prison"),
+    position: null,
+  };
+  const other = {
+    ...named,
+    name: "Second Prison",
+    key: detentionKey(system.system, "Second Prison"),
+  };
+  const merged = mergeDetentionFacilities([system], [named, other]);
+  assert.equal(merged.length, 2);
+  assert.ok(merged.every((p) => !p.reportedSystem));
+  assert.ok(merged.every((p) => p.position.x === system.position.x));
+  const loaded = await store.loadDetentionCatalogue(
+    client([[{ ...row(), system_name: system.system, system: null }]]),
+  );
+  assert.equal(loaded.facilities.length, 48);
+  assert.ok(!loaded.facilities.some((p) => p.key === system.key));
+  assert.deepEqual(
+    loaded.facilities.find((p) => p.name === "Test Prison 1").position,
+    system.position,
+  );
+});
+
+test("player-report status is translated in every supported locale", async () => {
+  const { detentionTranslations } =
+    await import("../../src/lib/i18n/detention.ts");
+  for (const locale of ["ru", "en", "de", "it", "ko", "zh", "ja"])
+    for (const key of ["detention.reportedSystem", "detention.playerReport"]) {
+      assert.ok(
+        detentionTranslations[locale][key]?.trim(),
+        `${locale}: ${key}`,
+      );
+    }
 });

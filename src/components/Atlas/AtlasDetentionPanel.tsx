@@ -99,8 +99,16 @@ export function AtlasDetentionPanel({ layer }: { layer: DetentionLayer }) {
               {p.historical
                 ? t("detention.historical")
                 : t("detention.additional")}{" "}
-              · {p.source}
+              ·{" "}
+              {p.source === "player-report"
+                ? t("detention.playerReport")
+                : p.source}
             </div>
+            {p.reportedSystem && (
+              <div style={{ fontSize: 11, color: "#e9bb79", marginTop: 5 }}>
+                {t("detention.reportedSystem")}
+              </div>
+            )}
             {!p.position && (
               <div style={{ fontSize: 11, color: "#e9bb79" }}>
                 {t("detention.noCoords")}

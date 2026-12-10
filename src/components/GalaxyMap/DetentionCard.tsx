@@ -39,6 +39,11 @@ export function DetentionCard({ layer }: { layer: DetentionLayer }) {
       <p style={{ fontSize: 12 }}>
         {t("detention.system")}: {p.system}
       </p>
+      {p.reportedSystem && (
+        <p style={{ fontSize: 12, color: "#e9bb79" }}>
+          {t("detention.reportedSystem")}
+        </p>
+      )}
       {p.position && (
         <p style={{ fontSize: 11, color: "#b7bfca" }}>
           {p.position.x.toFixed(2)} / {p.position.y.toFixed(2)} /{" "}
@@ -49,7 +54,9 @@ export function DetentionCard({ layer }: { layer: DetentionLayer }) {
         {t("detention.source")}:{" "}
         {p.historical && p.source === "ED Wiki / EDSM"
           ? t("detention.historicalSource")
-          : p.source}
+          : p.source === "player-report"
+            ? t("detention.playerReport")
+            : p.source}
       </p>
       {p.observedAt && (
         <p style={{ fontSize: 11 }}>
