@@ -1,5 +1,6 @@
 /** Canonical station reports. Missing inventory is unknown, [] is a complete empty snapshot. */
 import { z } from 'zod';
+import { detentionToken } from './detention.ts';
 import { resolveCommodity } from './commodities.ts';
 import { ENGINEERS } from './engineers/data.ts';
 import { parseSymbol } from './outfitting/fdnames.ts';
@@ -35,6 +36,9 @@ export const stationReportSchema = z.object({
     local_position: z.object({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite() }).optional(),
     services: z.array(z.string().max(100)).max(100).optional(),
     engineers: z.array(z.string().max(200)).max(20).optional(),
+    economy: z.string().max(100).transform(detentionToken).optional(),
+    government: z.string().max(100).transform(detentionToken).optional(),
+    allegiance: z.string().max(100).optional(),
   }).default({}),
   observed_at: time,
   inventories: z.object({ market: snapshot.optional(), outfitting: snapshot.optional(), shipyard: snapshot.optional() }).default({}),
@@ -108,6 +112,9 @@ export function edsmStationReport(system: { name: string; x: number; y: number; 
     x: system.x, y: system.y, z: system.z, station_type: station.type,
     observed_at,
     metadata: {
+      economy: typeof station.economy === 'string' ? station.economy : undefined,
+      government: typeof station.government === 'string' ? station.government : undefined,
+      allegiance: typeof station.allegiance === 'string' ? station.allegiance : undefined,
       max_landing_pad: stationLandingPad(station),
       body_name: station.body?.name, body_id: station.body?.id,
       latitude: station.body?.latitude ?? station.latitude ?? undefined, longitude: station.body?.longitude ?? station.longitude ?? undefined,
@@ -174,7 +181,10 @@ export function spanshStationReports(system: any): StationReport[] {
     const parsed = stationReportSchema.safeParse({
       system_name: system.name, station_name: station.name, market_id: (station.marketId ?? station.id) != null ? String(station.marketId ?? station.id) : undefined,
       ...coords, population: system.population ?? undefined, station_type: station.type, observed_at, inventories,
-      metadata: { max_landing_pad: stationLandingPad(station), body_name: station.bodyName, body_id: station.bodyId, // Spansh's published full-dump schema specifies kilometres; our field is light-seconds.
+      metadata: { economy: typeof (station.primaryEconomy ?? station.economy) === 'string' ? (station.primaryEconomy ?? station.economy) : undefined,
+        government: typeof station.government === 'string' ? station.government : undefined,
+        allegiance: typeof station.allegiance === 'string' ? station.allegiance : undefined,
+        max_landing_pad: stationLandingPad(station), body_name: station.bodyName, body_id: station.bodyId, // Spansh's published full-dump schema specifies kilometres; our field is light-seconds.
         distance_to_arrival: station.distanceToArrival != null ? station.distanceToArrival / 299792.458 : undefined,
         latitude: station.latitude ?? undefined, longitude: station.longitude ?? undefined, services: station.services },
     });

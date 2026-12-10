@@ -165,7 +165,7 @@ function validateShip(key: string, value: Record<string, unknown>, data: Outfitt
   for (const field of ['minthrust', 'boostInt', 'pitch', 'roll', 'yaw']) {
     if (props[field] !== undefined) number(props[field], field, true);
   }
-  for (const field of ['fighterHangars', 'luxuryCabins']) {
+  for (const field of ['fighterHangars', 'vehicleHangars', 'luxuryCabins']) {
     if (props[field] !== undefined) check(typeof props[field] === 'boolean', `${field}: ожидается переключатель`);
   }
   number(value.retailCost, 'Стоимость покупки', true);

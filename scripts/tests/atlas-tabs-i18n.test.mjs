@@ -29,6 +29,7 @@ const LOCALES = ['ru', 'en', 'de', 'it', 'ko', 'zh', 'ja'];
 /** Словари: базовый и подключённые к нему разделы (см. sectionTranslations). */
 const DICTIONARIES = [
   'translations.ts',
+  'detention.ts',
   'engineers.ts',
   'outfitting.ts',
   'outfittingAnalysis.ts',

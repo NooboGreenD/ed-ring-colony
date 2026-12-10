@@ -126,7 +126,8 @@ class StationCommerceCollector:
                 for source, target in (("Body", "body_name"), ("BodyID", "body_id"),
                                        ("DistFromStarLS", "distance_to_arrival"),
                                        ("Latitude", "latitude"), ("Longitude", "longitude"),
-                                       ("StationServices", "services")):
+                                       ("StationServices", "services"), ("StationEconomy", "economy"),
+                                       ("StationGovernment", "government"), ("StationAllegiance", "allegiance")):
                     if event.get(source) is not None:
                         metadata[target] = event[source]
                 self.context["metadata"] = metadata

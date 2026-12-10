@@ -42,6 +42,17 @@ class StationCommerceTests(unittest.TestCase):
         self.assertEqual(report['inventories'], {})
         self.assertEqual([report['x'], report['y'], report['z']], [0, 0, 0])
 
+    def test_detention_metadata_is_transported_and_does_not_bleed_to_next_station(self):
+        self.collector.feed({"event": "Docked", "StarSystem": "Sol", "StationName": "Test Detention", "MarketID": 124,
+                             "StationType": "MegaShip", "StationEconomy": "$economy_Prison;",
+                             "StationGovernment": "$government_Prison;", "StationAllegiance": "Independent", "timestamp": STAMP})
+        report = self.collector.pending['124:metadata']
+        self.assertEqual(report['metadata']['economy'], '$economy_Prison;')
+        self.assertEqual(report['metadata']['government'], '$government_Prison;')
+        self.assertEqual(report['metadata']['allegiance'], 'Independent')
+        self.collector.feed({"event": "Docked", "StarSystem": "Sol", "StationName": "Other", "MarketID": 125, "timestamp": STAMP})
+        self.assertNotIn('economy', self.collector.pending['125:metadata']['metadata'])
+
     def test_full_market_normalizes_prices_stock_and_explicit_empty_snapshot(self):
         self.sidecar(Items=[{"Name": "steel", "Stock": 300, "BuyPrice": 100, "SellPrice": 80, "Demand": 10}])
         self.collector.read_files(self.root)

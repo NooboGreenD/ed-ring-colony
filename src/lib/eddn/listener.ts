@@ -34,6 +34,9 @@
  * каждого своя копия модуля (как у импорта PowerPlay).
  */
 
+import { eddnDetentionReport } from './detention.ts';
+import { saveStationReport, canonicalReport } from '../stationCommerce.ts';
+import { detentionKey } from '../detention.ts';
 import { inflateSync } from 'node:zlib';
 import { applySystemObservations, type SystemObservationsResult } from '../systemObservations.ts';
 import { eddnCarrierRow, rememberCarrierJump, type CarrierRegistryRow } from '../carrierRegistry.ts';
@@ -122,6 +125,8 @@ export interface EddnListenerOptions {
   applyCarriers?: (svc: Svc, rows: CarrierRegistryRow[]) => Promise<number>;
   /** Для тестов: не писать состояние в базу. */
   persist?: boolean;
+  /** Tests may replace station writes without touching system or carrier observations. */
+  applyDetention?: (svc:Svc, reports:Record<string,unknown>[])=>Promise<void>;
 }
 
 function emptyStats(): EddnListenerStats {
@@ -226,6 +231,7 @@ interface ListenerRuntime {
   flushTimer: ReturnType<typeof setInterval> | null;
   flushing: Promise<void> | null;
   pending: Map<string, Record<string, unknown>>;
+  detention?: Map<string, Record<string, unknown>>;
   /** Прыжки авианосцев: последний на MarketID (носителя, а не систему). */
   carriers: Map<string, { event: Record<string, unknown>; at: number }>;
   stats: EddnListenerStats;
@@ -365,23 +371,41 @@ async function flushSystems(run: ListenerRuntime, events: Record<string, unknown
   }
 }
 
+async function flushDetention(run:ListenerRuntime,reports:Record<string,unknown>[]):Promise<void>{
+  try{
+    if(run.options.applyDetention)await run.options.applyDetention(run.svc,reports);
+    else for(const report of reports)await saveStationReport(run.svc,report,'eddn');
+  }catch{
+    // Preserve the latest observation for retry. No unbounded per-message writes.
+    run.detention??=new Map();
+    for(const report of reports){
+      const key=detentionKey(String(report.system_name),String(report.station_name));const newer=run.detention.get(key);
+      if((!newer||String(newer.observed_at)<String(report.observed_at))&&run.detention.size<1000)run.detention.set(key,report);
+    }
+    log(run,'warn','Не удалось обновить реестр тюрем; наблюдения оставлены для повторной записи.');
+  }
+}
+
 async function flush(run: ListenerRuntime): Promise<void> {
   if (run.flushing) return run.flushing;
-  if (run.pending.size === 0 && run.carriers.size === 0) return;
+  if (run.pending.size === 0 && run.carriers.size === 0 && !run.detention?.size) return;
   const events = Array.from(run.pending.values());
   run.pending.clear();
   const carrierEvents = Array.from(run.carriers.values()).map((entry) => entry.event);
   run.carriers.clear();
+  const detentionReports=Array.from(run.detention?.values()??[]).slice(0,100);
+  for(const report of detentionReports)run.detention?.delete(detentionKey(String(report.system_name),String(report.station_name)));
   run.flushing = (async () => {
     try {
       // Пачка может состоять из одних прыжков авианосцев — тогда системных
       // наблюдений нет и трогать слои PowerPlay/фракций не нужно.
       if (events.length) await flushSystems(run, events);
+      if (carrierEvents.length) await flushCarriers(run, carrierEvents);
+      if (detentionReports.length)await flushDetention(run,detentionReports);
     } finally {
       run.flushing = null;
       void persist(run);
     }
-    if (carrierEvents.length) await flushCarriers(run, carrierEvents);
   })();
   return run.flushing;
 }
@@ -456,6 +480,14 @@ function connect(run: ListenerRuntime): void {
       run.stats.messages += 1;
       run.stats.lastMessageAt = new Date().toISOString();
       const decoded = decodeEddnFrame(frames[frames.length - 1]);
+      const detention=eddnDetentionReport(decoded);
+      if(detention){
+        try {
+          const report=canonicalReport(detention,'eddn');
+          run.detention??=new Map();const key=detentionKey(report.system_name,report.station_name);const previous=run.detention.get(key);
+          if((run.detention.size<1000||previous)&&(!previous||report.observed_at>=String(previous.observed_at)))run.detention.set(key,report);
+        }catch{/* Invalid station evidence must not poison the retry queue or discard system observations. */}
+      }
       const result = eddnObservation(decoded);
       if ('skip' in result) {
         run.stats.skipped[result.skip] += 1;
@@ -504,6 +536,7 @@ export function startEddnListener(svc: Svc, options: EddnListenerOptions = {}): 
     flushTimer: null,
     flushing: null,
     pending: new Map(),
+    detention: new Map(),
     carriers: new Map(),
     stats: emptyStats(),
     log: existing ? [...existing.log] : [],

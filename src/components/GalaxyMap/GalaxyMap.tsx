@@ -27,6 +27,8 @@ import { useCarrierLayer, type CarrierLayer } from '@/hooks/useCarrierLayer';
 import { CarrierLayerControls } from './CarrierLayerControls';
 import { GalaxyScene } from './GalaxyScene';
 import type { FocusTarget } from './GalaxyScene';
+import { DetentionCard } from './DetentionCard';
+import type { DetentionLayer } from '@/hooks/useDetentionLayer';
 import { CarrierSystemCard } from './CarrierSystemCard';
 import { PowerplaySystemCard } from './PowerplaySystemCard';
 import { FactionSystemCard } from './FactionSystemCard';
@@ -229,6 +231,7 @@ export interface GalaxyMapProps {
    * (`/map`).
    */
   carriers?: CarrierLayer | null;
+  detention?: DetentionLayer | null;
 }
 
 export default function GalaxyMap({
@@ -241,6 +244,7 @@ export default function GalaxyMap({
   powerplay = null,
   factions = null,
   carriers: carrierLayerProp = null,
+  detention = null,
 }: GalaxyMapProps) {
   const { t, locale } = useI18n();
   // Прогресс любого поисковика Atlas (миры, маршрут, кольцо, рынок) приходит из
@@ -281,11 +285,14 @@ export default function GalaxyMap({
   const clearFactionSelection = useCallback(() => {
     if (factionsRef.current?.selected) factionsRef.current.onSelect(null);
   }, []);
+  const detentionRef=useRef(detention);detentionRef.current=detention;
+  const clearDetentionSelection=useCallback(()=>{if(detentionRef.current?.selected)detentionRef.current.select(null);},[]);
   /** Выбор в слоях страницы (PowerPlay, фракции) — сбросить разом. */
   const clearLayerSelections = useCallback(() => {
     clearPowerplaySelection();
     clearFactionSelection();
-  }, [clearFactionSelection, clearPowerplaySelection]);
+    clearDetentionSelection();
+  }, [clearFactionSelection, clearPowerplaySelection, clearDetentionSelection]);
   useEffect(() => {
     if (focusSystem && [focusSystem.x, focusSystem.y, focusSystem.z].every(Number.isFinite)) {
       setFocusTarget(eliteToThreeCentered(focusSystem));
@@ -441,6 +448,7 @@ export default function GalaxyMap({
 
   // Слой «Авианосцы»: в Atlas его фильтр живёт во вкладке, поэтому состояние
   // приходит сверху; в компактной карте карта ведёт слой сама.
+
   const ownCarrierLayer = useCarrierLayer({ enabled: !carrierLayerProp });
   const carrierLayer = carrierLayerProp ?? ownCarrierLayer;
   const {
@@ -709,6 +717,13 @@ export default function GalaxyMap({
     setGalaxyPick(null);
     selectCarrierGroup(group);
   }, [clearLayerSelections, selectCarrierGroup]);
+
+  useEffect(()=>{
+    const p=detention?.focusRequest?.point.position;if(!p)return;
+    clearPowerplaySelection();clearFactionSelection();selectCarrierGroup(null);
+    setGalaxyPick(null);setSelectedNebula(null);setSelectedHub(null);setSelectedRouteSystem(null);setSelectedAtlasCandidate(null);setSelectedPilot(null);
+    setFocusTarget(eliteToThreeCentered(p));
+  },[detention?.focusRequest,clearPowerplaySelection,clearFactionSelection,selectCarrierGroup]);
 
   useEffect(() => {
     if (!carrierLayer.focusRequest) return;
@@ -1290,6 +1305,8 @@ export default function GalaxyMap({
         </div>
       </div>
 
+      {detention?.selected && <DetentionCard layer={detention} />}
+
       {galaxyPick && (
         <div style={{ position: 'absolute', bottom: 12, left: 12, zIndex: 10, background: 'rgba(13,15,17,0.92)', backdropFilter: 'blur(8px)', border: '1px solid #3a3d40', borderRadius: 8, padding: 12, minWidth: 240, maxWidth: 320, pointerEvents: 'auto' }}>
           <Link href={`/system/${encodeURIComponent(galaxyPick.name)}`} style={{ textDecoration: 'none' }}>
@@ -1471,6 +1488,9 @@ export default function GalaxyMap({
             showPilots={!compactMap && showPilots}
             showMarketResults={!compactMap && showMarketResults}
             showNoMarketSystems={!compactMap && showNoMarketSystems}
+            detentionFacilities={detention?.visible?detention.facilities:[]}
+            selectedDetentionKey={detention?.selected?.key??null}
+            onSelectDetention={point=>{clearLayerSelections();setGalaxyPick(null);setSelectedNebula(null);setSelectedCarrierKey(null);setSelectedHub(null);setSelectedRouteSystem(null);setSelectedAtlasCandidate(null);setSelectedPilot(null);detention?.select(point);}}
             carrierGroups={carrierGroups}
             showCarriers={showCarriers}
             showCarrierHistory={carrierHistory}

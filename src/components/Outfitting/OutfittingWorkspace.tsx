@@ -547,6 +547,10 @@ export default function OutfittingWorkspace({
   return (
     <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
       <div style={{ flex: '1 1 620px', minWidth: 320 }}>
+        {build.ship==='copperhead'&&<aside style={{fontSize:11,lineHeight:1.6,color:'var(--muted)',marginBottom:10}}>
+          <a href="https://github.com/taleden/EDSY/blob/d3bcdf215105a497f052be32e4e5207950926dad/eddb.js" target="_blank" rel="noopener noreferrer">{t('outfitting.copperheadData')}</a>
+          <br/><a href="https://www.elitedangerous.com/en-US/news/elite-dangerous-november-dev-log-2026-copperhead-first-visuals-law-disorder" target="_blank" rel="noopener noreferrer">{t('outfitting.copperheadArtwork')}</a>
+        </aside>}
         {/* ── Корпус и управление сборкой ─────────────────────────────────── */}
         <div style={PANEL}>
           <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>

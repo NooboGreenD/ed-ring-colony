@@ -106,3 +106,17 @@ test('EDDN refuses missing configured secret and stores independent module/ship 
     assert.equal(calls[0].params.report.source, 'eddn');
   } finally { if (previous == null) delete process.env.EDDN_INGEST_SECRET; else process.env.EDDN_INGEST_SECRET = previous; }
 });
+
+test('EDDN live detention observation stores metadata only; legacy/test/missing identity do not create prisons',async()=>{
+ process.env.EDDN_INGEST_SECRET='detention-test-secret';const calls=setup();
+ const envelope={$schemaRef:'https://eddn.edcd.io/schemas/journal/1',header:{gameversion:'4.0.0.0'},message:{event:'Docked',timestamp:'2026-01-01T00:00:00Z',StarSystem:'Test System',StationName:'Test Prison',StationType:'MegaShip',StationEconomy:'$economy_Prison;',MarketID:123}};
+ assert.equal((await eddn.POST(request(envelope))).status,401);
+ assert.equal((await eddn.POST(request(envelope,{'x-eddn-secret':'detention-test-secret'}))).status,200);
+ const stored=calls.find(c=>c.name==='save_station_commerce').params.report;
+ assert.equal(stored.metadata.economy,'prison');assert.equal(stored.source,'eddn');assert.deepEqual(stored.inventories,{});assert.equal(stored.x,0);
+ const before=calls.length;
+ assert.equal((await eddn.POST(request({...envelope,header:{gameversion:'3.8'}},{'x-eddn-secret':'detention-test-secret'}))).status,400);
+ assert.equal(calls.length,before);
+ assert.equal((await eddn.POST(request({...envelope,$schemaRef:envelope.$schemaRef+'/test'},{'x-eddn-secret':'detention-test-secret'}))).status,200);
+ assert.equal(calls.length,before);
+});

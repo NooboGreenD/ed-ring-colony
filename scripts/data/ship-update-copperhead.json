@@ -1,0 +1,181 @@
+{
+  "source": {
+    "gameUpdate": "Copperhead / Law & Disorder",
+    "shipData": "taleden/EDSY eddb.js (ship 19)",
+    "sourceCommit": "d3bcdf215105a497f052be32e4e5207950926dad",
+    "sourceDate": "2026-12-06",
+    "url": "https://github.com/taleden/EDSY/blob/d3bcdf215105a497f052be32e4e5207950926dad/eddb.js",
+    "note": "Published dataset date is later than workspace date (2026-11-23). Imported at user request, not a claim of release as of workspace date. Unknown heat capacity, mass lock and pip-speed coefficient are null, not invented. Exclusive new modules are not yet modelled."
+  },
+  "ships": {
+    "copperhead": {
+      "id": "copperhead",
+      "properties": {
+        "name": "Copperhead",
+        "manufacturer": "Faulcon DeLacy",
+        "class": 2,
+        "hullCost": 71323989,
+        "speed": 270,
+        "boost": 400,
+        "minthrust": 78,
+        "boostEnergy": 16,
+        "boostInt": 5,
+        "baseShieldStrength": 220,
+        "baseArmour": 215,
+        "hardness": 55,
+        "hullMass": 280,
+        "pitch": 31,
+        "roll": 90,
+        "yaw": 21,
+        "crew": 3,
+        "reserveFuelCapacity": 0.63,
+        "heatCapacity": null,
+        "masslock": null,
+        "pipSpeed": null,
+        "fighterHangars": false,
+        "vehicleHangars": false
+      },
+      "retailCost": 73249729,
+      "bulkheads": [
+        {
+          "id": "copperhead_b0",
+          "grp": "bh",
+          "cost": 0,
+          "mass": 0,
+          "causres": 0,
+          "explres": -0.4,
+          "kinres": -0.2,
+          "thermres": 0,
+          "hullboost": 0.8,
+          "name": "Lightweight Alloy"
+        },
+        {
+          "id": "copperhead_b1",
+          "grp": "bh",
+          "cost": 29299890,
+          "mass": 26,
+          "causres": 0,
+          "explres": -0.4,
+          "kinres": -0.2,
+          "thermres": 0,
+          "hullboost": 1.52,
+          "name": "Reinforced Alloy"
+        },
+        {
+          "id": "copperhead_b2",
+          "grp": "bh",
+          "cost": 65924760,
+          "mass": 53,
+          "causres": 0,
+          "explres": -0.4,
+          "kinres": -0.2,
+          "thermres": 0,
+          "hullboost": 2.5,
+          "name": "Military Grade Composite"
+        },
+        {
+          "id": "copperhead_b3",
+          "grp": "bh",
+          "cost": 155802170,
+          "mass": 53,
+          "causres": 0,
+          "explres": -0.5,
+          "kinres": -0.75,
+          "thermres": 0.5,
+          "hullboost": 2.5,
+          "name": "Mirrored Surface Composite"
+        },
+        {
+          "id": "copperhead_b4",
+          "grp": "bh",
+          "cost": 172649610,
+          "mass": 53,
+          "causres": 0,
+          "explres": 0.2,
+          "kinres": 0.25,
+          "thermres": -0.4,
+          "hullboost": 2.5,
+          "name": "Reactive Surface Composite"
+        }
+      ],
+      "slots": {
+        "standard": [
+          6,
+          6,
+          5,
+          4,
+          7,
+          6,
+          5
+        ],
+        "hardpoints": [
+          3,
+          3,
+          2,
+          2,
+          2,
+          2,
+          0,
+          0,
+          0,
+          0
+        ],
+        "internal": [
+          6,
+          6,
+          5,
+          5,
+          5,
+          5,
+          4,
+          4,
+          2,
+          1,
+          {
+            "class": 1,
+            "name": "PlanetaryApproachSuite",
+            "eligible": {
+              "pas": 1
+            }
+          }
+        ]
+      },
+      "defaults": {
+        "standard": [
+          "pp:po",
+          "t:to",
+          "fsd:FN",
+          "ls:lj",
+          "pd:dy",
+          "s:st",
+          "ft:f5"
+        ],
+        "hardpoints": [
+          0,
+          0,
+          "pl:17",
+          "pl:17",
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "internal": [
+          "sg:4j",
+          "cr:04",
+          "cr:04",
+          "cr:03",
+          0,
+          0,
+          0,
+          "cr:02",
+          "sua:3w",
+          "dc:3x",
+          "pas:4F"
+        ]
+      }
+    }
+  }
+}

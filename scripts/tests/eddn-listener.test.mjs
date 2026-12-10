@@ -487,3 +487,37 @@ test('админка и задача eddn-listener: флаг в базе, зап
     await relay.close();
   }
 });
+
+test('detention station reports use an independent bounded queue in the existing live listener',async()=>{
+ const relay=await fakeRelay(),captured=[];
+ try{
+  mod.eddn.startEddnListener(svc,{relay:relay.relay,flushMs:60000,stallMs:10000,persist:false,
+   applyDetention:async(_svc,reports)=>captured.push(...reports)});
+  await relay.subscribed(0);
+  const dock=(name,extra={})=>({timestamp:iso(-30000),event:'Docked',StarSystem:'Test Detention System',StarPos:[0,1,2],StationName:name,StationType:'MegaShip',StationEconomy:'$economy_Prison;',...extra});
+  relay.send(0,pack(envelope(dock('Prison One'))));
+  relay.send(0,pack(envelope(dock('Prison Two'))));
+  relay.send(0,pack(envelope(dock('Prison One',{timestamp:iso(-10000)}))));
+  relay.send(0,pack(envelope(dock('Legacy Prison'),{gameversion:'3.8'})));
+  relay.send(0,pack(envelope(dock('Carrier Named Prison',{StationType:'FleetCarrier'}))));
+  relay.send(0,pack(envelope(dock('Invalid Coordinates',{StarPos:[null,0,0]}))));
+  await until(()=>mod.eddn.getEddnListener().stats.messages===6,'station reports did not reach listener');
+  assert.equal(captured.length,0,'no per-message database writes');
+  await mod.eddn.stopEddnListener('detention queue test');
+  assert.equal(captured.length,2,'both stations survive system-level deduplication');
+  assert.deepEqual(captured.map(r=>r.station_name).sort(),['Prison One','Prison Two']);
+  assert.ok(captured.every(r=>r.metadata.economy==='prison'&&r.source==='eddn'));
+ }finally{await mod.eddn.stopEddnListener();mod.eddn.resetEddnListenerRuntime();await relay.close();}
+});
+
+test('temporary detention-write failure is retried by the existing flush timer',async()=>{
+ const relay=await fakeRelay();let calls=0;const captured=[];
+ try{
+  mod.eddn.startEddnListener(svc,{relay:relay.relay,flushMs:50,stallMs:10000,persist:false,
+   applyDetention:async(_svc,reports)=>{calls++;if(calls===1)throw Error('Temporary database outage');captured.push(...reports);}});
+  await relay.subscribed(0);
+  relay.send(0,pack(envelope({timestamp:iso(-30000),event:'Docked',StarSystem:'Test System',StarPos:[0,0,0],StationName:'Retry Prison',StationType:'MegaShip',StationEconomy:'Prison'})));
+  await until(()=>captured.length===1,'station report was lost instead of retried');
+  assert.equal(calls,2);assert.equal(captured[0].station_name,'Retry Prison');
+ }finally{await mod.eddn.stopEddnListener();mod.eddn.resetEddnListenerRuntime();await relay.close();}
+});
