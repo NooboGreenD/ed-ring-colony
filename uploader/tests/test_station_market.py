@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from carrier_jump import CarrierJumpTracker
 from station_market import StationMarketAvailability
 from station_commerce import StationCommerceCollector
 from i18n import tr
@@ -288,10 +289,16 @@ class CarrierMarketWiringTests(unittest.TestCase):
             _session_cargo_tons=0,_session_systems_visited=set(),_session_deliveries=0,
             _session_route_deliveries=0,_session_route_cargo_tons=0,_session_construction_cargo_tons=0,
             _powerplay_state=lambda:{},
-            _carrier_need_info=lambda:({},'', ''),carrier=SimpleNamespace(get_state_dict=lambda *_,**__:copy.deepcopy(CARGO)),
+            _carrier_need_info=lambda:({},'', ''),carrier=SimpleNamespace(
+                get_state_dict=lambda *_,**__:copy.deepcopy(CARGO), jump=CarrierJumpTracker()),
             _station_commerce=SimpleNamespace(market_availability=market),_last_delivery_system='',
             foot_map=SimpleNamespace(poll=lambda _:None,state=lambda:{}),journal_path=Path('.'))
-        data=env['_get_overlay_data'](app)['carrier']
+        app.carrier.jump.handle({"event":"CarrierJumpRequest", "timestamp":"2026-01-01T10:02:00Z",
+                                 "CarrierID":3700005632, "SystemName":"Colonia",
+                                 "DepartureTime":"2026-01-01T10:17:00Z"})
+        overlay_data=env['_get_overlay_data'](app)
+        self.assertEqual(overlay_data['carrier_jump']['destination'], 'Colonia')
+        data=overlay_data['carrier']
         self.assertTrue(data['commodities'][0]['station_sells'])
         self.assertEqual(data['stored'],15)
         market.handle({"event":"Undocked"})

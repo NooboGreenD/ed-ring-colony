@@ -69,6 +69,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, Mapping, Optional
 from i18n import tr
+from carrier_jump import CarrierJumpTracker
 
 from event_dispatch import (
     FLEET_CARRIER_MARKET_MAX,
@@ -598,6 +599,7 @@ class CarrierTracker:
     """Собирает состояние авианосца из потока событий журнала."""
 
     def __init__(self) -> None:
+        self.jump = CarrierJumpTracker()
         self.state = CarrierState()
         # Состояние по каждому носителю, с которым командир имел дело в этой
         # сессии: market_id -> CarrierState. Раньше трекер держал ровно одно
@@ -692,6 +694,8 @@ class CarrierTracker:
         """Обработать событие журнала. Возвращает True, если состояние менялось."""
         if not isinstance(event, Mapping):
             return False
+        # Journal-only jump facts are isolated from server cargo refreshes.
+        self.jump.handle(event)
         name = str(event.get("event") or "")
         if name not in CARRIER_EVENTS:
             return False
@@ -724,6 +728,7 @@ class CarrierTracker:
         return changed
 
     def reset(self) -> None:
+        self.jump.reset()
         self.state = CarrierState()
         self.carriers = {}
         self.own_carrier_id = 0
