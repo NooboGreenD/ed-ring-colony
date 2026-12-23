@@ -119,12 +119,26 @@ class CollectorTests(unittest.TestCase):
         sol = collector.pending["10477373803"]
         self.assertEqual(sol["Factions"][0]["Influence"], 0.6)
 
-    def test_ignores_unpopulated_and_other_events(self):
+    def test_collects_unpopulated_visits_but_ignores_other_events(self):
         collector = BgsSnapshotCollector()
-        for event in journal_events()[3:]:
-            self.assertFalse(collector.feed(event))
+        self.assertTrue(collector.feed(journal_events()[3]))
+        self.assertFalse(collector.feed(journal_events()[4]))
+        self.assertTrue(collector.feed(journal_events()[5]))
         self.assertFalse(collector.feed({"event": "FSDJump"}))
         self.assertFalse(collector.feed("garbage"))
+        self.assertEqual(collector.pending_count, 2)
+
+    def test_private_visit_failure_keeps_batch_queued(self):
+        collector = BgsSnapshotCollector()
+        collector.feed(journal_events()[3])
+        class PartialApi:
+            is_connected = True
+            def sync_bgs_snapshots(self, events):
+                return {"ok": True, "visits": {"error": "Visit catalogue unavailable"}}
+        result = collector.flush(PartialApi())
+        self.assertFalse(result["ok"])
+        self.assertEqual(collector.pending_count, 1)
+        collector.flush(FakeApi())
         self.assertEqual(collector.pending_count, 0)
 
     def test_flush_sends_and_skips_identical_resend(self):

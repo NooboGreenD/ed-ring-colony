@@ -1,3 +1,4 @@
+import { visitedTranslations } from './visited.ts';
 import { loadingPatternTranslations } from "./loadingPatterns.ts";
 import type { Locale } from "./types";
 import { engineersTranslations } from "./engineers.ts";
@@ -55672,6 +55673,7 @@ const baseTranslations: Record<string, Record<string, string>> = {
  * держим в разных файлах, но `t()` видит их одинаково — по плоскому ключу.
  */
 const sectionTranslations = [
+  visitedTranslations,
   miniGamesTranslations,
   quietStepTranslations,
   emergencyCircuitTranslations,

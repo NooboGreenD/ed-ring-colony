@@ -143,7 +143,32 @@
    }
   ]
  },
+ {
+  "event": "FSDJump",
+  "timestamp": "2026-10-17T18:30:00Z",
+  "StarSystem": "Synuefe XX-A b1-2",
+  "SystemAddress": "5068464022089",
+  "StarPos": [
+   100.0,
+   -20.0,
+   300.0
+  ],
+  "SystemAllegiance": "",
+  "SystemEconomy": "$economy_None;",
+  "Population": 0,
+  "Factions": []
+ },
  null,
- null,
- null
+ {
+  "event": "FSDJump",
+  "timestamp": "2026-10-17T18:40:00Z",
+  "StarSystem": "Sol",
+  "SystemAddress": "10477373803",
+  "StarPos": [
+   0,
+   0,
+   0
+  ],
+  "Factions": []
+ }
 ]

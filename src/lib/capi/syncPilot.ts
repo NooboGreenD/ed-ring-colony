@@ -312,6 +312,7 @@ export async function syncCapiPilot(
           await stage('journal_observations_save');
           try {
             const applied = await applySystemObservations(svc, observations, { source: 'web', userId });
+            if (applied.visits?.error) warnings.push(applied.visits.error);
             if (applied.powerplay.error) warnings.push(applied.powerplay.error);
           } catch (err) {
             warnings.push(`Фракции и PowerPlay из журнала не обновлены: ${err instanceof Error ? err.message : String(err)}`);

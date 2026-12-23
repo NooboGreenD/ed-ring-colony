@@ -89,6 +89,7 @@ async function renderAtlas(ui, options = {}) {
   const bundle = await bundleFile({
     entrySource: ENTRY,
     stubs: {
+      '@/lib/supabaseClient': `export const supabase={auth:{getSession:async()=>({data:{session:null}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}}; export const authFetch=(...args)=>globalThis.fetch(...args); export const getCurrentUser=async()=>null; export const getAuthHeaders=async()=>({});`,
       'next/link': NEXT_LINK_STUB,
       'next/navigation': NEXT_NAV_STUB,
       'next/dynamic': NEXT_DYNAMIC_STUB,
@@ -449,10 +450,10 @@ test('страница Atlas: вкладки, панель поиска и пе�
     await ui.render(ui.React.createElement(ui.mod.AtlasPage));
 
     const tabs = Array.from(ui.document.querySelectorAll('[role="tab"]'));
-    assert.equal(tabs.length, 11, 'в панели одиннадцать разделов, включая тюрьмы');
+    assert.equal(tabs.length, 12, 'в панели двенадцать разделов, включая посещённые системы');
     assert.deepEqual(
       tabs.map((tab) => (tab.textContent || '').trim()),
-      ['Поиск', 'Маршрут', 'Колонизация A→B', 'Маршрут корабля', 'Кольцо', 'Рынок', 'Поблизости', 'PowerPlay', 'Фракции', 'Авианосцы', 'Тюрьмы'],
+      ['Поиск', 'Маршрут', 'Колонизация A→B', 'Маршрут корабля', 'Кольцо', 'Рынок', 'Поблизости', 'PowerPlay', 'Фракции', 'Авианосцы', 'Тюрьмы', 'Мои системы'],
       'подписи и порядок вкладок',
     );
     assert.match(tabs[7].getAttribute('title'), /Alt\+8/);

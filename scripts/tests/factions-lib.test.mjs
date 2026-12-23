@@ -325,9 +325,9 @@ test('сборщик загрузчика на сайте: одна свежая
   collector.feed(JOURNAL_LINES[0], JSON.parse(JOURNAL_LINES[0]));
   collector.feed(JOURNAL_LINES[3], JSON.parse(JOURNAL_LINES[3]));
   collector.feed('garbage', null);
-  assert.equal(collector.size, 2);
+  assert.equal(collector.size, 3);
   const drained = collector.drain();
-  assert.deepEqual(drained.map((item) => item.timestamp), ['2017-03-15T09:12:00Z', '2026-10-17T18:20:05Z'], 'по времени');
+  assert.deepEqual(drained.map((item) => item.timestamp), ['2017-03-15T09:12:00Z', '2026-10-17T18:20:05Z', '2026-10-17T18:30:00Z'], 'по времени');
   assert.equal(drained[0].Factions[0].Influence, 0.5);
   assert.equal(drained[1].SystemAddress, '36028797018963971');
   assert.equal(collector.size, 0);

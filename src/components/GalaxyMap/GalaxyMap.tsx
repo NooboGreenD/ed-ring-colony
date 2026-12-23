@@ -1,5 +1,6 @@
 'use client';
-
+import type { VisitedSystemsLayer } from '@/hooks/useVisitedSystems';
+import { VisitedSystemCard } from './VisitedSystemCard';
 import { IconMapPin, IconPlane, IconGlobe, IconRefresh, IconCircleFill, IconExternalLink } from '@/components/Icons';
 import { useState, useId, useCallback, useEffect, Suspense, useMemo, useRef } from 'react';
 import Link from 'next/link';
@@ -232,6 +233,7 @@ export interface GalaxyMapProps {
    */
   carriers?: CarrierLayer | null;
   detention?: DetentionLayer | null;
+  visited?: VisitedSystemsLayer | null;
 }
 
 export default function GalaxyMap({
@@ -245,6 +247,7 @@ export default function GalaxyMap({
   factions = null,
   carriers: carrierLayerProp = null,
   detention = null,
+  visited = null,
 }: GalaxyMapProps) {
   const { t, locale } = useI18n();
   // Прогресс любого поисковика Atlas (миры, маршрут, кольцо, рынок) приходит из
@@ -285,6 +288,8 @@ export default function GalaxyMap({
   const clearFactionSelection = useCallback(() => {
     if (factionsRef.current?.selected) factionsRef.current.onSelect(null);
   }, []);
+  const visitedRef=useRef(visited);visitedRef.current=visited;
+  const clearVisitedSelection=useCallback(()=>{if(visitedRef.current?.selected)visitedRef.current.select(null);},[]);
   const detentionRef=useRef(detention);detentionRef.current=detention;
   const clearDetentionSelection=useCallback(()=>{if(detentionRef.current?.selected)detentionRef.current.select(null);},[]);
   /** Выбор в слоях страницы (PowerPlay, фракции) — сбросить разом. */
@@ -292,7 +297,8 @@ export default function GalaxyMap({
     clearPowerplaySelection();
     clearFactionSelection();
     clearDetentionSelection();
-  }, [clearFactionSelection, clearPowerplaySelection, clearDetentionSelection]);
+    clearVisitedSelection();
+  }, [clearFactionSelection, clearPowerplaySelection, clearDetentionSelection, clearVisitedSelection]);
   useEffect(() => {
     if (focusSystem && [focusSystem.x, focusSystem.y, focusSystem.z].every(Number.isFinite)) {
       setFocusTarget(eliteToThreeCentered(focusSystem));
@@ -718,12 +724,24 @@ export default function GalaxyMap({
     selectCarrierGroup(group);
   }, [clearLayerSelections, selectCarrierGroup]);
 
+  const handleSelectVisitedSystem=useCallback((point:import('@/lib/visitedSystems').VisitedSystem)=>{
+    clearLayerSelections();setGalaxyPick(null);setSelectedNebula(null);setSelectedCarrierKey(null);setSelectedHub(null);setSelectedRouteSystem(null);setSelectedAtlasCandidate(null);setSelectedPilot(null);selectCarrierGroup(null);visitedRef.current?.select(point);
+  },[clearLayerSelections,selectCarrierGroup]);
+
+  useEffect(()=>{
+    const p=visited?.focusRequest?.point;if(!p)return;
+    clearPowerplaySelection();clearFactionSelection();clearDetentionSelection();selectCarrierGroup(null);
+    setGalaxyPick(null);setSelectedNebula(null);setSelectedHub(null);setSelectedRouteSystem(null);setSelectedAtlasCandidate(null);setSelectedPilot(null);
+    setFocusTarget(eliteToThreeCentered(p));
+  },[visited?.focusRequest,clearPowerplaySelection,clearFactionSelection,clearDetentionSelection,selectCarrierGroup]);
+
   useEffect(()=>{
     const p=detention?.focusRequest?.point.position;if(!p)return;
+    clearVisitedSelection();
     clearPowerplaySelection();clearFactionSelection();selectCarrierGroup(null);
     setGalaxyPick(null);setSelectedNebula(null);setSelectedHub(null);setSelectedRouteSystem(null);setSelectedAtlasCandidate(null);setSelectedPilot(null);
     setFocusTarget(eliteToThreeCentered(p));
-  },[detention?.focusRequest,clearPowerplaySelection,clearFactionSelection,selectCarrierGroup]);
+  },[detention?.focusRequest,clearPowerplaySelection,clearFactionSelection,selectCarrierGroup,clearVisitedSelection]);
 
   useEffect(() => {
     if (!carrierLayer.focusRequest) return;
@@ -1305,6 +1323,7 @@ export default function GalaxyMap({
         </div>
       </div>
 
+      {visited?.selected && <VisitedSystemCard layer={visited} />}
       {detention?.selected && <DetentionCard layer={detention} />}
 
       {galaxyPick && (
@@ -1488,6 +1507,9 @@ export default function GalaxyMap({
             showPilots={!compactMap && showPilots}
             showMarketResults={!compactMap && showMarketResults}
             showNoMarketSystems={!compactMap && showNoMarketSystems}
+            visitedSystems={visited?.visible?visited.filtered:[]}
+            selectedVisitedSystem={visited?.selected??null}
+            onSelectVisitedSystem={handleSelectVisitedSystem}
             detentionFacilities={detention?.visible?detention.facilities:[]}
             selectedDetentionKey={detention?.selected?.key??null}
             onSelectDetention={point=>{clearLayerSelections();setGalaxyPick(null);setSelectedNebula(null);setSelectedCarrierKey(null);setSelectedHub(null);setSelectedRouteSystem(null);setSelectedAtlasCandidate(null);setSelectedPilot(null);detention?.select(point);}}

@@ -7,6 +7,8 @@ import * as THREE from 'three';
 import { GalaxyBackground } from './GalaxyBackground';
 import { NebulaField } from './NebulaField';
 import { RingZone } from './RingZone';
+import { VisitedSystemsPoints } from './VisitedSystemsPoints';
+import type { VisitedSystem } from '@/lib/visitedSystems';
 import { DetentionMarkers } from './DetentionMarkers';
 import type { DetentionFacility } from '@/lib/detention';
 import { LandmarkMarkers } from './LandmarkMarkers';
@@ -89,6 +91,9 @@ interface GalaxySceneProps {
   showMarketResults?: boolean;
   showNoMarketSystems?: boolean;
   /** Авианосцы по системам (уже после фильтра слоя). */
+  visitedSystems?: VisitedSystem[];
+  selectedVisitedSystem?: VisitedSystem | null;
+  onSelectVisitedSystem?: (point:VisitedSystem)=>void;
   detentionFacilities?: DetentionFacility[];
   selectedDetentionKey?: string|null;
   onSelectDetention?: (point:DetentionFacility)=>void;
@@ -161,6 +166,9 @@ export function GalaxyScene({
   showPilots = true,
   showMarketResults = true,
   showNoMarketSystems = true,
+  visitedSystems = [],
+  selectedVisitedSystem = null,
+  onSelectVisitedSystem,
   detentionFacilities = [],
   selectedDetentionKey = null,
   onSelectDetention,
@@ -213,24 +221,26 @@ export function GalaxyScene({
   const powerplayPositions = usePowerplayPositions(powerplayVisible ? powerplaySystems : null);
   const factionsVisible = showFactions && factionPoints.length > 0;
   const factionPositionsArray = useFactionPositions(factionsVisible ? factionPoints : null);
+  const visitedPositions = useMemo(()=>{
+    const positions=new Float32Array(visitedSystems.length*3);
+    visitedSystems.forEach((p,i)=>eliteToThreeCentered(p).toArray(positions,i*3));
+    return positions;
+  },[visitedSystems]);
   // Обе «кликабельные» точки слоёв (PowerPlay и фракции) — одно облако выбора:
   // сначала системы держав, за ними системы фракций; индекс говорит, чья точка.
   const layerPick = useMemo<MapClickPoints | null>(() => {
     const ppCount = powerplayVisible && powerplayPositions && onPickPowerplay ? powerplaySystems.length : 0;
     const fCount = factionsVisible && factionPositionsArray && onPickFaction ? factionPoints.length : 0;
-    if (ppCount === 0 && fCount === 0) return null;
-    let positions: Float32Array;
-    if (ppCount > 0 && fCount > 0) {
-      positions = new Float32Array((ppCount + fCount) * 3);
-      positions.set(powerplayPositions!.subarray(0, ppCount * 3), 0);
-      positions.set(factionPositionsArray!.subarray(0, fCount * 3), ppCount * 3);
-    } else {
-      positions = ppCount > 0 ? powerplayPositions! : factionPositionsArray!;
-    }
+    const vCount=onSelectVisitedSystem?visitedSystems.length:0;
+    if (ppCount === 0 && fCount === 0 && vCount === 0) return null;
+    const positions=new Float32Array((ppCount+fCount+vCount)*3);
+    if(ppCount)positions.set(powerplayPositions!,0);
+    if(fCount)positions.set(factionPositionsArray!,ppCount*3);
+    if(vCount)positions.set(visitedPositions,(ppCount+fCount)*3);
     const hoverEnabled = Boolean((ppCount > 0 && onHoverPowerplay) || (fCount > 0 && onHoverFaction));
     return {
       positions,
-      count: ppCount + fCount,
+      count: ppCount + fCount + vCount,
       pixelRadius: 10,
       onPick: (index: number) => {
         if (index < ppCount) {
@@ -238,23 +248,28 @@ export function GalaxyScene({
           if (system) onPickPowerplay?.(system);
           return;
         }
-        const point = factionPoints[index - ppCount];
-        if (point) onPickFaction?.(point);
+        if(index<ppCount+fCount){
+          const point = factionPoints[index - ppCount];
+          if (point) onPickFaction?.(point);
+        } else {
+          const point=visitedSystems[index-ppCount-fCount];
+          if(point)onSelectVisitedSystem?.(point);
+        }
       },
       onHover: hoverEnabled
         ? (index: number | null, at: { x: number; y: number } | null) => {
             const inPowerplay = index !== null && index < ppCount;
             onHoverPowerplay?.(inPowerplay ? powerplaySystems[index!] ?? null : null, inPowerplay ? at : null);
-            const inFactions = index !== null && index >= ppCount;
+            const inFactions = index !== null && index >= ppCount && index < ppCount+fCount;
             onHoverFaction?.(inFactions ? factionPoints[index! - ppCount] ?? null : null, inFactions ? at : null);
           }
         : undefined,
     };
   }, [
     factionPoints, factionPositionsArray, factionsVisible, onHoverFaction, onHoverPowerplay, onPickFaction, onPickPowerplay,
-    powerplayPositions, powerplaySystems, powerplayVisible,
+    powerplayPositions, powerplaySystems, powerplayVisible, visitedPositions, visitedSystems, onSelectVisitedSystem,
   ]);
-  const layerPointsVisible = powerplayVisible || factionsVisible;
+  const layerPointsVisible = powerplayVisible || factionsVisible || visitedSystems.length>0;
   const selectedPosition = selectedAllSystem
     ? (() => {
         const p = eliteToThreeCentered(selectedAllSystem);
@@ -408,6 +423,7 @@ export function GalaxyScene({
           showHistory={showCarrierHistory}
         />
       )}
+      {visitedSystems.length>0&&onSelectVisitedSystem&&<VisitedSystemsPoints positions={visitedPositions} selected={selectedVisitedSystem}/>}
       {detentionFacilities.length>0&&onSelectDetention&&<DetentionMarkers facilities={detentionFacilities} selectedKey={selectedDetentionKey} onSelect={onSelectDetention}/>}
       {searchProgress && <SearchProgressLayer progress={searchProgress} result={searchResult} />}
     </>

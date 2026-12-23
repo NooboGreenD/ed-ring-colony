@@ -20,6 +20,7 @@
  * Без node-зависимостей: модуль собирается и в браузер, и в маршрут.
  */
 
+import { visitFromJournal } from './visitedSystems.ts';
 import {
   cleanName,
   coordinate,
@@ -92,14 +93,17 @@ function projectFaction(value: unknown): JournalEvent | null {
 
 /**
  * Проекция события журнала для `POST /api/factions/sync` или null, если
- * события о фракциях в нём нет (ненаселённая система, другое событие).
+ * подходящего события системы нет. Ненаселённые системы нужны личной карте.
  * `line` — исходная строка журнала: из неё берётся SystemAddress без потери
  * разрядов (адрес шире 2^53, а `JSON.parse` превращает его в double).
  */
 export function projectBgsEvent(event: JournalEvent, line: string | null = null): JournalEvent | null {
   const name = String(event?.event ?? '');
   if (!(BGS_JOURNAL_EVENTS as readonly string[]).includes(name)) return null;
-  if (!Array.isArray(event.Factions) || event.Factions.length === 0) return null;
+  // Projection preserves old/future-dated journal text; server ingestion validates
+  // against its own clock before recording a private visit.
+  const hasFactions = Array.isArray(event.Factions) && event.Factions.length > 0;
+  if (!hasFactions && !visitFromJournal(event, Date.parse(String(event.timestamp)))) return null;
   if (typeof event.StarSystem !== 'string' || !event.StarSystem) return null;
   const out: JournalEvent = {};
   for (const key of BGS_SYSTEM_FIELDS) {
@@ -117,8 +121,8 @@ export function projectBgsEvent(event: JournalEvent, line: string | null = null)
   const fromLine = line ? SYSTEM_ADDRESS_IN_LINE.exec(line)?.[1] : undefined;
   if (fromLine) out.SystemAddress = fromLine;
   else if (typeof out.SystemAddress === 'number' && Number.isSafeInteger(out.SystemAddress)) out.SystemAddress = String(out.SystemAddress);
-  out.Factions = (event.Factions as unknown[]).map(projectFaction).filter((item): item is JournalEvent => item !== null);
-  return (out.Factions as unknown[]).length > 0 ? out : null;
+  out.Factions = (Array.isArray(event.Factions) ? event.Factions : []).map(projectFaction).filter((item): item is JournalEvent => item !== null);
+  return (out.Factions as unknown[]).length > 0 || visitFromJournal(out, Date.parse(String(out.timestamp))) ? out : null;
 }
 
 export type BgsJournalReject =

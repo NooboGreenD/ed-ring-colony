@@ -89,14 +89,14 @@ def _project_faction(value) -> Optional[dict]:
 
 
 def project_bgs_event(event: Mapping[str, Any]) -> Optional[dict]:
-    """Проекция события для сервера или None (ненаселённая система, другое событие)."""
+    """Проекция посещения системы: также ненаселённые системы для личной карты Atlas."""
     if not isinstance(event, Mapping):
         return None
     if event.get("event") not in BGS_EVENTS:
         return None
     factions = event.get("Factions")
-    if not isinstance(factions, list) or not factions:
-        return None
+    if not isinstance(factions, list):
+        factions = []
     system = event.get("StarSystem")
     if not isinstance(system, str) or not system:
         return None
@@ -119,8 +119,6 @@ def project_bgs_event(event: Mapping[str, Any]) -> Optional[dict]:
     if isinstance(address, int) and not isinstance(address, bool):
         out["SystemAddress"] = str(address)
     projected_factions = [item for item in (_project_faction(f) for f in factions) if item]
-    if not projected_factions:
-        return None
     out["Factions"] = projected_factions
     return out
 
@@ -236,8 +234,9 @@ class BgsSnapshotCollector:
             if not batch:
                 break
             result = api.sync_bgs_snapshots([item for _, item in batch]) or {}
-            if not result.get("ok"):
-                self.last_error = str(result.get("error")
+            visit_error = (result.get("visits") or {}).get("error")
+            if not result.get("ok") or visit_error:
+                self.last_error = str(visit_error or result.get("error")
                                   or tr("Сервер не принял данные о фракциях"))
                 total.update(ok=False, error=self.last_error)
                 break
