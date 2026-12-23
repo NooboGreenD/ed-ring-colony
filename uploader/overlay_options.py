@@ -5,6 +5,10 @@ from commodity_names import commodity_label
 
 # section -> (UI label, direct child widgets of the overlay content frame)
 CONTENT_OPTIONS = {
+    'carrier_jump': {
+        'identity': ('Название и позывной', ()),
+        'origin': ('Текущая система', ()),
+    },
     'loading': {
         'summary': ('Общий прогресс погрузки', ('summary_label',)),
         'carriers': ('Прогресс авианосцев', ()),

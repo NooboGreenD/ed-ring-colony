@@ -4180,6 +4180,7 @@ class ColonialHelperApp:
         commerce = getattr(self, "_station_commerce", None)
         if commerce is not None:
             data["carrier"] = commerce.market_availability.decorate_carrier(data["carrier"])
+        data["carrier_jump"] = self.carrier.jump.snapshot()
         data["powerplay"] = self._powerplay_state()
         loading_page = getattr(self, "loading_patterns_page", None)
         data["loading"] = loading_page.overlay_state() if loading_page else {}
@@ -6809,7 +6810,8 @@ class ColonialHelperApp:
     RESTORE_STATE_EVENTS = frozenset({
         "Location", "Docked", "Undocked", "CarrierJump", "CarrierStats",
         "ColonisationConstructionDepot", "Market", "SupercruiseExit",
-        "Touchdown", "Liftoff",
+        "Touchdown", "Liftoff", "CarrierJumpRequest", "CarrierJumpCancelled",
+        "CarrierLocation", "CarrierNameChanged", "CarrierBuy", "FSDJump",
     })
     #: Для карты системы нужны ещё и сканы тел: без них до полного разбора
     #: журнала карта знала бы только станцию, у которой стоит пилот.
