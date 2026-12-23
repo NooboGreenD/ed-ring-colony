@@ -180,6 +180,14 @@ function commodityKey(value: unknown): string {
   return String(value ?? '').trim().toLowerCase();
 }
 
+/** Inventory and direct events can spell the same FD commodity as titanium
+ * or $titanium_name;. This key is ONLY for suppressing a companion Cargo
+ * snapshot. Never use it to rewrite the historical source-hash input. */
+function cargoAccountingKey(value: unknown): string {
+  return String(value ?? '').trim().toLowerCase()
+    .replace(/^\$/, '').replace(/_name;?$/, '').replace(/[\s_-]/g, '');
+}
+
 function displayCommodity(value: unknown, fallback: string): string {
   const result = String(value ?? '').trim();
   if (result) return result;
@@ -688,7 +696,7 @@ export function parseJournal(
         // отличить повтор строки журнала от новой поставки (sourceHash ниже).
         const contributionKey = `${marketId ?? `system:${systemKey(systemName)}`}:${contribution.key}`;
         state.contributionTotals.set(contributionKey, contribution.amount);
-        state.accountedCargoKeys.add(contribution.key);
+        state.accountedCargoKeys.add(cargoAccountingKey(contribution.key));
 
         const amount = contribution.amount;
         if (amount <= 0) continue;
@@ -792,7 +800,7 @@ export function parseJournal(
           source: 'mission_delivery',
           sourceHash: `journal-v2-${fingerprint(`mission\u0000${line}\u0000${key}\u0000${count}`)}`,
         }, lookup);
-        state.accountedCargoKeys.add(key);
+        state.accountedCargoKeys.add(cargoAccountingKey(key));
       }
       state.skipNextCargo = true;
       continue;
@@ -829,7 +837,7 @@ export function parseJournal(
         continue;
       }
 
-      state.accountedCargoKeys.add(key);
+      state.accountedCargoKeys.add(cargoAccountingKey(event.CargoType ?? rawCommodity));
       // `CargoDepot` — это склад грузовой миссии (в том числе крыльевой
       // Cargo Run). Стройкой он становится только тогда, когда сдан у рынка
       // стройплощадки/колонизационного корабля: иначе тоннаж миссий
@@ -892,7 +900,7 @@ export function parseJournal(
 
       // Direct ColonisationContribution/CargoDepot events are more reliable.
       // Their accompanying Cargo snapshot must not create a second trip.
-      if (state.accountedCargoKeys.has(key)) continue;
+      if (state.accountedCargoKeys.has(cargoAccountingKey(key))) continue;
 
       const deltaStationKind = stationKindAt(state, state.currentMarketId);
       emitDelivery(deliveries, state, stats, {

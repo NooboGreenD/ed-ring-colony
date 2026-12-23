@@ -1,0 +1,20 @@
+[
+  {
+    "source": "colonisation_contribution",
+    "amount": 40,
+    "delivered_at": "2026-09-14T10:00:03Z",
+    "source_hash": "journal-v2-523ffe865e6fce9e18698268c5d4ec1aa91c778a3195808bc51aff1caf87f29d"
+  },
+  {
+    "source": "cargo_delta",
+    "amount": 5,
+    "delivered_at": "2026-09-14T10:00:05Z",
+    "source_hash": "journal-v2-952df787e989f2a00647adc25f75957d11c89398ed9ca2de9dcaf26f8f3cc73c"
+  },
+  {
+    "source": "colonisation_contribution",
+    "amount": 10,
+    "delivered_at": "2026-09-14T10:00:06Z",
+    "source_hash": "journal-v2-1459ad5a69b5aa9bb87fe466d64b39805662c6f7fc21297376c0b3d11cdf874b"
+  }
+]

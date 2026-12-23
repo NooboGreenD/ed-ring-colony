@@ -150,6 +150,15 @@ def _normalize_name(name: str) -> str:
     return name
 
 
+def _cargo_accounting_key(value) -> str:
+    """Companion-Cargo suppression only; never change raw keys used in hashes."""
+    name = str(value or "").strip().lower()
+    if name.startswith("$"):
+        name = name[1:]
+    name = re.sub(r"_name;?$", "", name)
+    return re.sub(r"[\s_-]", "", name)
+
+
 def _event_key(ev: dict) -> str:
     """Уникальный ключ события для дедупликации (не хеш строки)."""
     event = ev.get("event", "")
@@ -231,8 +240,8 @@ def parse_events(
         current_system: Текущая система из внешнего трекера (ship_tracker).
         last_cargo: Предыдущий инвентарь для разностного метода Cargo.
         last_depot_state: Snapshot ColonisationConstructionDepot для отображения прогресса.
-        last_contribution_state: { (market_id, resource_name): prev_amount }
-            для вычисления diff ColonisationContribution (накопительный Amount).
+        last_contribution_state: резерв состояния для совместимости вызовов;
+            Amount в ColonisationContribution относится к одному событию.
         seen_events: Set ключей уже обработанных событий (не строк).
         current_system_address: SystemAddress на момент начала обработки (из
             ship_tracker). Обновляется по ходу разбора при Location/FSDJump/
@@ -270,9 +279,13 @@ def parse_events(
         current_station = {}
         last_depot_state["_station"] = current_station
 
-    skip_next_cargo = False
+    # Both guards belong to the continuing parser state, not a single read.
+    # A contribution/sale and its Cargo snapshot may straddle file rotation or
+    # two watcher ticks. Reinitialising these produced a second delivery.
+    skip_next_cargo = bool(last_depot_state.get("_skip_next_cargo", False))
     deliveries = []
-    cargo_depot_items: set = set()
+    cargo_depot_items = set(last_depot_state.get("_accounted_cargo_keys") or ())
+    cargo_system = last_depot_state.get("_cargo_system") or current_system
     event_counts: Dict[str, int] = {}
 
     for line, ev in events:
@@ -300,7 +313,15 @@ def parse_events(
             cmdr_name = ev["Commander"]
         elif event in ("Location", "FSDJump", "Docked", "CarrierJump"):
             if ev.get("StarSystem"):
-                current_system = ev["StarSystem"]
+                arrived_system = ev["StarSystem"]
+                # A baseline/companion guard belongs to the old location.
+                # Match the site's updateLocation even across watcher calls.
+                if cargo_system and str(cargo_system).strip().lower() != str(arrived_system).strip().lower():
+                    last_cargo = {}
+                    cargo_depot_items.clear()
+                    skip_next_cargo = False
+                current_system = arrived_system
+                cargo_system = arrived_system
             sys_addr = ev.get("SystemAddress")
             if sys_addr:
                 current_system_address = int(sys_addr)
@@ -382,9 +403,8 @@ def parse_events(
         ):
             skip_next_cargo = True
         elif event == "ColonisationContribution":
-            # ПРЯМАЯ доставка игрока на колонизационную стройплощадку.
-            # Amount в этом событии НАКОПИТЕЛЬНЫЙ — растёт с каждой новой доставкой.
-            # Вычисляем diff с предыдущим Amount для каждого ресурса.
+            # Amount is the amount delivered by THIS event, not a cumulative
+            # total. Its following Cargo snapshot must not count it again.
             if current_system:
                 market_id = ev.get("MarketID", 0)
                 contributions = ev.get("Contributions", [])
@@ -404,6 +424,12 @@ def parse_events(
                     amount = int(contrib.get("Amount", 0) or 0)
                     if amount <= 0:
                         continue
+                    # Suppress only this commodity in the next Cargo diff;
+                    # unrelated cargo losses must remain visible. Use the raw
+                    # inventory key, not the localised display name/hash name.
+                    inventory_key = _cargo_accounting_key(contrib.get("Name"))
+                    if inventory_key:
+                        cargo_depot_items.add(inventory_key)
                     # SrvSurvey confirms that ColonisationContribution.Amount
                     # is the amount contributed by this event, not a cumulative
                     # project total. Subtracting the previous event caused the
@@ -467,14 +493,14 @@ def parse_events(
                         "is_construction": is_construction_kind(depot_kind),
                         "source_hash": _source_hash("cargo-depot", line, cargo_type, count),
                     })
-                    cargo_depot_items.add(str(ev.get("CargoType", "")).lower())
+                    cargo_depot_items.add(_cargo_accounting_key(ev.get("CargoType") or cargo_type))
         elif event == "ColonisationConstructionDepot":
             # Обновляем snapshot для отображения прогресса, НО НЕ создаём доставки.
             # ProvidedAmount включает груз ВСЕХ игроков — diff считал бы чужой груз.
             if current_system:
                 new_depot_state = {
                     key: last_depot_state[key]
-                    for key in ("_station_type", "_market_id", "_construction_markets")
+                    for key in ("_station_type", "_market_id", "_construction_markets", "_station")
                     if key in last_depot_state
                 }
                 depot_market = str(ev.get("MarketID", "") or "")
@@ -500,7 +526,7 @@ def parse_events(
                     now_count = now["count"]
                     if now_count < prev["count"]:
                         # Пропускаем, если уже учтено через CargoDepot
-                        if key in cargo_depot_items:
+                        if _cargo_accounting_key(key) in cargo_depot_items:
                             continue
                         # Дифференциальный метод не знает, КУДА ушёл груз:
                         # решает станция, у которой стоит командир. У рынка
@@ -538,6 +564,9 @@ def parse_events(
             last_cargo = inv
             cargo_depot_items.clear()
 
+    last_depot_state["_cargo_system"] = current_system
+    last_depot_state["_skip_next_cargo"] = skip_next_cargo
+    last_depot_state["_accounted_cargo_keys"] = set(cargo_depot_items)
     return cmdr_name, deliveries, last_cargo, last_depot_state, last_contribution_state, seen_events, event_counts
 
 
