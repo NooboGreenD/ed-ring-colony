@@ -726,6 +726,7 @@ export default function AccountPage() {
           });
           const json = await response.json().catch(() => ({}));
           if (!response.ok || !json.ok) throw new Error(json.error || `HTTP ${response.status}`);
+          if (json.visits?.error) throw new Error(json.visits.error);
           factionResult.applied += Number(json.applied ?? 0);
           factionResult.stale += Number(json.stale ?? 0);
           factionResult.created += Number(json.created ?? 0);

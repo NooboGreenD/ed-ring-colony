@@ -30,6 +30,7 @@ const LOCALES = ['ru', 'en', 'de', 'it', 'ko', 'zh', 'ja'];
 const DICTIONARIES = [
   'translations.ts',
   'detention.ts',
+  'visited.ts',
   'engineers.ts',
   'outfitting.ts',
   'outfittingAnalysis.ts',

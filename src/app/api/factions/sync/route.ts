@@ -57,6 +57,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: true,
       received: result.received,
+      visits: result.visits,
       accepted: result.factions.accepted,
       applied: result.factions.applied,
       stale: result.factions.stale,

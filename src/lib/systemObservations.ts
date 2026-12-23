@@ -19,6 +19,7 @@
  * роняет фракции: старые клиенты шлют сюда то же, что и раньше.
  */
 
+import { recordVisitedSystems } from './visitedSystemsStore.ts';
 import type { BgsSnapshot } from './bgs.ts';
 import { BgsSnapshotCollector, journalEventToSnapshot, type BgsJournalReject } from './bgsJournal.ts';
 import { applyPilotSnapshots, type PilotApplyResult } from './bgsStore.ts';
@@ -45,6 +46,7 @@ export interface SplitObservations {
 
 export interface SystemObservationsResult {
   received: number;
+  visits?: { recorded: number; error: string | null };
   factions: PilotApplyResult & {
     accepted: number;
     invalid: number;
@@ -85,6 +87,16 @@ export async function applySystemObservations(
   meta: { source: ObservationSource; userId: string | null },
   nowMs = Date.now(),
 ): Promise<SystemObservationsResult> {
+  // Only authenticated pilot sources; EDDN never populates private travel history.
+  // Keep optional migration failures isolated from the existing public layers.
+  const visits = { recorded: 0, error: null as string | null };
+  if (meta.userId && meta.source !== 'eddn') {
+    try { visits.recorded = await recordVisitedSystems(svc, meta.userId, events); }
+    catch {
+      visits.error = 'Private visit catalogue unavailable; retry observations after applying the migration';
+      console.warn('[systemObservations] Private visits not saved; check pilot_visited_systems migration');
+    }
+  }
   const split = splitSystemObservations(events, nowMs);
   const invalid = events.length - split.snapshots.length;
   const factions = await applyPilotSnapshots(svc, split.snapshots, { source: meta.source, userId: meta.userId, invalid });
@@ -105,6 +117,7 @@ export async function applySystemObservations(
 
   return {
     received: events.length,
+    visits,
     factions: { ...factions, accepted: split.snapshots.length, invalid, rejected: split.bgsRejected },
     powerplay: { ...powerplay, accepted: split.powerplay.length, rejected: split.powerplayRejected, error: powerplayError },
   };
