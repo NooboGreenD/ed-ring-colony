@@ -1,0 +1,8 @@
+{"event":"Location","StarSystem":"Synthetic Delivery System","SystemAddress":123456,"timestamp":"2026-09-14T10:00:00Z"}
+{"event":"Docked","StarSystem":"Synthetic Delivery System","MarketID":9001,"StationName":"Planetary Construction Site: A 1","StationType":"PlanetaryConstructionDepot","timestamp":"2026-09-14T10:00:01Z"}
+{"event":"Cargo","Vessel":"Ship","Inventory":[{"Name":"$titanium_name;","Name_Localised":"Титан","Count":100},{"Name":"$iron_name;","Name_Localised":"Железо","Count":20}],"timestamp":"2026-09-14T10:00:02Z"}
+{"event":"ColonisationContribution","MarketID":9001,"Contributions":[{"Name":"$titanium_name;","Name_Localised":"Титан","Amount":40}],"timestamp":"2026-09-14T10:00:03Z"}
+{"event":"ColonisationConstructionDepot","MarketID":9001,"ConstructionName":"Planetary Construction Site: A 1","ResourcesRequired":[{"Name":"$titanium_name;","ProvidedAmount":40,"RequiredAmount":100}],"timestamp":"2026-09-14T10:00:04Z"}
+{"event":"Cargo","Vessel":"Ship","Inventory":[{"Name":"$titanium_name;","Name_Localised":"Титан","Count":60},{"Name":"$iron_name;","Name_Localised":"Железо","Count":15}],"timestamp":"2026-09-14T10:00:05Z"}
+{"event":"ColonisationContribution","MarketID":9001,"Contributions":[{"Name":"$titanium_name;","Name_Localised":"Титан","Amount":10}],"timestamp":"2026-09-14T10:00:06Z"}
+{"event":"Cargo","Vessel":"Ship","Inventory":[{"Name":"$titanium_name;","Name_Localised":"Титан","Count":50},{"Name":"$iron_name;","Name_Localised":"Железо","Count":15}],"timestamp":"2026-09-14T10:00:07Z"}
