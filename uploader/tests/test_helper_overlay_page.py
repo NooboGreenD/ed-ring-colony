@@ -124,6 +124,26 @@ class OverlayPageTests(unittest.TestCase):
         for widgets in self.page.block_widgets.values():
             self.assertEqual(set(widgets), expected)
 
+    def test_all_display_conditions_select_emit_and_sync_without_duplicate_writes(self):
+        from overlay_layout import AUTO_RULES, AUTO_RULE_LABELS
+        labels = [i18n.tr(AUTO_RULE_LABELS[key]) for key in AUTO_RULES]
+        page = helper_pages.OverlayPage(_state(rule_labels=labels), self.actions)
+        self.addCleanup(page.deleteLater)
+        combo = page.block_widgets["ship"]["auto_rule"]
+        self.assertEqual(combo.count(), 40)
+        self.assertEqual(combo.maxVisibleItems(), 14)
+        self.assertGreaterEqual(combo.view().minimumWidth(), 360)
+        for label in labels[1:]:
+            self.events.clear()
+            combo.setCurrentText(label)
+            self.assertEqual(self.events, [("block_rule", "ship", label)])
+            self.assertEqual(combo.toolTip(), label)
+        self.events.clear()
+        page.set_block_value("ship", "auto_rule", labels[0])
+        self.assertEqual(combo.currentText(), labels[0])
+        self.assertEqual(combo.toolTip(), labels[0])
+        self.assertEqual(self.events, [])
+
     def test_block_rows_reflect_state(self):
         self.assertTrue(self.page.block_value("ship", "visible"))
         self.assertTrue(self.page.block_value("ship", "locked"))

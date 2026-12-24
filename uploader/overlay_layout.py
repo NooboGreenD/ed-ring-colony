@@ -7,6 +7,9 @@
 from __future__ import annotations
 
 from typing import Any, Dict, Optional, Tuple
+from collections.abc import Mapping
+
+from carrier_jump import jump_view
 
 
 # ============================================================
@@ -65,6 +68,14 @@ AUTO_RULES = (
     "always", "never", "game_focused", "docked", "in_space",
     "in_srv", "on_foot", "has_cargo", "has_bio", "has_route",
     "at_carrier",
+    "game_running", "game_unfocused", "in_ship", "in_fighter", "landed",
+    "near_surface", "supercruise", "normal_space", "in_hyperspace",
+    "fsd_charging", "fsd_cooldown", "fuel_scooping", "hardpoints",
+    "analysis_mode", "in_danger", "low_fuel", "overheating",
+    "foot_planet", "foot_station", "empty_cargo", "cargo_space", "route_pending",
+    "carrier_jump_active", "carrier_jump_preparing", "carrier_jump_lockdown",
+    "carrier_jump_transit", "carrier_jump_cooldown", "carrier_jump_waiting",
+    "carrier_jump_ready",
 )
 AUTO_RULE_LABELS = {
     "always": "всегда",
@@ -78,6 +89,35 @@ AUTO_RULE_LABELS = {
     "has_bio": "когда есть биосигналы",
     "has_route": "когда задан маршрут",
     "at_carrier": "когда вы на авианосце",
+    "game_running": "когда игра запущена",
+    "game_unfocused": "когда игра запущена, но не в фокусе",
+    "in_ship": "в основном корабле",
+    "in_fighter": "в истребителе",
+    "landed": "после посадки (Landed)",
+    "near_surface": "у поверхности (есть координаты)",
+    "supercruise": "в суперкруизе",
+    "normal_space": "в обычном полёте (без суперкруиза)",
+    "in_hyperspace": "при гиперпрыжке корабля",
+    "fsd_charging": "при зарядке FSD корабля",
+    "fsd_cooldown": "при охлаждении FSD корабля",
+    "fuel_scooping": "при заправке от звезды",
+    "hardpoints": "с выпущенными орудиями",
+    "analysis_mode": "в режиме анализа",
+    "in_danger": "при угрозе / перехвате",
+    "low_fuel": "при низком запасе топлива",
+    "overheating": "при перегреве корабля",
+    "foot_planet": "пешком на поверхности планеты",
+    "foot_station": "пешком на станции / в ангаре",
+    "empty_cargo": "когда трюм пуст",
+    "cargo_space": "когда в трюме есть свободное место",
+    "route_pending": "когда в маршруте есть непосещённые системы",
+    "carrier_jump_active": "FC: весь активный цикл, включая охлаждение",
+    "carrier_jump_preparing": "FC: подготовка до вылета (≈)",
+    "carrier_jump_lockdown": "FC: блокировка доков и запуск FSD (≈)",
+    "carrier_jump_transit": "FC: гиперпереход (≈)",
+    "carrier_jump_cooldown": "FC: охлаждение FSD (≈)",
+    "carrier_jump_waiting": "FC: ожидание подтверждения прибытия",
+    "carrier_jump_ready": "FC: готовность к следующему прыжку (≈)",
 }
 
 #: Через сколько секунд без событий прятать HUD; 0 — не прятать.
@@ -153,10 +193,12 @@ def block_detached(settings: dict, key: str) -> bool:
 def auto_rule_matches(rule: str, context: dict) -> bool:
     """Подходит ли текущая ситуация под правило автопоказа.
 
-    Чистая функция: контекст собирает менеджер из состояния игры, корабля и
-    данных маршрута, а здесь решается только «показывать или нет».
+    Контекст собирает менеджер из состояния игры, корабля и маршрута.
+    Без ввода-вывода; для стадий FC используется текущее UTC-время.
     """
     rule = rule or "always"
+    if rule not in AUTO_RULES:
+        return True  # preserve legacy/forward-compatible saved settings
     if rule == "always":
         return True
     if rule == "never":
@@ -181,6 +223,59 @@ def auto_rule_matches(rule: str, context: dict) -> bool:
         return int(context.get("route_total") or 0) > 0
     if rule == "at_carrier":
         return bool(context.get("at_carrier"))
+    if rule == "game_running":
+        return game_running
+    if rule == "game_unfocused":
+        return game_running and not bool(context.get("game_focused"))
+    if rule == "empty_cargo":
+        return bool(context.get("cargo_known", "cargo_count" in context)) and float(context.get("cargo_count") or 0) == 0
+    if rule == "cargo_space":
+        return (bool(context.get("cargo_known", "cargo_count" in context)) and
+                float(context.get("cargo_capacity") or 0) > float(context.get("cargo_count") or 0))
+    if rule == "route_pending":
+        return int(context.get("route_total") or 0) > int(context.get("route_visited") or 0)
+
+    if rule.startswith("carrier_jump_"):
+        # Called by the existing visibility loop even if the overlay is hidden.
+        # Never cache this derived phase or depend on its stopped widget timer.
+        snapshot = context.get("carrier_jump")
+        view = jump_view(snapshot if isinstance(snapshot, Mapping) else None)
+        phase = view["phase"]
+        if rule == "carrier_jump_active":
+            return view.get("status") == "scheduled" or phase == "cooldown"
+        phase_sets = {
+            "carrier_jump_preparing": {"scheduled", "committed", "lockdown", "securing", "powering", "initiating", "countdown"},
+            "carrier_jump_lockdown": {"lockdown", "securing", "powering", "initiating", "countdown"},
+            "carrier_jump_transit": {"entering", "traversing", "exiting"},
+            "carrier_jump_cooldown": {"cooldown"},
+            "carrier_jump_waiting": {"awaiting"},
+            "carrier_jump_ready": {"ready"},
+        }
+        return phase in phase_sets[rule]
+
+    flag_rules = {
+        "in_ship": {"MainShip"}, "in_fighter": {"Fighter"}, "landed": {"Landed"},
+        "near_surface": {"LatLong"}, "supercruise": {"Supercruise"},
+        "in_hyperspace": {"FsdJump"}, "fsd_charging": {"FsdCharging"},
+        "fsd_cooldown": {"FsdCooldown"}, "fuel_scooping": {"Scooping"},
+        "hardpoints": {"Hardpoints"}, "analysis_mode": {"Analysis"},
+        "in_danger": {"Danger", "Interdicted"}, "low_fuel": {"LowFuel"},
+    }
+    if rule in flag_rules:
+        if rule == "in_ship" and "Fighter" in flags:
+            return False
+        if rule in ("in_ship", "in_fighter") and {"OnFoot", "SRV"} & flags:
+            return False
+        return game_running and bool(flag_rules[rule] & flags)
+    if rule == "normal_space":
+        return (game_running and bool({"MainShip", "Fighter"} & flags) and
+                not bool({"Docked", "Landed", "Supercruise", "FsdJump", "SRV", "OnFoot"} & flags))
+    if rule == "foot_planet":
+        return game_running and {"OnFoot", "FootPlanet"} <= flags
+    if rule == "foot_station":
+        return game_running and "OnFoot" in flags and bool({"FootStation", "FootHangar", "FootSocial"} & flags)
+    if rule == "overheating":
+        return game_running and ("Overheat" in flags or bool(context.get("overheat")))
     return True
 
 

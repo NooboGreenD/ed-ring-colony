@@ -15,6 +15,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from PySide6.QtWidgets import QWidget
 
 import ship_hud
+from overlay_context import build_overlay_context
 from qt_carrier_jump import CarrierJumpOverlay
 from game_monitor import (
     GameMonitor,
@@ -686,6 +687,9 @@ class OverlayManager:
                 game = self.game_state()
             except Exception:
                 game = GameState()
+            # Refresh only game context even if journals/hash are unchanged or
+            # the no-game branch skips data collection. Reuse this cached probe.
+            self.master.after(0, lambda g=game: self._refresh_game_context(g))
             if not game.running:
                 # `hide_when_game_off` is an explicit user choice. Previously
                 # the unchecked option only skipped this early hide, but the
@@ -848,6 +852,10 @@ class OverlayManager:
         """
         import hashlib
         parts = []
+        # Include all static condition inputs, not only painted ship fields.
+        # FC phase is deliberately NOT derived here: time-only transitions
+        # must neither repaint every block nor reset the idle timeout.
+        parts.append(str(build_overlay_context(data)))
         ship = data.get("ship", {})
         for key in (
             "ship_type", "ship_name", "ship_ident",
@@ -1508,29 +1516,14 @@ class OverlayManager:
         except (TypeError, ValueError):
             return 0
 
+    def _refresh_game_context(self, game):
+        """UI-thread refresh; no repaint, activity reset or extra game probe."""
+        self._context_state.update(game_running=bool(game.running), game_focused=bool(game.focused))
+
     def update_context(self, data: Optional[dict] = None):
         """Собрать контекст ситуации из последних данных и состояния игры."""
-        data = data or {}
-        ship = data.get("ship") or {}
-        flags = ship.get("flags_list")
-        if not flags and (ship.get("flags") or ship.get("flags2")):
-            flags = decode_status_flags(int(ship.get("flags") or 0),
-                                        int(ship.get("flags2") or 0))
-        flags = list(flags or [])
-        exobio = data.get("exobiology") or {}
         game = self.game_state()
-        context = {
-            "flags": flags,
-            "docked": "Docked" in flags,
-            "cargo_count": float(ship.get("cargo_count")
-                                 or (data.get("cargo") or {}).get("cargo_count") or 0),
-            "bio_signals": int((exobio.get("bio_signals") if isinstance(exobio, dict) else 0) or 0),
-            "route_total": int(data.get("total") or 0),
-            # Стоит ли командир сейчас на авианосце (правило at_carrier).
-            "at_carrier": bool((data.get("carrier") or {}).get("at_carrier")),
-            "game_running": bool(data.get("game_running", game.running)),
-            "game_focused": bool(data.get("game_focused", game.focused)),
-        }
+        context = build_overlay_context(data, game_running=game.running, game_focused=game.focused)
         self._context_state = context
         return context
 

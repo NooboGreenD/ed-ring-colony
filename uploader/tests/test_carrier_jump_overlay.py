@@ -145,6 +145,29 @@ class CarrierJumpOverlayTests(unittest.TestCase):
         QApplication.processEvents()
         self.assertFalse(self.overlay.grab().isNull())
 
+    def test_painted_stage_is_an_icon_not_a_text_label(self):
+        from qt_carrier_jump import PHASE_LABELS
+        from i18n import tr
+        from PySide6.QtWidgets import QApplication
+        self.overlay.show()
+        states = [self.state, {**self.state, "status": "cancelled"},
+                  {**self.state, "status": "arrived", "arrived_at": self.state["requested_at"]}]
+        for state in states:
+            self.overlay.update_jump(state)
+            QApplication.processEvents()
+            canvas = self.overlay.canvas
+            with mock.patch.object(canvas, "_text", wraps=canvas._text) as text, \
+                 mock.patch.object(canvas, "_phase_icon", wraps=canvas._phase_icon) as icon:
+                self.assertFalse(canvas.grab().isNull())
+                painted = [call.args[2] for call in text.call_args_list]
+                for label in PHASE_LABELS.values():
+                    self.assertNotIn(tr(label), painted)
+                    self.assertNotIn("≈ " + tr(label), painted)
+                self.assertTrue(any(call.args[3] == canvas.view()["phase"] for call in icon.call_args_list))
+                if canvas.view()["estimated"]:
+                    self.assertIn("≈", painted)
+            self.assertIn(tr(PHASE_LABELS[canvas.view()["phase"]]), canvas.toolTip())
+
     def test_preferences_round_trip_without_overwriting_other_config(self):
         import json
         from overlay import save_overlay_settings, load_overlay_settings
