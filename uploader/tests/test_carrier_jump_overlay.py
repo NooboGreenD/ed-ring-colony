@@ -69,14 +69,34 @@ class CarrierJumpOverlayTests(unittest.TestCase):
             self.overlay.update_jump(state)
             self.assertFalse(self.overlay._timer.isActive())
 
-    def test_tick_to_zero_waits_and_stops_until_new_journal_event(self):
+    def test_tick_through_transit_then_waits_without_inventing_arrival(self):
         self.overlay.update_jump(self.state)
         self.overlay.show()
         with mock.patch("carrier_jump.time.time", return_value=self.state["departure_at"]):
             self.overlay._tick()
+            self.assertEqual(self.overlay.canvas.view()["phase"], "entering")
+            self.assertTrue(self.overlay._timer.isActive())
+        with mock.patch("carrier_jump.time.time", return_value=self.state["departure_at"] + 70):
+            self.overlay._tick()
             self.assertEqual(self.overlay.canvas.view()["phase"], "awaiting")
             self.assertFalse(self.overlay._timer.isActive())
         self.assertEqual(self.overlay.canvas._state["status"], "scheduled")
+
+    def test_cooling_resumes_timer_and_ready_stops_it_without_new_journal_rows(self):
+        arrival = self.state["requested_at"] + 70
+        state = {**self.state, "status": "arrived", "arrived_at": arrival}
+        self.overlay.show()
+        with mock.patch("carrier_jump.time.time", return_value=arrival + 30):
+            self.overlay.update_jump(state)
+            self.assertTrue(self.overlay._timer.isActive())
+            self.assertEqual(self.overlay.canvas.view()["phase"], "cooldown")
+            self.assertIn("≈", self.overlay.canvas.accessibleDescription())
+            self.overlay.hide()
+            self.assertFalse(self.overlay._timer.isActive())
+        with mock.patch("carrier_jump.time.time", return_value=arrival + 300):
+            self.overlay.show()
+            self.assertEqual(self.overlay.canvas.view()["phase"], "ready")
+            self.assertFalse(self.overlay._timer.isActive())
 
     def test_options_and_font_apply_without_waiting_for_journal(self):
         self.overlay.update_jump(self.state)
@@ -103,9 +123,14 @@ class CarrierJumpOverlayTests(unittest.TestCase):
         from PySide6.QtWidgets import QApplication
         from overlay_layout import preset_size
         self.overlay.show()
+        from carrier_jump import timestamp
+        now = timestamp("2026-11-23T12:07:30Z")
         states = [{}, self.state, {**self.state, "departure_at": None},
                   {**self.state, "status": "cancelled"}, {**self.state, "status": "arrived"},
-                  {**self.state, "departure_at": self.state["requested_at"] + 60}]
+                  {**self.state, "status": "arrived", "arrived_at": now - 50},
+                  {**self.state, "status": "arrived", "arrived_at": now - 400}]
+        states += [{**self.state, "requested_at": now - 2000, "departure_at": now - delta}
+                   for delta in (-800, -500, -170, -100, -50, -20, -5, 5, 25, 50, 80)]
         for preset in ("XS", "S", "M", "L", "XL"):
             self.overlay.resize(*preset_size("carrier_jump", preset))
             for state in states:
