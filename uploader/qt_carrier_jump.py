@@ -3,9 +3,9 @@ from __future__ import annotations
 
 from html import escape
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import QWidget, QSizePolicy
+from PySide6.QtWidgets import QWidget, QSizePolicy, QToolTip
 
 from carrier_jump import PHASE_ORDER, jump_view
 from hud_window import (HudWindow, hud_font, COLOR_ACCENT, COLOR_CYAN,
@@ -33,6 +33,35 @@ PHASE_LABELS = {
     "cooldown": "Охлаждение FSD",
     "ready": "Готовность к прыжку",
 }
+
+
+# Normalised 20×20 vector strokes, not font/emoji glyphs. Distinct silhouettes
+# remain available on Windows and at XS even without a symbol font.
+PHASE_ICONS = {
+    "unknown": (((6, 6), (6, 4), (14, 4), (14, 9), (10, 12), (10, 14)), ((10, 17), (10, 18))),
+    "idle": (((6, 4), (6, 16)), ((14, 4), (14, 16))),
+    "scheduled": (((4, 3), (16, 3), (16, 17), (4, 17), (4, 3)), ((4, 7), (16, 7)), ((7, 1), (7, 4)), ((13, 1), (13, 4))),
+    "unscheduled": (((4, 3), (16, 3), (16, 17), (4, 17), (4, 3)), ((4, 7), (16, 7)), ((10, 9), (10, 12)), ((10, 15), (10, 16))),
+    "awaiting": (((4, 3), (16, 3)), ((4, 17), (16, 17)), ((5, 3), (5, 6), (15, 14), (15, 17)), ((15, 3), (15, 6), (5, 14), (5, 17))),
+    "cancelled": (((4, 4), (16, 16)), ((16, 4), (4, 16))),
+    "arrived": (((3, 10), (8, 15), (17, 5)), ((3, 18), (17, 18))),
+    "committed": (((3, 16), (3, 5), (10, 5)), ((6, 10), (17, 10)), ((12, 5), (17, 10), (12, 15))),
+    "lockdown": (((4, 9), (16, 9), (16, 18), (4, 18), (4, 9)), ((6, 9), (6, 3), (14, 3), (14, 9)), ((10, 12), (10, 15))),
+    "securing": (((2, 3), (6, 3), (6, 17), (2, 17)), ((18, 3), (14, 3), (14, 17), (18, 17)), ((6, 10), (14, 10))),
+    "powering": (((11, 1), (4, 11), (10, 11), (8, 19), (16, 8), (10, 8), (11, 1)),),
+    "initiating": (((4, 2), (17, 10), (4, 18), (4, 2)),),
+    "countdown": (((5, 1), (15, 1)), ((10, 1), (10, 4)), ((15, 5), (18, 2)), ((5, 5), (15, 5), (18, 10), (15, 17), (5, 17), (2, 10), (5, 5)), ((10, 7), (10, 11), (13, 13))),
+    "entering": (((15, 2), (18, 2), (18, 18), (15, 18)), ((2, 10), (13, 10)), ((8, 5), (13, 10), (8, 15))),
+    "traversing": (((2, 4), (8, 10), (2, 16)), ((8, 4), (14, 10), (8, 16)), ((14, 4), (20, 10), (14, 16))),
+    "exiting": (((5, 2), (2, 2), (2, 18), (5, 18)), ((7, 10), (18, 10)), ((13, 5), (18, 10), (13, 15))),
+    "cooldown": (((10, 1), (10, 19)), ((2, 5), (18, 15)), ((2, 15), (18, 5)), ((7, 3), (10, 6), (13, 3)), ((7, 17), (10, 14), (13, 17))),
+    "ready": (((3, 10), (8, 15), (17, 5)),),
+}
+
+# More compact instrument; saved outer window geometry is deliberately untouched.
+INSTRUMENT_WIDTH = 300.0
+INSTRUMENT_HEIGHT = 126.0
+PHASE_RAIL_Y = 113.0
 
 
 class CarrierJumpCanvas(QWidget):
@@ -78,14 +107,40 @@ class CarrierJumpCanvas(QWidget):
         self.setAccessibleDescription(" · ".join(filter(None, lines)))
         self.update()
 
+    def _rail_phase_at(self, position):
+        """Hit-test in the same centred/scaled coordinates used for painting."""
+        scale = min(self.width() / INSTRUMENT_WIDTH, self.height() / INSTRUMENT_HEIGHT)
+        if scale <= 0:
+            return None
+        x = (position.x() - (self.width() - INSTRUMENT_WIDTH * scale) / 2) / scale
+        y = (position.y() - (self.height() - INSTRUMENT_HEIGHT * scale) / 2) / scale
+        step = 272.0 / (len(PHASE_ORDER) - 1)
+        index = round((x - 14) / step)
+        if (0 <= index < len(PHASE_ORDER) and abs(x - (14 + index * step)) <= 10
+                and abs(y - PHASE_RAIL_Y) <= 10):
+            return PHASE_ORDER[index]
+        return None
+
+    def event(self, event):
+        if event.type() == QEvent.ToolTip:
+            phase = self._rail_phase_at(event.pos())
+            if phase is not None:
+                label = tr(PHASE_LABELS[phase])
+                if phase != "scheduled":
+                    label = "≈ " + label + " · " + tr("Расчётная стадия: игра может изменить время перехода.")
+                QToolTip.showText(event.globalPos(), "<qt>" + escape(label) + "</qt>", self)
+                return True
+        return super().event(event)
+
     def paintEvent(self, event):  # noqa: N802 — Qt API
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         # Fit the full vector instrument, including text, even in the XS preset.
-        scale = min(self.width() / 300.0, self.height() / 138.0)
-        p.translate((self.width() - 300 * scale) / 2, (self.height() - 138 * scale) / 2)
+        scale = min(self.width() / INSTRUMENT_WIDTH, self.height() / INSTRUMENT_HEIGHT)
+        p.translate((self.width() - INSTRUMENT_WIDTH * scale) / 2,
+                    (self.height() - INSTRUMENT_HEIGHT * scale) / 2)
         p.scale(scale, scale)
-        p.setClipRect(QRectF(0, 0, 300, 138))
+        p.setClipRect(QRectF(0, 0, INSTRUMENT_WIDTH, INSTRUMENT_HEIGHT))
         view = self.view()
         phase = view["phase"]
         color = {"arrived": COLOR_GREEN_TEXT, "ready": COLOR_GREEN_TEXT,
@@ -133,28 +188,41 @@ class CarrierJumpCanvas(QWidget):
             self._text(p, QRectF(115, 6, 180, 18), identity, COLOR_TEXT_MUTED, size=9)
         self._text(p, QRectF(115, 28, 180, 29), view.get("destination") or "—",
                    COLOR_TEXT, size=14, bold=True)
-        self._text(p, QRectF(115, 61, 180, 21),
-                   ("≈ " if view["estimated"] else "") + tr(PHASE_LABELS.get(phase, PHASE_LABELS["unknown"])), color, size=9)
+        # Current stage is a vector symbol, never a translated text row.
+        # Keep the estimate marker visible, not hidden only in the tooltip.
+        self._phase_icon(p, 127, 88, phase, color, size=22)
+        if view["estimated"]:
+            self._text(p, QRectF(146, 77, 24, 22), "≈", color, size=14)
         if self.show_origin:
-            self._text(p, QRectF(115, 84, 180, 18),
+            self._text(p, QRectF(115, 59, 180, 18),
                        "← " + (view.get("origin") or view.get("system") or "—"),
                        COLOR_TEXT_MUTED, size=9)
 
-        # One segment per phase: preparation -> transit -> cooling -> ready.
-        # This is a sequence indicator, not a simulated path through space.
-        left, right, y = 14.0, 286.0, 123.0
-        gap = 3.0
-        width = (right - left - gap * (len(PHASE_ORDER) - 1)) / len(PHASE_ORDER)
+        # Every stage has its own icon; underline the current one so the
+        # sequence remains legible without relying on colour alone.
+        left, right, y = 14.0, 286.0, PHASE_RAIL_Y
+        step = (right - left) / (len(PHASE_ORDER) - 1)
         active = view["stage_index"]
-        for index in range(len(PHASE_ORDER)):
+        for index, stage in enumerate(PHASE_ORDER):
             filled = active is not None and index <= active
             shade = color if index == active else COLOR_TEXT_MUTED if filled else COLOR_LINE
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(shade))
-            p.drawRoundedRect(QRectF(left + index * (width + gap), y - 3, width, 6), 1, 1)
-        if active is not None:
-            self._carrier(p, left + active * (width + gap) + width / 2, y, color)
+            x = left + index * step
+            self._phase_icon(p, x, y, stage, shade, size=14)
+            if index == active:
+                p.setPen(QPen(QColor(color), 2, Qt.SolidLine, Qt.RoundCap))
+                p.drawLine(QPointF(x - 6, y + 10), QPointF(x + 6, y + 10))
         p.end()
+
+    @staticmethod
+    def _phase_icon(painter, x, y, phase, color, size=20):
+        painter.save()
+        painter.translate(x - size / 2, y - size / 2)
+        painter.scale(size / 20, size / 20)
+        painter.setBrush(Qt.NoBrush)
+        painter.setPen(QPen(QColor(color), 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        for stroke in PHASE_ICONS.get(phase, PHASE_ICONS["unknown"]):
+            painter.drawPolyline(QPolygonF([QPointF(px, py) for px, py in stroke]))
+        painter.restore()
 
     def _text(self, painter, rect, text, color, *, size=10, bold=False, align=Qt.AlignVCenter):
         # The regular HUD font preference applies here too; elide, never overflow.

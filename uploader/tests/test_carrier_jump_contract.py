@@ -59,6 +59,55 @@ class CarrierJumpContractTests(unittest.TestCase):
                      "CarrierJump", "CarrierStats", "Docked", "Undocked", "FSDJump"):
             self.assertIn(name, restored)
 
+    def test_vector_stage_icons_cover_all_states_without_font_dependencies(self):
+        from carrier_jump import PHASE_ORDER
+        icons = ast.literal_eval(assignment("qt_carrier_jump.py", "PHASE_ICONS"))
+        labels = ast.literal_eval(assignment("qt_carrier_jump.py", "PHASE_LABELS"))
+        self.assertEqual(set(icons), set(labels))
+        self.assertTrue(set(PHASE_ORDER) <= set(icons))
+        self.assertEqual(len(set(icons.values())), len(icons))
+        for phase, strokes in icons.items():
+            self.assertTrue(strokes, phase)
+            for stroke in strokes:
+                self.assertGreaterEqual(len(stroke), 2, phase)
+                for x, y in stroke:
+                    self.assertTrue(0 <= x <= 20 and 0 <= y <= 20, phase)
+
+    def test_visible_paint_uses_icons_not_phase_label_text_and_keeps_estimate_marker(self):
+        tree = ast.parse((ROOT / "qt_carrier_jump.py").read_text(encoding="utf-8"))
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "CarrierJumpCanvas")
+        methods = {n.name: n for n in cls.body if isinstance(n, ast.FunctionDef)}
+        painted_names = {n.id for n in ast.walk(methods["paintEvent"]) if isinstance(n, ast.Name)}
+        self.assertNotIn("PHASE_LABELS", painted_names)
+        calls = [n.func.attr for n in ast.walk(methods["paintEvent"])
+                 if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)]
+        self.assertIn("_phase_icon", calls)
+        self.assertIn("≈", [n.value for n in ast.walk(methods["paintEvent"]) if isinstance(n, ast.Constant)])
+        tooltip_names = {n.id for n in ast.walk(methods["tick"]) if isinstance(n, ast.Name)}
+        self.assertIn("PHASE_LABELS", tooltip_names)
+        self.assertLess(ast.literal_eval(assignment("qt_carrier_jump.py", "INSTRUMENT_HEIGHT")), 138)
+
+    def test_icon_tooltip_hit_testing_tracks_letterboxed_and_scaled_canvas(self):
+        from carrier_jump import PHASE_ORDER
+        from types import SimpleNamespace
+        tree = ast.parse((ROOT / "qt_carrier_jump.py").read_text(encoding="utf-8"))
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "CarrierJumpCanvas")
+        fn = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "_rail_phase_at")
+        width = ast.literal_eval(assignment("qt_carrier_jump.py", "INSTRUMENT_WIDTH"))
+        height = ast.literal_eval(assignment("qt_carrier_jump.py", "INSTRUMENT_HEIGHT"))
+        rail_y = ast.literal_eval(assignment("qt_carrier_jump.py", "PHASE_RAIL_Y"))
+        env = dict(PHASE_ORDER=PHASE_ORDER, INSTRUMENT_WIDTH=width, INSTRUMENT_HEIGHT=height, PHASE_RAIL_Y=rail_y)
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<real-hit-test>", "exec"), env)
+        for w, h in ((170, 90), (300, 126), (380, 160), (320, 250), (700, 200)):
+            canvas = SimpleNamespace(width=lambda: w, height=lambda: h)
+            scale = min(w / width, h / height)
+            for index, phase in enumerate(PHASE_ORDER):
+                x = (w - width * scale) / 2 + (14 + index * 272 / (len(PHASE_ORDER) - 1)) * scale
+                y = (h - height * scale) / 2 + rail_y * scale
+                point = SimpleNamespace(x=lambda: x, y=lambda: y)
+                self.assertEqual(env["_rail_phase_at"](canvas, point), phase)
+            self.assertIsNone(env["_rail_phase_at"](canvas, SimpleNamespace(x=lambda: 0, y=lambda: 0)))
+
     def test_labels_exist_in_every_supported_translation(self):
         labels = ast.literal_eval(assignment("qt_carrier_jump.py", "PHASE_LABELS"))
         for locale in ("en", "de", "it", "ko", "zh", "ja"):

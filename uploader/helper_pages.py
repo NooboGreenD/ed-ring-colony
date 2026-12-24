@@ -2295,6 +2295,10 @@ class OverlayPage(QWidget):
             grid.addWidget(widgets["size"], row_index, 6)
 
             widgets["auto_rule"] = self._combo(self.state.rule_labels, block.auto_rule)
+            widgets["auto_rule"].setMaxVisibleItems(14)
+            widgets["auto_rule"].view().setMinimumWidth(360)
+            widgets["auto_rule"].setToolTip(widgets["auto_rule"].currentText())
+            widgets["auto_rule"].currentTextChanged.connect(widgets["auto_rule"].setToolTip)
             widgets["auto_rule"].currentTextChanged.connect(
                 lambda text, key=block.key: self._call("block_rule", key, text))
             grid.addWidget(widgets["auto_rule"], row_index, 7)
@@ -2611,6 +2615,8 @@ class OverlayPage(QWidget):
             widget.blockSignals(blocked)
         else:
             self.set_combo_text(widget, value)
+            if field == "auto_rule":
+                widget.setToolTip(widget.currentText())
 
     def set_screen_choices(self, choices: Sequence[str]) -> None:
         for widgets in self.block_widgets.values():
