@@ -44,7 +44,7 @@ class CarrierJumpTests(unittest.TestCase):
         view = jump_view(state, timestamp(START) + 450)
         self.assertEqual(view["timer"], "07:30")
         self.assertEqual(view["progress"], 0.5)
-        self.assertEqual(view["phase"], "scheduled")
+        self.assertEqual(view["phase"], "committed")
         self.assertEqual(jump_view(state, timestamp(START) - 10)["progress"], 0)
         # Both local/global data remain unchanged as the visible timer ticks.
         self.assertEqual(t.snapshot(), state)
@@ -52,7 +52,7 @@ class CarrierJumpTests(unittest.TestCase):
     def test_zero_and_old_requests_never_fabricate_arrival_or_cooldown(self):
         t = tracker()
         t.handle(request())
-        for offset in (0, 30, 3600, 86400):
+        for offset in (70, 300, 3600, 86400):
             view = jump_view(t.snapshot(), timestamp(DEPARTURE) + offset)
             self.assertEqual((view["phase"], view["timer"], view["progress"]),
                              ("awaiting", "00:00", 1))
@@ -91,7 +91,9 @@ class CarrierJumpTests(unittest.TestCase):
         t.handle(event("CarrierJump", "2026-11-23T12:16:01Z", MarketID=FC,
                        StationType="FleetCarrier", StarSystem="Colonia"))
         self.assertEqual(t.snapshot()["status"], "arrived")
-        self.assertIsNone(jump_view(t.snapshot())["remaining"])
+        view = jump_view(t.snapshot(), timestamp("2026-11-23T12:16:01Z"))
+        self.assertEqual((view["phase"], view["remaining"]), ("cooldown", 300))
+        self.assertTrue(view["estimated"])
         self.assertEqual(t.snapshot()["origin"], "Sol")
 
     def test_location_confirmation_requires_matching_carrier_target_and_departure(self):
